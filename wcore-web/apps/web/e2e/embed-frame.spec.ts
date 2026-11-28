@@ -102,9 +102,16 @@ test.describe("Bubbles embed : options d'URL (valeurs initiales)", () => {
   });
 
   test("les en-tetes de cadrage restent identiques avec une requete", async ({ request }) => {
-    const res = await request.get("/cmc/crypto/bubbles/embed?top=500");
-    expect(res.headers()["x-frame-options"]).toBeUndefined();
-    expect(res.headers()["content-security-policy"]).toContain("frame-ancestors https://script.google.com https://*.googleusercontent.com;");
+    for (const q of ["?top=500", "?top=%3Cscript%3E&period=../x", "?top=1&top=2&frame-ancestors=*"]) {
+      for (const p of EMBEDS) {
+        const res = await request.get(`${p}${q}`);
+        expect(res.status(), `${p}${q}`).toBe(200);
+        expect(res.headers()["x-frame-options"], `${p}${q}`).toBeUndefined();
+        const csp = res.headers()["content-security-policy"] ?? "";
+        expect(csp.match(/frame-ancestors/g)?.length, `${p}${q}`).toBe(1);
+        expect(csp).toContain("frame-ancestors https://script.google.com https://*.googleusercontent.com;");
+      }
+    }
   });
 });
 

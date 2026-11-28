@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getApiUrl } from "@/lib/api";
 import {
-  animationDone, bubbleGlow, bubbleKey, bubbleMetric, bubbleSymbolSize, bubblesSettled, freshnessNote, computeRadii, createBubbles, formatBubblePrice, formatChange, frameDue, isStablecoinRow, periodChange, selectBubbleRows, sharpLogoUrl, stepBubbles,
+  animationDone, bubbleFill, bubbleGlow, bubbleKey, bubbleMetric, bubbleSymbolSize, bubblesSettled, freshnessNote, computeRadii, createBubbles, formatBubblePrice, formatChange, frameDue, isStablecoinRow, periodChange, selectBubbleRows, sharpLogoUrl, stepBubbles,
   type Bubble, type BubbleMode, type BubblePeriod,
 } from "@/lib/market-bubbles";
 import { parseMarketCapResponse, type MarketCapResponse, type MarketCapRow, type MarketKind } from "./market-cap";
@@ -151,7 +151,7 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
       return v !== null && sizeMode === "marketcap" ? v ** 0.6 : v;
     });
     const radii = computeRadii(values, w, h, {
-      fill: rows.length > 200 ? 0.68 : 0.64,
+      fill: bubbleFill(rows.length),
       minRadius: rows.length > 200 ? 6 : 10,
     });
     const previous = new Set(bubblesRef.current.map((b) => b.id));

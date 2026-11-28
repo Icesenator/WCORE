@@ -26,6 +26,15 @@ export function bubbleMetric(row: MarketCapRow, mode: BubbleMode, period: Bubble
 }
 
 /**
+ * Part de la surface visée selon le nombre de bulles. Mesure (placement simulé, classement de type Zipf, cadres de
+ * 300x260 à 1200x600) : l'ancienne cible de 0,64 ne donnait que 58-61 % de couverture réelle pour 100 à 200 bulles,
+ * les bornes de rayon retirant de la surface. Ces valeurs donnent 70-76 % sans chevauchement visible avec le budget de physique du client (240 pas), en mode capitalisation comme en mode variation, de 320x380 a 1600x950. Sous 100 bulles, 0,76 chevauche sur les tres grands cadres : 0,72.
+ */
+export function bubbleFill(count: number): number {
+  return count > 200 ? 0.76 : count >= 100 ? 0.8 : 0.72;
+}
+
+/**
  * Rayons proportionnels à la racine de la valeur (surface proportionnelle à la valeur), mis à
  * l'échelle pour que l'ensemble couvre `fill` de la surface, bornés par un rayon minimal et maximal.
  */

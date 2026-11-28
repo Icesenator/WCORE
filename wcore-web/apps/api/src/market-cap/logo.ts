@@ -238,7 +238,7 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
     let timer: NodeJS.Timeout | undefined;
     const job = Promise.race([
       Promise.resolve().then(() => deps.loadRows(kind)).then((rows) => { if (!abandoned) feed(kind, rows); }),
-      new Promise<void>((_, reject) => { timer = setTimeout(() => { abandoned = true; reject(new Error("warm timeout")); }, deps.warmTimeoutMs ?? WARM_TIMEOUT_MS); timer.unref(); }),
+      new Promise<void>((_, reject) => { timer = setTimeout(() => { abandoned = true; reject(new Error("warm timeout")); }, deps.warmTimeoutMs ?? WARM_TIMEOUT_MS); }), // efface en fin de tache : pas de unref (sinon un test sans autre handle voit la boucle se vider)
     ]).then(() => { if (!indexes.has(kind)) warmFailedAt.set(kind, now()); }, () => { warmFailedAt.set(kind, now()); })
       .finally(() => { clearTimeout(timer); warming.delete(kind); });
     warming.set(kind, job);

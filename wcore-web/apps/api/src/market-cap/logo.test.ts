@@ -11,14 +11,15 @@ function chunk(type: string, data: Buffer, badCrc = false): Buffer {
   const crc = Buffer.alloc(4); crc.writeUInt32BE((crc32(body) ^ (badCrc ? 1 : 0)) >>> 0);
   return Buffer.concat([len, body, crc]);
 }
-function ihdr(w: number, h: number): Buffer { const d = Buffer.alloc(13); d.writeUInt32BE(w, 0); d.writeUInt32BE(h, 4); d[8] = 8; d[9] = 6; return chunk("IHDR", d); }
+function ihdr(w: number, h: number, interlace = false): Buffer { const d = Buffer.alloc(13); d.writeUInt32BE(w, 0); d.writeUInt32BE(h, 4); d[8] = 8; d[9] = 6; d[12] = interlace ? 1 : 0; return chunk("IHDR", d); }
 /** Vrai PNG RGBA 8 bits : donnees zlib de la bonne taille (h * (1 + w * 4)), sommes de controle exactes. */
-function png(w = 64, h = 64, opts: { idat?: boolean; iend?: boolean; extra?: number; rawLen?: number; badCrc?: boolean; corrupt?: boolean } = {}): Buffer {
-  const raw = Buffer.alloc(opts.rawLen ?? h * (1 + w * 4), 7);
+function png(w = 64, h = 64, opts: { idat?: boolean; iend?: boolean; extra?: number; rawLen?: number; badCrc?: boolean; corrupt?: boolean; filter?: number; interlace?: boolean } = {}): Buffer {
+  const raw = Buffer.alloc(opts.rawLen ?? h * (1 + w * 4), 0);
+  if (opts.filter !== undefined) raw[0] = opts.filter;
   let z = deflateSync(raw);
   if (opts.corrupt) { z = Buffer.from(z); z[z.length - 6] = z[z.length - 6]! ^ 0xff; }
   if (opts.extra) z = Buffer.concat([z, Buffer.alloc(opts.extra, 1)]);
-  return Buffer.concat([SIG, ihdr(w, h), ...(opts.idat === false ? [] : [chunk("IDAT", z, opts.badCrc)]), ...(opts.iend === false ? [] : [chunk("IEND", Buffer.alloc(0))])]);
+  return Buffer.concat([SIG, ihdr(w, h, opts.interlace), ...(opts.idat === false ? [] : [chunk("IDAT", z, opts.badCrc)]), ...(opts.iend === false ? [] : [chunk("IEND", Buffer.alloc(0))])]);
 }
 const PNG = png();
 const CRYPTO_URL = "https://s2.coinmarketcap.com/static/img/coins/64x64/1.png";
@@ -86,6 +87,9 @@ test("isCompletePng : structure reelle, dimensions bornees, IDAT et IEND obligat
   assert.equal(isCompletePng(png(64, 64, { badCrc: true })), false, "somme de controle fausse");
   assert.equal(isCompletePng(png(64, 64, { corrupt: true })), false, "flux zlib corrompu");
   assert.equal(isCompletePng(png(64, 64, { rawLen: 100 })), false, "taille decompressee incoherente");
+  assert.equal(isCompletePng(png(64, 64, { filter: 7 })), false, "type de filtre invalide");
+  assert.equal(isCompletePng(png(64, 64, { filter: 4 })), true);
+  assert.equal(isCompletePng(png(64, 64, { interlace: true, rawLen: 1 })), false, "entrelace refuse");
   // ancienne fixture : signature + IHDR rempli de zeros + corps bidon + IEND, sans IDAT
   assert.equal(isCompletePng(Buffer.concat([SIG, chunk("IHDR", Buffer.alloc(13)), Buffer.from("fake-body"), chunk("IEND", Buffer.alloc(0))])), false);
 });
@@ -279,4 +283,19 @@ test("index : filtre de liste blanche a l'indexation, instantane reduit ignore, 
   await app2.ready();
   await l2.warm("crypto"); // ne leve pas
   await app2.close();
+});
+
+test("index : des instantanes partiels repetes ne rajeunissent pas l'index, le prechauffage reprend", async () => {
+  let t = 1_000_000; let loads = 0; let partial = true;
+  const many: LogoRow[] = Array.from({ length: 10 }, (_, i) => ({ rank: i + 1, symbol: `S${i}`, logoUrl: `https://s2.coinmarketcap.com/static/img/coins/64x64/${i + 1}.png` }));
+  const app = Fastify();
+  const logos = registerLogoRoutes(app, { loadRows: async () => { loads++; return partial ? many.slice(0, 2) : many; }, fetchImpl: okFetch(), autoWarm: false, now: () => t });
+  await app.ready();
+  logos.feed("crypto", many);
+  for (let i = 0; i < 3; i++) { t += 700_000; await logos.warm("crypto"); } // chaque passage : index perime, reponse partielle ignoree
+  assert.equal(loads, 3, "l'index reste perime, chaque tour retente");
+  partial = false; t += 31_000;
+  await logos.warm("crypto");
+  assert.equal(loads, 4);
+  await app.close();
 });

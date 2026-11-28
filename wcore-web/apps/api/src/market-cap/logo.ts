@@ -90,7 +90,7 @@ const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
 
 export function isCompletePng(buf: Buffer): boolean {
   if (buf.length < 8 + 25 + 12 || !buf.subarray(0, 8).equals(PNG_MAGIC)) return false;
-  let pos = 8; let first = true; let expected = -1; let interlaced = false;
+  let pos = 8; let first = true; let expected = -1; let rowBytes = 1;
   const idats: Buffer[] = [];
   while (pos + 12 <= buf.length) {
     const len = buf.readUInt32BE(pos);
@@ -105,15 +105,18 @@ export function isCompletePng(buf: Buffer): boolean {
       if (w < 1 || h < 1 || w > MAX_DIMENSION || h > MAX_DIMENSION) return false;
       const depth = buf[pos + 16]!; const channels = CHANNELS[buf[pos + 17]!];
       if (channels === undefined || ![1, 2, 4, 8, 16].includes(depth)) return false;
-      interlaced = buf[pos + 20] === 1;
-      expected = h * (1 + Math.ceil((w * channels * depth) / 8));
+      if (buf[pos + 19] !== 0 || buf[pos + 20] !== 0) return false; // methode de compression/filtrage inconnue, ou entrelace (Adam7 : non pris en charge)
+      rowBytes = 1 + Math.ceil((w * channels * depth) / 8);
+      expected = h * rowBytes;
       first = false;
     } else if (name === "IDAT") idats.push(buf.subarray(pos + 8, pos + 8 + len));
     else if (name === "IEND") {
       if (len !== 0 || idats.length === 0 || next !== buf.length) return false;
       try {
         const raw = inflateSync(Buffer.concat(idats), { maxOutputLength: 4 * 1024 * 1024 });
-        return interlaced ? raw.length > 0 : raw.length === expected;
+        if (raw.length !== expected) return false;
+        for (let i = 0; i < raw.length; i += rowBytes) if (raw[i]! > 4) return false; // chaque ligne commence par un type de filtre 0..4
+        return true;
       } catch { return false; }
     }
     pos = next;
@@ -210,9 +213,10 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
   function feed(kind: LogoKind, rows: readonly LogoRow[]) {
     const map = buildLogoIndex(rows, kind);
     if (map.size === 0) return; // un classement vide (source muette) ne remplace jamais un index existant
-    // Un instantane nettement plus petit (reponse partielle) ne remplace pas non plus l'index : il rafraichit seulement sa date.
+    // Un instantane nettement plus petit (reponse partielle) ne remplace pas non plus l'index, et ne rajeunit pas sa date :
+    // l'index reste perime, donc le prechauffage retente (espace de 30 s).
     const prev = indexes.get(kind);
-    if (prev && map.size * 2 < prev.map.size) { prev.at = now(); return; }
+    if (prev && map.size * 2 < prev.map.size) return;
     indexes.set(kind, { at: now(), map });
     warmFailedAt.delete(kind);
   }

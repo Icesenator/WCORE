@@ -79,6 +79,42 @@ test.describe("Bubbles embed : en-tetes de cadrage", () => {
   });
 });
 
+test.describe("Bubbles embed : options d'URL (valeurs initiales)", () => {
+  const pressed = (html: string, group: string, label: string) =>
+    new RegExp(`aria-label="${group}"[\\s\\S]*?<button[^>]*aria-pressed="true"[^>]*>${label}<`).test(html);
+
+  test("?top et ?period valides sont appliques des le HTML initial", async ({ request }) => {
+    const html = await (await request.get("/cmc/crypto/bubbles/embed?top=200&period=w1")).text();
+    expect(pressed(html, "Top", "200")).toBe(true);
+    expect(pressed(html, "Period", "Week")).toBe(true);
+    const stocks = await (await request.get("/cmc/stocks/bubbles/embed?top=50")).text();
+    expect(pressed(stocks, "Top", "50")).toBe(true);
+  });
+
+  test("valeurs invalides ou repetees : defauts conserves", async ({ request }) => {
+    for (const q of ["?top=75", "?top=050", "?top=100&top=500", "?top=%3Cscript%3E", "?period=h2"]) {
+      const html = await (await request.get(`/cmc/crypto/bubbles/embed${q}`)).text();
+      expect(pressed(html, "Top", "100"), q).toBe(true);
+      expect(pressed(html, "Period", "Day"), q).toBe(true);
+    }
+    const stocks = await (await request.get("/cmc/stocks/bubbles/embed?period=h1")).text();
+    expect(pressed(stocks, "Period", "Day")).toBe(true);
+  });
+
+  test("les en-tetes de cadrage restent identiques avec une requete", async ({ request }) => {
+    for (const q of ["?top=500", "?top=%3Cscript%3E&period=../x", "?top=1&top=2&frame-ancestors=*"]) {
+      for (const p of EMBEDS) {
+        const res = await request.get(`${p}${q}`);
+        expect(res.status(), `${p}${q}`).toBe(200);
+        expect(res.headers()["x-frame-options"], `${p}${q}`).toBeUndefined();
+        const csp = res.headers()["content-security-policy"] ?? "";
+        expect(csp.match(/frame-ancestors/g)?.length, `${p}${q}`).toBe(1);
+        expect(csp).toContain("frame-ancestors https://script.google.com https://*.googleusercontent.com;");
+      }
+    }
+  });
+});
+
 test.describe("Bubbles embed : aucune navigation ni appel de session depuis le cadre", () => {
   for (const p of EMBEDS) {
     test(`${p} : pas de menu, pas de lien, pas d'appel de session`, async ({ page }) => {

@@ -493,12 +493,41 @@ function bubbleSprite(
   return { canvas, half, key };
 }
 
+// Logo avec un fin contour blanc (effet autocollant) : les logos noirs ou sombres (Apple, Amazon, XRP, Exxon...) se
+// perdent sur le fond sombre des bulles. Le contour est une silhouette blanche du logo, obtenue par composition
+// (« source-in ») : aucun pixel n'est lu, donc cela marche aussi pour les logos de sites sans autorisation CORS.
+// Les logos colores gardent leurs couleurs, seulement cernes d'un trait clair.
+function drawLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, x: number, y: number, size: number) {
+  const scale = ctx.getTransform().a || 1;
+  const px = Math.max(1, Math.ceil(size * scale));
+  const sil = document.createElement("canvas");
+  sil.width = px; sil.height = px;
+  const sctx = sil.getContext("2d");
+  if (sctx) {
+    try {
+      sctx.drawImage(logo, 0, 0, px, px);
+      sctx.globalCompositeOperation = "source-in";
+      sctx.fillStyle = "#fff";
+      sctx.fillRect(0, 0, px, px);
+      const d = Math.max(0.7, size * 0.04);
+      ctx.save();
+      ctx.globalAlpha *= 0.92;
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.drawImage(sil, x + Math.cos(a) * d, y + Math.sin(a) * d, size, size);
+      }
+      ctx.restore();
+    } catch { /* silhouette impossible : le logo est dessine sans contour */ }
+  }
+  ctx.drawImage(logo, x, y, size, size);
+}
+
 function drawLabel(ctx: CanvasRenderingContext2D, b: Bubble, row: MarketCapRow, change: number | null, logo: HTMLImageElement | null) {
   if (b.r < 14) {
     // Trop petite pour un texte lisible : le logo seul, plutôt qu'un disque muet.
     if (logo && b.r >= 7) {
       const s = b.r * 1.25;
-      try { ctx.drawImage(logo, b.x - s / 2, b.y - s / 2, s, s); } catch { /* logo illisible : ignoré */ }
+      try { drawLogo(ctx, logo, b.x - s / 2, b.y - s / 2, s); } catch { /* logo illisible : ignoré */ }
     }
     return;
   }
@@ -536,7 +565,7 @@ function drawLabel(ctx: CanvasRenderingContext2D, b: Bubble, row: MarketCapRow, 
   let priceFit: { size: number; y: number } | null;
   if (showLogo) {
     const s = b.r * 0.46;
-    try { ctx.drawImage(logo, b.x - s / 2, b.y - b.r * 0.74, s, s); } catch { /* logo illisible : ignoré */ }
+    try { drawLogo(ctx, logo, b.x - s / 2, b.y - b.r * 0.74, s); } catch { /* logo illisible : ignoré */ }
     // Avec le prix, le bloc de texte remonte un peu (sous le logo) pour que les trois lignes tiennent.
     const raised = b.y - b.r * 0.02;
     priceFit = tryPrice(raised);

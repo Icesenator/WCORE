@@ -15,6 +15,15 @@ test.describe("Bubbles embed : en-tetes de cadrage", () => {
       expect(res.headers()["x-frame-options"]).toBeUndefined();
       expect(res.headers()["content-security-policy"]).toContain(FRAME_ANCESTORS);
       expect(res.headers()["content-security-policy"]).not.toContain("frame-ancestors 'none'");
+      // UNE SEULE directive frame-ancestors, exactement les deux hotes autorises (pas de seconde CSP qui s'intersecte).
+      const csp = res.headers()["content-security-policy"] ?? "";
+      expect(csp.match(/frame-ancestors/g)?.length).toBe(1);
+      expect(csp).toContain("frame-ancestors https://script.google.com https://*.googleusercontent.com;");
+      // HTML BRUT, avant toute hydratation : aucun lien (la garde est dans des composants clients, le serveur doit deja
+      // rendre la page nue), aucun menu.
+      const html = await res.text();
+      expect(/<a[\s>]/i.test(html), "aucun <a> dans le HTML initial").toBe(false);
+      expect(/<(nav|aside)[\s>]/i.test(html), "aucun menu dans le HTML initial").toBe(false);
     });
   }
 

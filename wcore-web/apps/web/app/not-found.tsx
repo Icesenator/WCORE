@@ -5,8 +5,9 @@ import { usePathname } from "next/navigation";
 import { isBareBubblesRoute } from "@/lib/bare-routes";
 
 export default function NotFound() {
-  // Une variante de casse d'une page cadrable (ex. /CMC/crypto/bubbles/EMBED) renvoie cette 404 avec l'exception de
-  // cadrage : pas de lien, pour qu'aucune navigation ne charge une page protegee dans le cadre tiers.
+  // Une variante de casse d'une page cadrable (ex. /CMC/crypto/bubbles/EMBED) renvoie cette 404 avec X-Frame-Options
+  // DENY (experimental.caseSensitiveRoutes). Par precaution, si cette option etait perdue et que la variante
+  // redevenait cadrable : aucun lien ici, pour qu'aucune navigation ne charge une page protegee dans un cadre tiers.
   const bare = isBareBubblesRoute(usePathname());
   return (
     <main className="flex min-h-[60vh] w-full items-center justify-center p-4">

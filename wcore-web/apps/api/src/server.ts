@@ -36,6 +36,7 @@ import { CanonicalStockService } from "./stocks/stock-service.js";
 import { buildGsheetStockPortfolioSnapshot } from "./stocks/stock-portfolio.js";
 import { CanonicalCryptoService } from "./crypto/crypto-listing-service.js";
 import { toCryptoMarketCapRow, toStockMarketCapRow } from "./market-cap/presentation.js";
+import { registerLogoRoutes } from "./market-cap/logo.js";
 import { rowChanges, withHistoryChanges } from "./market-cap/price-history.js";
 import { allowForcedRefresh } from "./market-cap/forced-refresh.js";
 import { RealTPriceSource } from "@wcore/core";
@@ -594,6 +595,18 @@ if (gsheetApiToken) {
       app.log.warn({ err: e instanceof Error ? e.message : String(e) }, "cmc stocks failed");
       return reply.code(503).send({ error: "cmc_stocks_unavailable" });
     }
+  });
+
+  // Logos du classement servis depuis ce domaine (voir market-cap/logo.ts).
+  registerLogoRoutes(app, {
+    loadRows: async (kind) => {
+      if (kind === "crypto") {
+        const snapshot = await new CanonicalCryptoService({ cache: sharedCache }).getListingSnapshot(5_000, { fresh: false });
+        return snapshot.rows.map(toCryptoMarketCapRow);
+      }
+      const snapshot = await new CanonicalStockService({ cache: sharedCache }).getTopMarketCapSnapshot(5_000, { fresh: false });
+      return snapshot.rows.map(toStockMarketCapRow);
+    },
   });
 
 }

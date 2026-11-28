@@ -103,3 +103,34 @@ test.describe("Bubbles embed : aucune navigation ni appel de session depuis le c
     expect(await page.locator("a[href]").count()).toBe(0);
   });
 });
+
+test.describe("Bubbles : panneau de commandes", () => {
+  // Les donnees de marche ne sont pas l'objet du test.
+  const stubMarket = async (page: import("@playwright/test").Page) =>
+    page.route((url) => url.pathname.startsWith("/api/cmc/"), (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+
+  for (const p of EMBEDS) {
+    test(`${p} : commandes REPLIEES au chargement, le bouton Controls les rouvre`, async ({ page }) => {
+      await stubMarket(page);
+      await page.goto(p);
+      await expect(page.locator("main")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Collapse" })).toBeHidden();
+      const controls = page.getByRole("button", { name: "Controls" });
+      await expect(controls).toBeVisible();
+      await controls.click();
+      await expect(page.getByRole("button", { name: "Collapse" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Controls" })).toBeHidden();
+    });
+  }
+
+  for (const p of POPUPS) {
+    test(`${p} : commandes toujours OUVERTES au chargement (inchange)`, async ({ page }) => {
+      await stubMarket(page);
+      await page.goto(p);
+      await expect(page.locator("main")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Collapse" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Controls" })).toBeHidden();
+    });
+  }
+});

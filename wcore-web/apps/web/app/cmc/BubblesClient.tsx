@@ -18,6 +18,8 @@ interface BubblesClientProps {
   popup?: boolean;
   /** Adresse de la version détachée, ouverte par le bouton « Pop out ». */
   popupPath?: string;
+  /** Les commandes démarrent repliées (le bouton « Controls » les rouvre) : pages intégrables /embed. Sans effet hors mode popup. */
+  startCollapsed?: boolean;
 }
 
 const PERIOD_LABELS: Record<BubblePeriod, string> = { h1: "Hour", d1: "Day", w1: "Week", m1: "Month" };
@@ -45,7 +47,7 @@ const formatEur = (v: number | null) => (v !== null && Number.isFinite(v) ? eur.
 
 interface Hover { row: MarketCapRow; left: number; top: number }
 
-export function BubblesClient({ endpoint, title, kind, tablePath, popup = false, popupPath }: BubblesClientProps) {
+export function BubblesClient({ endpoint, title, kind, tablePath, popup = false, popupPath, startCollapsed = false }: BubblesClientProps) {
   const periods: BubblePeriod[] = kind === "stock" ? ["d1", "w1", "m1"] : ["h1", "d1", "w1", "m1"];
   const [snapshot, setSnapshot] = useState<MarketCapResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
   const [search, setSearch] = useState("");
   const [hideStables, setHideStables] = useState(false);
   // Fenêtre détachée : les commandes peuvent être repliées pour laisser toute la place aux bulles.
-  const [controlsHidden, setControlsHidden] = useState(false);
+  const [controlsHidden, setControlsHidden] = useState(popup && startCollapsed);
   const [hover, setHover] = useState<Hover | null>(null);
   const [frameHeight, setFrameHeight] = useState(480);
 

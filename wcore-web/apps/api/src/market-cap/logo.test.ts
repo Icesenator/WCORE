@@ -3,12 +3,26 @@ import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { buildLogoIndex, fetchLogoBytes, isAllowedLogoUrl, parseLogoFile, registerLogoRoutes, type FetchLike, type LogoRow } from "./logo.js";
 
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("fake-body")]);
+const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const IHDR = Buffer.concat([Buffer.from([0, 0, 0, 13]), Buffer.from("IHDR"), Buffer.alloc(13), Buffer.alloc(4)]);
+const IEND = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+const PNG = Buffer.concat([SIG, IHDR, Buffer.from("fake-body"), IEND]);
+
+function stream(body: Buffer, chunk = 1024) {
+  let i = 0; let cancelled = false;
+  return {
+    getReader: () => ({
+      read: async () => (i >= body.length ? { done: true } : { done: false, value: new Uint8Array(body.subarray(i, (i += chunk))) }),
+      cancel: async () => { cancelled = true; },
+    }),
+    get cancelled() { return cancelled; },
+  };
+}
 const CRYPTO_URL = "https://s2.coinmarketcap.com/static/img/coins/64x64/1.png";
 const STOCK_URL = "https://companiesmarketcap.com/img/company-logos/64/AAPL.png";
 
 function okFetch(body: Buffer = PNG, type = "image/png"): FetchLike {
-  return async () => ({ ok: true, status: 200, headers: { get: (n) => (n.toLowerCase() === "content-type" ? type : null) }, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) as ArrayBuffer });
+  return async () => ({ ok: true, status: 200, headers: { get: (n) => (n.toLowerCase() === "content-type" ? type : null) }, body: stream(body) });
 }
 
 test("parseLogoFile : .png obligatoire, symbole plausible, mis en majuscules", () => {
@@ -50,7 +64,14 @@ test("fetchLogoBytes : PNG seulement, taille plafonnee, aucun appel hors liste b
   assert.ok(await fetchLogoBytes(CRYPTO_URL, "crypto", okFetch()));
   assert.equal(await fetchLogoBytes(CRYPTO_URL, "crypto", okFetch(PNG, "text/html")), null);
   assert.equal(await fetchLogoBytes(CRYPTO_URL, "crypto", okFetch(Buffer.from("<html>"))), null);
-  assert.equal(await fetchLogoBytes(CRYPTO_URL, "crypto", okFetch(Buffer.concat([PNG, Buffer.alloc(200 * 1024)]))), null);
+  assert.equal(await fetchLogoBytes(CRYPTO_URL, "crypto", okFetch(Buffer.concat([SIG, IHDR, Buffer.alloc(200 * 1024), IEND]))), null);
+  // PNG tronque (signature + IHDR mais pas de IEND) refuse.
+  assert.equal(await fetchLogoBytes(CRYPTO_URL, "crypto", okFetch(Buffer.concat([SIG, IHDR, Buffer.from("partial-data-without-end")]))), null);
+  // Sans Content-Length, la lecture s'arrete au plafond : le flux n'est pas lu en entier.
+  const endless = stream(Buffer.alloc(5 * 1024 * 1024));
+  const big: FetchLike = async () => ({ ok: true, status: 200, headers: { get: (n) => (n.toLowerCase() === "content-type" ? "image/png" : null) }, body: endless });
+  assert.equal(await fetchLogoBytes(CRYPTO_URL, "crypto", big), null);
+  assert.equal(endless.cancelled, true);
   let called = false;
   const spy: FetchLike = async (...a) => { called = true; return okFetch()(...a); };
   assert.equal(await fetchLogoBytes("https://evil.example/x.png", "crypto", spy), null);
@@ -74,7 +95,7 @@ test("route : 200 PNG avec en-tetes de cache, CORP et ETag ; 304 sur If-None-Mat
   const r = await app.inject({ method: "GET", url: "/api/logo/crypto/btc.png" });
   assert.equal(r.statusCode, 200);
   assert.equal(r.headers["content-type"], "image/png");
-  assert.match(String(r.headers["cache-control"]), /max-age=604800/);
+  assert.match(String(r.headers["cache-control"]), /max-age=86400/);
   assert.equal(r.headers["cross-origin-resource-policy"], "cross-origin");
   assert.equal(r.headers["x-content-type-options"], "nosniff");
   assert.deepEqual(r.rawPayload, PNG);
@@ -124,5 +145,34 @@ test("route : une adresse hors liste blanche venant du classement n'est jamais a
   const { app } = await build(f, { crypto: [{ rank: 1, symbol: "EVIL", logoUrl: "https://169.254.169.254/latest/meta-data.png" }] });
   assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/EVIL.png" })).statusCode, 502);
   assert.equal(fetches, 0);
+  await app.close();
+});
+
+test("route : au plus 6 telechargements simultanes, le suivant recoit 503 Retry-After", async () => {
+  const releases: Array<() => void> = [];
+  const f: FetchLike = () => new Promise((resolve) => { releases.push(() => okFetch()("", {} as never).then(resolve)); });
+  const rows: LogoRow[] = Array.from({ length: 8 }, (_, i) => ({ rank: i + 1, symbol: `C${i}`, logoUrl: `https://s2.coinmarketcap.com/static/img/coins/64x64/${i + 1}.png` }));
+  const { app } = await build(f, { crypto: rows });
+  const pending = rows.slice(0, 6).map((r) => app.inject({ method: "GET", url: `/api/logo/crypto/${r.symbol}.png` }));
+  await new Promise((r) => setTimeout(r, 50));
+  const busy = await app.inject({ method: "GET", url: "/api/logo/crypto/C7.png" });
+  assert.equal(busy.statusCode, 503);
+  assert.equal(busy.headers["retry-after"], "2");
+  releases.forEach((r) => r());
+  assert.ok((await Promise.all(pending)).every((r) => r.statusCode === 200));
+  await app.close();
+});
+
+test("route : apres un echec du classement, pas de reconstruction avant 30 s", async () => {
+  let loads = 0; let t = 1_000_000;
+  const app = Fastify();
+  registerLogoRoutes(app, { loadRows: async () => { loads++; throw new Error("x"); }, fetchImpl: okFetch(), now: () => t });
+  await app.ready();
+  await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
+  await app.inject({ method: "GET", url: "/api/logo/crypto/ETH.png" });
+  assert.equal(loads, 1);
+  t += 31_000;
+  await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
+  assert.equal(loads, 2);
   await app.close();
 });

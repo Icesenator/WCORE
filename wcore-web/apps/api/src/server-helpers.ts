@@ -35,9 +35,11 @@ export function validateCustomToken(c: unknown): c is string {
   return false;
 }
 
-export type ApiRateLimitBucket = "scan" | "scan_poll" | "auth" | "leaderboard" | "gm_read" | "gm" | "catch_all" | null;
+export type ApiRateLimitBucket = "scan" | "scan_poll" | "auth" | "leaderboard" | "gm_read" | "gm" | "logo" | "catch_all" | null;
 
 export const SCAN_POLL_RATE_LIMIT = 600;
+// Logos publics (une vue de 200 bulles en demande autant a froid) : compteur propre, pour ne pas epuiser le quota des autres routes.
+export const LOGO_RATE_LIMIT = 1200;
 
 function httpOrigin(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -117,6 +119,7 @@ export function getApiRateLimitBucket(method: string, path: string): ApiRateLimi
     const isGmWrite = cleanPath.startsWith("/api/gm/onchain") || cleanPath === "/api/gm" || cleanPath.startsWith("/api/gm/contracts/deploy");
     return isGmWrite ? "gm" : "gm_read";
   }
+  if (cleanPath.startsWith("/api/logo/")) return "logo";
   if (cleanPath.startsWith("/api/")) return "catch_all";
   return null;
 }
@@ -353,6 +356,7 @@ export async function applyPostAuthRateLimit(
   const nonceAddr = isNoncePath ? deps.nonceTargetAddress(req) : null;
   const isAnonymous = !req.user;
   const limit = bucket === "scan_poll" ? SCAN_POLL_RATE_LIMIT
+    : bucket === "logo" ? LOGO_RATE_LIMIT
     : bucket === "scan" ? (isAnonymous ? deps.rateLimits.scanAnon : deps.rateLimits.scan)
     : bucket === "leaderboard" ? deps.rateLimits.leaderboard
       : bucket === "catch_all" ? deps.rateLimits.catchAll
@@ -365,7 +369,7 @@ export async function applyPostAuthRateLimit(
   const ipCapExceeded = nonceAddr !== null
     && !await incrRateLimit(deps.sharedCache, `rate_limit:${bucket}_ip:${id}`, limit * NONCE_IP_LIMIT_FACTOR);
   if (ipCapExceeded || !await incrRateLimit(deps.sharedCache, key, limit)) {
-    deps.metrics.recordRateLimit(bucket === "gm_read" ? "gm" : bucket === "scan_poll" ? "scan" : bucket);
+    deps.metrics.recordRateLimit(bucket === "gm_read" ? "gm" : bucket === "scan_poll" ? "scan" : bucket === "logo" ? "catch_all" : bucket);
     const message = bucket === "scan" ? "Too many scans. Wait 1 minute." : "Too many requests.";
     return reply.code(429).send({ error: "rate_limited", message });
   }

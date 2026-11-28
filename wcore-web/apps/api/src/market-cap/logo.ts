@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { inflateSync } from "node:zlib";
 import type { FastifyInstance } from "fastify";
 
 // Route publique GET /api/logo/<crypto|stock>/<SYMBOLE>.png : sert le logo d'un actif du classement depuis ce domaine,
@@ -70,24 +71,50 @@ const MAX_DIMENSION = 512;
 
 /**
  * PNG exploitable : signature, suite de blocs bien formes (longueur coherente) qui commence par un IHDR de 13 octets
- * aux dimensions raisonnables, contient au moins un IDAT et se termine exactement par IEND. Les sommes de controle
- * ne sont pas verifiees (le navigateur le fait) ; un fichier tronque, vide de donnees ou geant est refuse.
+ * aux dimensions raisonnables, contient au moins un IDAT et se termine exactement par IEND. La somme de controle de
+ * CHAQUE bloc est verifiee, et les donnees d'image (IDAT) doivent se decompresser (zlib) en exactement la taille attendue
+ * pour une image non entrelacee : un fichier tronque, corrompu, indecodable ou geant est refuse.
  */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]!) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+
 export function isCompletePng(buf: Buffer): boolean {
   if (buf.length < 8 + 25 + 12 || !buf.subarray(0, 8).equals(PNG_MAGIC)) return false;
-  let pos = 8; let first = true; let idat = false;
+  let pos = 8; let first = true; let expected = -1; let interlaced = false;
+  const idats: Buffer[] = [];
   while (pos + 12 <= buf.length) {
     const len = buf.readUInt32BE(pos);
-    const type = buf.subarray(pos + 4, pos + 8).toString("latin1");
     const next = pos + 12 + len;
     if (next > buf.length) return false;
+    const type = buf.subarray(pos + 4, pos + 8);
+    if (buf.readUInt32BE(next - 4) !== crc32(buf.subarray(pos + 4, next - 4))) return false;
+    const name = type.toString("latin1");
     if (first) {
-      if (type !== "IHDR" || len !== 13) return false;
+      if (name !== "IHDR" || len !== 13) return false;
       const w = buf.readUInt32BE(pos + 8); const h = buf.readUInt32BE(pos + 12);
       if (w < 1 || h < 1 || w > MAX_DIMENSION || h > MAX_DIMENSION) return false;
+      const depth = buf[pos + 16]!; const channels = CHANNELS[buf[pos + 17]!];
+      if (channels === undefined || ![1, 2, 4, 8, 16].includes(depth)) return false;
+      interlaced = buf[pos + 20] === 1;
+      expected = h * (1 + Math.ceil((w * channels * depth) / 8));
       first = false;
-    } else if (type === "IDAT") idat = true;
-    else if (type === "IEND") return len === 0 && idat && next === buf.length;
+    } else if (name === "IDAT") idats.push(buf.subarray(pos + 8, pos + 8 + len));
+    else if (name === "IEND") {
+      if (len !== 0 || idats.length === 0 || next !== buf.length) return false;
+      try {
+        const raw = inflateSync(Buffer.concat(idats), { maxOutputLength: 4 * 1024 * 1024 });
+        return interlaced ? raw.length > 0 : raw.length === expected;
+      } catch { return false; }
+    }
     pos = next;
   }
   return false;
@@ -137,6 +164,8 @@ export interface LogoRouteDeps {
   now?: () => number;
   /** Faux dans les tests : pas de minuterie de prechauffage. */
   autoWarm?: boolean;
+  /** Delai d'un prechauffage (tests). */
+  warmTimeoutMs?: number;
 }
 
 export interface LogoRoutes {
@@ -173,7 +202,7 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
   const warmFailedAt = new Map<LogoKind, number>();
   const bytes = new Map<string, { at: number; buf: Buffer; etag: string }>();
   const failures = new Map<string, number>();
-  const inflight = new Map<string, Promise<Buffer | null>>();
+  const inflight = new Map<string, Promise<Buffer | "busy" | null>>();
   const limiter = createLimiter(MAX_CONCURRENT_FETCHES, MAX_WAITING_FETCHES, QUEUE_WAIT_MS);
 
   function feed(kind: LogoKind, rows: readonly LogoRow[]) {
@@ -188,17 +217,24 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
     if (running) return running;
     const failed = warmFailedAt.get(kind);
     if (failed !== undefined && now() - failed < WARM_RETRY_MS) return Promise.resolve();
+    // Un chargement qui depasse le delai est abandonne : son resultat tardif n'est jamais publie (pas d'ecrasement d'un index plus recent).
+    let abandoned = false;
+    let timer: NodeJS.Timeout | undefined;
     const job = Promise.race([
-      deps.loadRows(kind).then((rows) => { feed(kind, rows); if (!indexes.has(kind)) warmFailedAt.set(kind, now()); }),
-      new Promise<void>((_, reject) => setTimeout(() => reject(new Error("warm timeout")), WARM_TIMEOUT_MS).unref()),
-    ]).catch(() => { warmFailedAt.set(kind, now()); }).finally(() => { warming.delete(kind); });
+      deps.loadRows(kind).then((rows) => { if (!abandoned) feed(kind, rows); }),
+      new Promise<void>((_, reject) => { timer = setTimeout(() => { abandoned = true; reject(new Error("warm timeout")); }, deps.warmTimeoutMs ?? WARM_TIMEOUT_MS); timer.unref(); }),
+    ]).then(() => { if (!indexes.has(kind)) warmFailedAt.set(kind, now()); }, () => { warmFailedAt.set(kind, now()); })
+      .finally(() => { clearTimeout(timer); warming.delete(kind); });
     warming.set(kind, job);
     return job;
   }
 
+  // Seul declencheur de prechauffage (jamais une requete de logo) : au demarrage, puis tant qu'un index manque ou est perime
+  // (warm espace lui-meme les essais de 30 s apres un echec).
   if (deps.autoWarm !== false) {
-    const first = setTimeout(() => { void warm("crypto"); void warm("stock"); }, 3_000);
-    const every = setInterval(() => { void warm("crypto"); void warm("stock"); }, INDEX_TTL_MS);
+    const tick = () => { for (const k of ["crypto", "stock"] as const) { const i = indexes.get(k); if (!i || now() - i.at >= INDEX_TTL_MS) void warm(k); } };
+    const first = setTimeout(tick, 3_000);
+    const every = setInterval(tick, WARM_RETRY_MS);
     first.unref(); every.unref();
     app.addHook("onClose", async () => { clearTimeout(first); clearInterval(every); });
   }
@@ -217,11 +253,11 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
   }
 
   /** Tache partagee par toutes les requetes du meme logo : un seul telechargement, une seule ecriture en memoire. */
-  function download(url: string, kind: LogoKind): Promise<Buffer | null> {
+  function download(url: string, kind: LogoKind): Promise<Buffer | "busy" | null> {
     let job = inflight.get(url);
     if (!job) {
       job = (async () => {
-        if (!(await limiter.acquire())) return null;
+        if (!(await limiter.acquire())) return "busy"; // file saturee : ce n'est pas un echec du CDN, rien n'est memorise
         try {
           const buf = await fetchLogoBytes(url, kind, fetchImpl);
           if (buf) { failures.delete(url); return remember(url, buf); }
@@ -243,9 +279,8 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
     const notFound = () => reply.code(404).header("cache-control", "public, max-age=300").header("cross-origin-resource-policy", "cross-origin").send({ error: "logo_not_found" });
     if ((kind !== "crypto" && kind !== "stock") || !symbol) return notFound();
 
-    // L'index ne se reconstruit jamais ici : lecture seule. Perime = servi tel quel, rafraichi en arriere-plan.
+    // L'index ne se reconstruit jamais ici : lecture seule (le prechauffage et les endpoints du classement l'alimentent).
     const index = indexes.get(kind);
-    if (!index || now() - index.at >= INDEX_TTL_MS) void warm(kind);
     if (!index) return reply.code(503).header("retry-after", "5").header("cache-control", "no-store").send({ error: "logo_warming_up" });
     const url = index.map.get(symbol);
     if (!url) return notFound(); // symbole inconnu : reponse immediate, aucun appel sortant
@@ -256,9 +291,10 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
       const failedAt = failures.get(url);
       if (failedAt !== undefined && now() - failedAt < FAILURE_TTL_MS) return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
       const buf = await download(url, kind);
-      if (!buf) return reply.code(failures.has(url) ? 502 : 503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
+      if (buf === "busy") return reply.code(503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_busy" });
+      if (!buf) return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
       entry = bytes.get(url);
-      if (!entry) return reply.code(503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
+      if (!entry) return reply.code(503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_busy" });
     }
 
     // Un jour, sans revalidation perimee : deux actifs de meme symbole changent de logo quand le classement bouge.

@@ -1,16 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
+import { crc32, deflateSync } from "node:zlib";
 import { buildLogoIndex, fetchLogoBytes, isAllowedLogoUrl, isCompletePng, parseLogoFile, registerLogoRoutes, type FetchLike, type LogoKind, type LogoRow } from "./logo.js";
 
 const SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-function chunk(type: string, data: Buffer): Buffer {
+function chunk(type: string, data: Buffer, badCrc = false): Buffer {
   const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
-  return Buffer.concat([len, Buffer.from(type, "latin1"), data, Buffer.alloc(4)]); // somme de controle non verifiee
+  const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE((crc32(body) ^ (badCrc ? 1 : 0)) >>> 0);
+  return Buffer.concat([len, body, crc]);
 }
 function ihdr(w: number, h: number): Buffer { const d = Buffer.alloc(13); d.writeUInt32BE(w, 0); d.writeUInt32BE(h, 4); d[8] = 8; d[9] = 6; return chunk("IHDR", d); }
-function png(w = 64, h = 64, opts: { idat?: boolean; iend?: boolean; extra?: number } = {}): Buffer {
-  return Buffer.concat([SIG, ihdr(w, h), ...(opts.idat === false ? [] : [chunk("IDAT", Buffer.alloc(40 + (opts.extra ?? 0), 1))]), ...(opts.iend === false ? [] : [chunk("IEND", Buffer.alloc(0))])]);
+/** Vrai PNG RGBA 8 bits : donnees zlib de la bonne taille (h * (1 + w * 4)), sommes de controle exactes. */
+function png(w = 64, h = 64, opts: { idat?: boolean; iend?: boolean; extra?: number; rawLen?: number; badCrc?: boolean; corrupt?: boolean } = {}): Buffer {
+  const raw = Buffer.alloc(opts.rawLen ?? h * (1 + w * 4), 7);
+  let z = deflateSync(raw);
+  if (opts.corrupt) { z = Buffer.from(z); z[z.length - 6] = z[z.length - 6]! ^ 0xff; }
+  if (opts.extra) z = Buffer.concat([z, Buffer.alloc(opts.extra, 1)]);
+  return Buffer.concat([SIG, ihdr(w, h), ...(opts.idat === false ? [] : [chunk("IDAT", z, opts.badCrc)]), ...(opts.iend === false ? [] : [chunk("IEND", Buffer.alloc(0))])]);
 }
 const PNG = png();
 const CRYPTO_URL = "https://s2.coinmarketcap.com/static/img/coins/64x64/1.png";
@@ -75,6 +83,9 @@ test("isCompletePng : structure reelle, dimensions bornees, IDAT et IEND obligat
   assert.equal(isCompletePng(png(64, 64, { iend: false })), false);
   assert.equal(isCompletePng(PNG.subarray(0, PNG.length - 5)), false);
   assert.equal(isCompletePng(Buffer.concat([PNG, Buffer.from("junk")])), false);
+  assert.equal(isCompletePng(png(64, 64, { badCrc: true })), false, "somme de controle fausse");
+  assert.equal(isCompletePng(png(64, 64, { corrupt: true })), false, "flux zlib corrompu");
+  assert.equal(isCompletePng(png(64, 64, { rawLen: 100 })), false, "taille decompressee incoherente");
   // ancienne fixture : signature + IHDR rempli de zeros + corps bidon + IEND, sans IDAT
   assert.equal(isCompletePng(Buffer.concat([SIG, chunk("IHDR", Buffer.alloc(13)), Buffer.from("fake-body"), chunk("IEND", Buffer.alloc(0))])), false);
 });
@@ -151,36 +162,50 @@ test("route : symbole inconnu, type inconnu ou nom invalide = 404 sans appel sor
   await app.close();
 });
 
-test("route : sans index = 503 Retry-After et un seul prechauffage espace de 30 s ; l'index arrive ensuite", async () => {
-  const t = 1_000_000;
-  const { app, loads } = await build(okFetch(), { crypto: BTC }, () => t);
-  const a = await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
-  assert.equal(a.statusCode, 503);
-  assert.equal(a.headers["retry-after"], "5");
+test("route : sans index = 503 Retry-After, et AUCUN chargement du classement declenche par une requete", async () => {
+  const { app, loads } = await build(okFetch(), { crypto: BTC });
+  for (const u of ["/api/logo/crypto/BTC.png", "/api/logo/crypto/ZZZ.png"]) {
+    const r = await app.inject({ method: "GET", url: u });
+    assert.equal(r.statusCode, 503, u);
+    assert.equal(r.headers["retry-after"], "5");
+  }
   await new Promise((r) => setTimeout(r, 30));
+  assert.equal(loads(), 0);
+  await app.close();
+});
+
+test("route : l'index perime est servi sans chargement ; le prechauffage explicite l'alimente", async () => {
+  let t = 1_000_000;
+  const { app, logos, loads } = await build(okFetch(), { crypto: BTC }, () => t);
+  await logos.warm("crypto");
   assert.equal(loads(), 1);
   assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" })).statusCode, 200);
-  assert.equal(loads(), 1);
+  t += 3_600_000;
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" })).statusCode, 200);
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/ZZZ.png" })).statusCode, 404);
+  assert.equal(loads(), 1, "aucune requete ne recharge");
   await app.close();
 });
 
-test("route : un echec du prechauffage n'est pas retente avant 30 s", async () => {
-  let t = 1_000_000; let loads = 0;
+test("prechauffage : un echec n'est pas retente avant 30 s ; un resultat tardif apres delai n'est jamais publie", async () => {
+  let t = 1_000_000; let loads = 0; let slow = false; let release: (rows: LogoRow[]) => void = () => undefined;
   const app = Fastify();
-  registerLogoRoutes(app, { loadRows: async () => { loads++; throw new Error("x"); }, fetchImpl: okFetch(), autoWarm: false, now: () => t });
+  const logos = registerLogoRoutes(app, {
+    loadRows: () => { loads++; return slow ? new Promise<LogoRow[]>((r) => { release = r; }) : Promise.reject(new Error("x")); },
+    fetchImpl: okFetch(), autoWarm: false, now: () => t, warmTimeoutMs: 30,
+  });
   await app.ready();
-  await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
-  await new Promise((r) => setTimeout(r, 20));
-  await app.inject({ method: "GET", url: "/api/logo/crypto/ETH.png" });
-  await new Promise((r) => setTimeout(r, 20));
+  await logos.warm("crypto");
+  await logos.warm("crypto");
   assert.equal(loads, 1);
-  t += 31_000;
-  await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
-  await new Promise((r) => setTimeout(r, 20));
+  t += 31_000; slow = true;
+  await logos.warm("crypto"); // expire apres 30 ms
   assert.equal(loads, 2);
+  release(BTC); // resultat tardif : ignore
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" })).statusCode, 503);
   await app.close();
 });
-
 test("route : un classement vide ne remplace pas un index existant ; un index perime reste servi", async () => {
   let t = 1_000_000;
   const { app, logos } = await build(okFetch(), {}, () => t);

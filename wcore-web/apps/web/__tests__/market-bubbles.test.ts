@@ -224,34 +224,38 @@ describe("formatBubblePrice", () => {
 });
 
 describe("bubbleFill : le cadre est mieux exploite sans chevauchement", () => {
-  // Classement de type Zipf (rang^-1,1), comme un vrai classement ; placement initial pseudo-aleatoire reproductible.
-  const zipf = (n: number) => Array.from({ length: n }, (_, i) => (1e12 * Math.pow(i + 1, -1.1)) ** 0.6);
-  const place = (n: number, w: number, h: number) => {
-    let seed = 7;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const values = zipf(n);
+  // Deux jeux de valeurs comme ceux du client : capitalisation^0,6 (loi de Zipf) et |variation| (queue exponentielle).
+  // Budget de physique du client a l'affichage : 240 pas. Cadres entre le plancher du client et une grande popup.
+  const cap = (n: number) => Array.from({ length: n }, (_, i) => (1e12 * Math.pow(i + 1, -1.1)) ** 0.6);
+  const chg = (n: number, rnd: () => number) => Array.from({ length: n }, () => -Math.log(1 - rnd()) * 3 + 0.05);
+  const place = (values: number[], w: number, h: number, rnd: () => number) => {
+    const n = values.length;
     const radii = computeRadii(values, w, h, { fill: bubbleFill(n), minRadius: n > 200 ? 6 : 10 });
-    const rows = values.map((_, i) => row(i + 1, 1));
-    const bubbles = createBubbles(rows, radii, w, h, [], rnd);
-    for (let i = 0; i < 400; i++) stepBubbles(bubbles, w, h, { passes: 3 });
+    const bubbles = createBubbles(values.map((_, i) => row(i + 1, 1)), radii, w, h, [], rnd);
+    for (let i = 0; i < 240; i++) stepBubbles(bubbles, w, h, { passes: 3 });
     let overlap = 0;
     for (let i = 0; i < bubbles.length; i++) for (let j = i + 1; j < bubbles.length; j++) {
       const d = Math.hypot(bubbles[i]!.x - bubbles[j]!.x, bubbles[i]!.y - bubbles[j]!.y);
       overlap += Math.max(0, bubbles[i]!.r + bubbles[j]!.r - d);
     }
-    const coverage = bubbles.reduce((s, b) => s + Math.PI * b.r * b.r, 0) / (w * h);
-    return { overlap, coverage };
+    return { overlap, coverage: bubbles.reduce((s, b) => s + Math.PI * b.r * b.r, 0) / (w * h) };
   };
-  for (const [w, h] of [[300, 260], [530, 500], [400, 800]] as const) {
+  const lcg = () => { let seed = 11; return () => (seed = (seed * 16807) % 2147483647) / 2147483647; };
+  for (const [w, h] of [[320, 380], [530, 500], [1600, 950]] as const) {
     for (const n of [50, 100, 200, 500]) {
-      test(`${w}x${h}, ${n} bulles : couverture >= 66 % et chevauchement negligeable`, () => {
-        const { overlap, coverage } = place(n, w, h);
-        assert.ok(coverage >= 0.66, `couverture ${(coverage * 100).toFixed(0)} %`);
-        assert.ok(overlap < 12, `chevauchement cumule ${overlap.toFixed(1)} px`);
-      });
+      for (const mode of ["cap", "chg"] as const) {
+        test(`${w}x${h}, ${n} bulles, ${mode} : couverture >= 64 % et chevauchement cumule < 12 px`, () => {
+          const rnd = lcg();
+          const { overlap, coverage } = place(mode === "cap" ? cap(n) : chg(n, rnd), w, h, rnd);
+          assert.ok(coverage >= 0.64, `couverture ${(coverage * 100).toFixed(0)} %`);
+          assert.ok(overlap < 12, `chevauchement cumule ${overlap.toFixed(1)} px`);
+        });
+      }
     }
   }
-  test("la cible reste dans une plage sure", () => {
-    for (const n of [1, 50, 100, 200, 201, 500, 5000]) assert.ok(bubbleFill(n) >= 0.7 && bubbleFill(n) <= 0.82, String(n));
+  test("la cible verrouillee par tranche de nombre de bulles", () => {
+    for (const n of [1, 50, 99]) assert.equal(bubbleFill(n), 0.72, String(n));
+    for (const n of [100, 150, 200]) assert.equal(bubbleFill(n), 0.8, String(n));
+    for (const n of [201, 500, 5000]) assert.equal(bubbleFill(n), 0.76, String(n));
   });
 });

@@ -24,9 +24,12 @@ const BYTES_TTL_MS = 7 * 24 * 3600_000;
 const BYTES_MAX_ENTRIES = 800;
 const FAILURE_TTL_MS = 5 * 60_000;
 const INDEX_TTL_MS = 10 * 60_000;
-const INDEX_RETRY_MS = 30_000;
+const WARM_RETRY_MS = 30_000;
+const WARM_TIMEOUT_MS = 20_000;
 const FAILURES_MAX_ENTRIES = 2_000;
 const MAX_CONCURRENT_FETCHES = 6;
+const MAX_WAITING_FETCHES = 400;
+const QUEUE_WAIT_MS = 10_000;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /** `BTC.png` -> `BTC` ; refuse tout ce qui n'est pas un symbole plausible suivi de `.png`. */
@@ -57,20 +60,40 @@ export function isAllowedLogoUrl(raw: string, kind: LogoKind): boolean {
   return SOURCES.some((s) => s.kind === kind && s.host === u.hostname && s.path.test(u.pathname));
 }
 
+
 export interface BodyReader { read(): Promise<{ done: boolean; value?: Uint8Array }>; cancel(): Promise<unknown> }
 export type FetchLike = (url: string, init: { signal: AbortSignal; redirect: "error"; headers: Record<string, string> }) => Promise<{
   ok: boolean; status: number; headers: { get(name: string): string | null }; body: { getReader(): BodyReader } | null;
 }>;
 
-const PNG_IEND = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+const MAX_DIMENSION = 512;
 
-/** PNG complet : signature, premier bloc IHDR, et bloc final IEND (un fichier tronque est refuse). */
+/**
+ * PNG exploitable : signature, suite de blocs bien formes (longueur coherente) qui commence par un IHDR de 13 octets
+ * aux dimensions raisonnables, contient au moins un IDAT et se termine exactement par IEND. Les sommes de controle
+ * ne sont pas verifiees (le navigateur le fait) ; un fichier tronque, vide de donnees ou geant est refuse.
+ */
 export function isCompletePng(buf: Buffer): boolean {
-  return buf.length >= 8 + 25 + 12 && buf.subarray(0, 8).equals(PNG_MAGIC)
-    && buf.subarray(12, 16).toString("latin1") === "IHDR" && buf.subarray(buf.length - 12).equals(PNG_IEND);
+  if (buf.length < 8 + 25 + 12 || !buf.subarray(0, 8).equals(PNG_MAGIC)) return false;
+  let pos = 8; let first = true; let idat = false;
+  while (pos + 12 <= buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.subarray(pos + 4, pos + 8).toString("latin1");
+    const next = pos + 12 + len;
+    if (next > buf.length) return false;
+    if (first) {
+      if (type !== "IHDR" || len !== 13) return false;
+      const w = buf.readUInt32BE(pos + 8); const h = buf.readUInt32BE(pos + 12);
+      if (w < 1 || h < 1 || w > MAX_DIMENSION || h > MAX_DIMENSION) return false;
+      first = false;
+    } else if (type === "IDAT") idat = true;
+    else if (type === "IEND") return len === 0 && idat && next === buf.length;
+    pos = next;
+  }
+  return false;
 }
 
-/** Telecharge un logo : PNG complet, au plus MAX_BYTES lus (lecture en flux, coupee au depassement), sans redirection ; null au moindre ecart. */
+/** Telecharge un logo : PNG exploitable, au plus MAX_BYTES lus (lecture en flux, coupee au depassement), sans redirection ; null au moindre ecart. */
 export async function fetchLogoBytes(url: string, kind: LogoKind, fetchImpl: FetchLike): Promise<Buffer | null> {
   if (!isAllowedLogoUrl(url, kind)) return null;
   const ctl = new AbortController();
@@ -105,39 +128,79 @@ export async function fetchLogoBytes(url: string, kind: LogoKind, fetchImpl: Fet
 }
 
 export interface LogoRouteDeps {
-  /** Lignes du classement public pour ce type (deja memoisees par l'appelant ou non : ce module les memoise 10 min). */
+  /**
+   * Lignes du classement public pour ce type. Appelee SEULEMENT par le prechauffage (au demarrage, puis toutes les
+   * 10 min, et au plus toutes les 30 s si aucun index n'existe) : jamais pour repondre a un symbole inconnu.
+   */
   loadRows: (kind: LogoKind) => Promise<readonly LogoRow[]>;
   fetchImpl?: FetchLike;
   now?: () => number;
+  /** Faux dans les tests : pas de minuterie de prechauffage. */
+  autoWarm?: boolean;
 }
 
-export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): void {
+export interface LogoRoutes {
+  /** Alimente l'index depuis des lignes deja calculees ailleurs (endpoints publics du classement). */
+  feed(kind: LogoKind, rows: readonly LogoRow[]): void;
+  /** Prechauffe un index (attend la fin) ; sans effet pendant l'espacement apres un echec. */
+  warm(kind: LogoKind): Promise<void>;
+}
+
+/** Compteur de telechargements simultanes avec file d'attente bornee et delai d'attente. */
+function createLimiter(max: number, maxWaiting: number, waitMs: number) {
+  let active = 0;
+  const waiting: Array<{ go: () => void; timer: NodeJS.Timeout }> = [];
+  return {
+    async acquire(): Promise<boolean> {
+      if (active < max) { active++; return true; }
+      if (waiting.length >= maxWaiting) return false;
+      return new Promise<boolean>((resolve) => {
+        const entry = { go: () => { clearTimeout(entry.timer); active++; resolve(true); }, timer: setTimeout(() => {
+          const i = waiting.indexOf(entry); if (i >= 0) waiting.splice(i, 1); resolve(false);
+        }, waitMs) };
+        waiting.push(entry);
+      });
+    },
+    release() { active--; waiting.shift()?.go(); },
+  };
+}
+
+export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): LogoRoutes {
   const fetchImpl: FetchLike = deps.fetchImpl ?? ((url, init) => fetch(url, init) as ReturnType<FetchLike>);
   const now = deps.now ?? Date.now;
   const indexes = new Map<LogoKind, { at: number; map: Map<string, string> }>();
-  const indexLoading = new Map<LogoKind, Promise<Map<string, string> | null>>();
+  const warming = new Map<LogoKind, Promise<void>>();
+  const warmFailedAt = new Map<LogoKind, number>();
   const bytes = new Map<string, { at: number; buf: Buffer; etag: string }>();
   const failures = new Map<string, number>();
   const inflight = new Map<string, Promise<Buffer | null>>();
+  const limiter = createLimiter(MAX_CONCURRENT_FETCHES, MAX_WAITING_FETCHES, QUEUE_WAIT_MS);
 
-  const indexFailedAt = new Map<LogoKind, number>();
-  let active = 0; // telechargements sortants en cours (tous logos confondus)
+  function feed(kind: LogoKind, rows: readonly LogoRow[]) {
+    const map = buildLogoIndex(rows);
+    if (map.size === 0) return; // un classement vide (source muette) ne remplace jamais un index existant
+    indexes.set(kind, { at: now(), map });
+    warmFailedAt.delete(kind);
+  }
 
-  async function getIndex(kind: LogoKind): Promise<Map<string, string> | null> {
-    const hit = indexes.get(kind);
-    if (hit && now() - hit.at < INDEX_TTL_MS) return hit.map;
-    // Apres un echec, pas de nouvelle reconstruction du classement avant INDEX_RETRY_MS (ancien index sinon rien).
-    const failed = indexFailedAt.get(kind);
-    if (failed !== undefined && now() - failed < INDEX_RETRY_MS) return hit?.map ?? null;
-    let loading = indexLoading.get(kind);
-    if (!loading) {
-      loading = deps.loadRows(kind)
-        .then((rows) => { const map = buildLogoIndex(rows); indexes.set(kind, { at: now(), map }); indexFailedAt.delete(kind); return map; })
-        .catch(() => { indexFailedAt.set(kind, now()); return hit?.map ?? null; }) // classement indisponible : on garde l'ancien index s'il existe
-        .finally(() => { indexLoading.delete(kind); });
-      indexLoading.set(kind, loading);
-    }
-    return loading;
+  function warm(kind: LogoKind): Promise<void> {
+    const running = warming.get(kind);
+    if (running) return running;
+    const failed = warmFailedAt.get(kind);
+    if (failed !== undefined && now() - failed < WARM_RETRY_MS) return Promise.resolve();
+    const job = Promise.race([
+      deps.loadRows(kind).then((rows) => { feed(kind, rows); if (!indexes.has(kind)) warmFailedAt.set(kind, now()); }),
+      new Promise<void>((_, reject) => setTimeout(() => reject(new Error("warm timeout")), WARM_TIMEOUT_MS).unref()),
+    ]).catch(() => { warmFailedAt.set(kind, now()); }).finally(() => { warming.delete(kind); });
+    warming.set(kind, job);
+    return job;
+  }
+
+  if (deps.autoWarm !== false) {
+    const first = setTimeout(() => { void warm("crypto"); void warm("stock"); }, 3_000);
+    const every = setInterval(() => { void warm("crypto"); void warm("stock"); }, INDEX_TTL_MS);
+    first.unref(); every.unref();
+    app.addHook("onClose", async () => { clearTimeout(first); clearInterval(every); });
   }
 
   function noteFailure(url: string) {
@@ -147,10 +210,32 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): v
     failures.set(url, t);
   }
 
-  function remember(url: string, buf: Buffer) {
+  function remember(url: string, buf: Buffer): Buffer {
     if (bytes.size >= BYTES_MAX_ENTRIES) { const oldest = bytes.keys().next().value; if (oldest !== undefined) bytes.delete(oldest); }
     bytes.set(url, { at: now(), buf, etag: `"${createHash("sha1").update(buf).digest("hex").slice(0, 20)}"` });
+    return buf;
   }
+
+  /** Tache partagee par toutes les requetes du meme logo : un seul telechargement, une seule ecriture en memoire. */
+  function download(url: string, kind: LogoKind): Promise<Buffer | null> {
+    let job = inflight.get(url);
+    if (!job) {
+      job = (async () => {
+        if (!(await limiter.acquire())) return null;
+        try {
+          const buf = await fetchLogoBytes(url, kind, fetchImpl);
+          if (buf) { failures.delete(url); return remember(url, buf); }
+          noteFailure(url);
+          return null;
+        } finally { limiter.release(); }
+      })().finally(() => { inflight.delete(url); });
+      inflight.set(url, job);
+    }
+    return job;
+  }
+
+  const sameEtag = (header: string | undefined, etag: string) =>
+    typeof header === "string" && header.split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
 
   app.get<{ Params: { kind: string; file: string } }>("/api/logo/:kind/:file", async (req, reply) => {
     const kind = req.params.kind;
@@ -158,9 +243,11 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): v
     const notFound = () => reply.code(404).header("cache-control", "public, max-age=300").header("cross-origin-resource-policy", "cross-origin").send({ error: "logo_not_found" });
     if ((kind !== "crypto" && kind !== "stock") || !symbol) return notFound();
 
-    const index = await getIndex(kind);
-    if (!index) return reply.code(503).header("cache-control", "no-store").send({ error: "logo_unavailable" });
-    const url = index.get(symbol);
+    // L'index ne se reconstruit jamais ici : lecture seule. Perime = servi tel quel, rafraichi en arriere-plan.
+    const index = indexes.get(kind);
+    if (!index || now() - index.at >= INDEX_TTL_MS) void warm(kind);
+    if (!index) return reply.code(503).header("retry-after", "5").header("cache-control", "no-store").send({ error: "logo_warming_up" });
+    const url = index.map.get(symbol);
     if (!url) return notFound(); // symbole inconnu : reponse immediate, aucun appel sortant
 
     let entry = bytes.get(url);
@@ -168,32 +255,26 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): v
     if (!entry) {
       const failedAt = failures.get(url);
       if (failedAt !== undefined && now() - failedAt < FAILURE_TTL_MS) return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
-      let job = inflight.get(url);
-      if (!job) {
-        if (active >= MAX_CONCURRENT_FETCHES) return reply.code(503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_busy" });
-        active++;
-        job = fetchLogoBytes(url, kind, fetchImpl).finally(() => { active--; inflight.delete(url); });
-        inflight.set(url, job);
-      }
-      const buf = await job;
-      if (!buf) { noteFailure(url); return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" }); }
-      failures.delete(url);
-      remember(url, buf);
+      const buf = await download(url, kind);
+      if (!buf) return reply.code(failures.has(url) ? 502 : 503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
       entry = bytes.get(url);
+      if (!entry) return reply.code(503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
     }
-    if (!entry) return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
 
-    if (req.headers["if-none-match"] === entry.etag) {
-      return reply.code(304).header("etag", entry.etag).header("cache-control", "public, max-age=86400, stale-while-revalidate=604800").header("cross-origin-resource-policy", "cross-origin").send();
+    // Un jour, sans revalidation perimee : deux actifs de meme symbole changent de logo quand le classement bouge.
+    const cache = "public, max-age=86400";
+    if (sameEtag(req.headers["if-none-match"], entry.etag)) {
+      return reply.code(304).header("etag", entry.etag).header("cache-control", cache).header("cross-origin-resource-policy", "cross-origin").send();
     }
     return reply
       .code(200)
       .header("content-type", "image/png")
-      // Un jour seulement : un symbole partage entre deux actifs change de logo quand le classement bouge.
-      .header("cache-control", "public, max-age=86400, stale-while-revalidate=604800")
+      .header("cache-control", cache)
       .header("etag", entry.etag)
       .header("x-content-type-options", "nosniff")
       .header("cross-origin-resource-policy", "cross-origin")
       .send(entry.buf);
   });
+
+  return { feed, warm };
 }

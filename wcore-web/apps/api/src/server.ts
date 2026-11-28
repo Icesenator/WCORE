@@ -557,16 +557,31 @@ if (gsheetApiToken) {
 
   // --- Public CMC pages (no auth) ---
 
+  // Logos du classement servis depuis ce domaine (market-cap/logo.ts). La route ne reconstruit jamais le classement :
+  // son index est alimente par les deux endpoints ci-dessous et par un prechauffage periodique.
+  const logos = registerLogoRoutes(app, {
+    loadRows: async (kind) => {
+      if (kind === "crypto") {
+        const snapshot = await new CanonicalCryptoService({ cache: sharedCache }).getListingSnapshot(5_000, { fresh: false });
+        return snapshot.rows.map(toCryptoMarketCapRow);
+      }
+      const snapshot = await new CanonicalStockService({ cache: sharedCache }).getTopMarketCapSnapshot(5_000, { fresh: false });
+      return snapshot.rows.map(toStockMarketCapRow);
+    },
+  });
+
   app.get("/api/cmc/crypto", async (req, reply) => {
     const fresh = await allowForcedRefresh(sharedCache, "crypto", String((req.query as Record<string, unknown>)?.fresh || "") === "true");
     try {
       const service = new CanonicalCryptoService({ cache: sharedCache });
       const snapshot = await service.getListingSnapshot(5_000, { fresh });
+      const rows = snapshot.rows.map(toCryptoMarketCapRow);
+      logos.feed("crypto", rows);
       return {
         ok: true,
         generatedAt: snapshot.generatedAt,
         stale: snapshot.stale,
-        rows: snapshot.rows.map(toCryptoMarketCapRow),
+        rows,
       };
     } catch (e) {
       app.log.warn({ err: e instanceof Error ? e.message : String(e) }, "cmc crypto failed");
@@ -585,6 +600,7 @@ if (gsheetApiToken) {
         // Un prix perime (dernier cours connu) n'est ni une cloture ni une base de variation.
         rows: snapshot.rows.map((r) => ({ symbol: r.canonicalTicker, priceEur: r.stale ? null : r.priceEur })),
       });
+      logos.feed("stock", snapshot.rows.map(toStockMarketCapRow));
       return {
         ok: true,
         generatedAt: snapshot.generatedAt,
@@ -595,18 +611,6 @@ if (gsheetApiToken) {
       app.log.warn({ err: e instanceof Error ? e.message : String(e) }, "cmc stocks failed");
       return reply.code(503).send({ error: "cmc_stocks_unavailable" });
     }
-  });
-
-  // Logos du classement servis depuis ce domaine (voir market-cap/logo.ts).
-  registerLogoRoutes(app, {
-    loadRows: async (kind) => {
-      if (kind === "crypto") {
-        const snapshot = await new CanonicalCryptoService({ cache: sharedCache }).getListingSnapshot(5_000, { fresh: false });
-        return snapshot.rows.map(toCryptoMarketCapRow);
-      }
-      const snapshot = await new CanonicalStockService({ cache: sharedCache }).getTopMarketCapSnapshot(5_000, { fresh: false });
-      return snapshot.rows.map(toStockMarketCapRow);
-    },
   });
 
 }

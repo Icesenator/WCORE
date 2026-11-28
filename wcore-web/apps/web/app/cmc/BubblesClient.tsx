@@ -20,6 +20,9 @@ interface BubblesClientProps {
   popupPath?: string;
   /** Les commandes démarrent repliées (le bouton « Controls » les rouvre) : pages intégrables /embed. Sans effet hors mode popup. */
   startCollapsed?: boolean;
+  /** Valeurs initiales venues de l'URL des pages integrables (deja validees par parseEmbedOptions). */
+  initialCount?: number;
+  initialPeriod?: BubblePeriod;
 }
 
 const PERIOD_LABELS: Record<BubblePeriod, string> = { h1: "Hour", d1: "Day", w1: "Week", m1: "Month" };
@@ -47,15 +50,15 @@ const formatEur = (v: number | null) => (v !== null && Number.isFinite(v) ? eur.
 
 interface Hover { row: MarketCapRow; left: number; top: number }
 
-export function BubblesClient({ endpoint, title, kind, tablePath, popup = false, popupPath, startCollapsed = false }: BubblesClientProps) {
+export function BubblesClient({ endpoint, title, kind, tablePath, popup = false, popupPath, startCollapsed = false, initialCount, initialPeriod }: BubblesClientProps) {
   const periods: BubblePeriod[] = kind === "stock" ? ["d1", "w1", "m1"] : ["h1", "d1", "w1", "m1"];
   const [snapshot, setSnapshot] = useState<MarketCapResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Echec de la derniere relecture alors que des bulles sont deja affichees : signale discretement.
   const [reloadFailed, setReloadFailed] = useState(false);
-  const [period, setPeriod] = useState<BubblePeriod>("d1");
+  const [period, setPeriod] = useState<BubblePeriod>(initialPeriod ?? "d1");
   const [mode, setMode] = useState<BubbleMode>(popup ? "marketcap" : "change");
-  const [count, setCount] = useState<number>(100);
+  const [count, setCount] = useState<number>(initialCount ?? 100);
   const [search, setSearch] = useState("");
   const [hideStables, setHideStables] = useState(false);
   // Fenêtre détachée : les commandes peuvent être repliées pour laisser toute la place aux bulles.

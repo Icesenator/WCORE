@@ -7,6 +7,20 @@ const EMBEDS = ["/cmc/crypto/bubbles/embed", "/cmc/stocks/bubbles/embed"];
 const POPUPS = ["/cmc/crypto/bubbles/popup", "/cmc/stocks/bubbles/popup"];
 const FRAME_ANCESTORS = "frame-ancestors https://script.google.com https://*.googleusercontent.com";
 
+// Instantane de marche VALIDE (parseMarketCapResponse) : de vraies bulles s'affichent, aucun message d'erreur ne decale le canvas.
+const SNAPSHOT = {
+  ok: true,
+  generatedAt: new Date().toISOString(),
+  stale: false,
+  rows: ["AAA", "BBB", "CCC", "DDD", "EEE", "FFF"].map((s, i) => ({
+    rank: i + 1, symbol: s, name: `Asset ${s}`, priceEur: 10 + i, marketCapEur: (6 - i) * 1e9,
+    changes: { h1: 0.5 - i * 0.2, d1: 1.2 - i * 0.5, w1: 3 - i, m1: 5 - i * 2 },
+  })),
+};
+const stubMarket = async (page: import("@playwright/test").Page) =>
+  page.route((url) => url.pathname.startsWith("/api/cmc/"), (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SNAPSHOT) }));
+
 test.describe("Bubbles embed : en-tetes de cadrage", () => {
   for (const p of EMBEDS) {
     test(`${p} est cadrable par Apps Script seulement, sans X-Frame-Options`, async ({ request }) => {
@@ -73,9 +87,8 @@ test.describe("Bubbles embed : aucune navigation ni appel de session depuis le c
         // Session de compte, ou service de connexion de portefeuille (WalletConnect) : rien de tout cela dans un cadre tiers.
         if (/\/api\/(auth|me|notifications|profile|wallets|scan)\b|walletconnect\.(com|org)/.test(req.url())) sessionCalls.push(req.url());
       });
-      // Les donnees de marche ne sont pas l'objet du test : reponse vide, la page affiche son message d'erreur.
-      await page.route((url) => url.pathname.startsWith("/api/cmc/"), (route) =>
-        route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+      // Instantane valide : de VRAIES bulles sont affichees pendant la verification (aucun lien dans cet etat non plus).
+      await stubMarket(page);
       await page.addInitScript(() => localStorage.setItem("wcore_address", "0x1234567890123456789012345678901234567890"));
 
       // Le module Wagmi est importe statiquement par le fournisseur (il n'est pas monte ici) : on verifie qu'il
@@ -105,22 +118,38 @@ test.describe("Bubbles embed : aucune navigation ni appel de session depuis le c
 });
 
 test.describe("Bubbles : panneau de commandes", () => {
-  // Les donnees de marche ne sont pas l'objet du test.
-  const stubMarket = async (page: import("@playwright/test").Page) =>
-    page.route((url) => url.pathname.startsWith("/api/cmc/"), (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+  for (const p of EMBEDS) {
+    test(`${p} : HTML SERVEUR deja replie (bouton Controls present, en-tete masque), sans flash avant hydratation`, async ({ request }) => {
+      const html = await (await request.get(p)).text();
+      expect(html).toContain('title="Show the controls"');
+      expect(/gap-1\.5 hidden/.test(html), "en-tete des commandes masque dans le HTML initial").toBe(true);
+    });
+  }
+  for (const p of POPUPS) {
+    test(`${p} : HTML SERVEUR avec commandes ouvertes (inchange)`, async ({ request }) => {
+      const html = await (await request.get(p)).text();
+      expect(html).not.toContain('title="Show the controls"');
+      expect(/gap-1\.5 flex"/.test(html), "en-tete des commandes affiche dans le HTML initial").toBe(true);
+    });
+  }
 
   for (const p of EMBEDS) {
-    test(`${p} : commandes REPLIEES au chargement, le bouton Controls les rouvre`, async ({ page }) => {
-      await stubMarket(page);
+    test(`${p} : commandes REPLIEES au chargement, le canvas occupe la hauteur libre, Controls les rouvre`, async ({ page }) => {
+      await stubMarket(page); // instantane valide : de vraies bulles, aucun message d'erreur qui decale le canvas
       await page.goto(p);
       await expect(page.locator("main")).toBeVisible();
       await expect(page.getByRole("button", { name: "Collapse" })).toBeHidden();
       const controls = page.getByRole("button", { name: "Controls" });
       await expect(controls).toBeVisible();
+      // Le canvas (480 px dans le HTML initial) se redimensionne apres hydratation pour occuper la hauteur libre.
+      const canvas = page.locator("canvas").first();
+      await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(600);
+      const before = (await canvas.boundingBox())?.height ?? 0;
       await controls.click();
       await expect(page.getByRole("button", { name: "Collapse" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Controls" })).toBeHidden();
+      // A l'ouverture, le canvas se reduit de la hauteur de la rangee de commandes.
+      await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeLessThan(before);
     });
   }
 

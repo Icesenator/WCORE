@@ -41,10 +41,11 @@ export function parseLogoFile(file: unknown): string | null {
 }
 
 /** Symbole (majuscules) -> adresse source, le mieux classe l'emporte quand plusieurs actifs partagent un symbole. */
-export function buildLogoIndex(rows: readonly LogoRow[]): Map<string, string> {
+export function buildLogoIndex(rows: readonly LogoRow[], kind?: LogoKind): Map<string, string> {
   const best = new Map<string, { rank: number; url: string }>();
   for (const row of rows) {
     if (typeof row.symbol !== "string" || typeof row.logoUrl !== "string" || !row.logoUrl) continue;
+    if (kind && !isAllowedLogoUrl(row.logoUrl, kind)) continue; // une adresse hors liste blanche ne masque pas un homonyme valide
     const key = row.symbol.trim().toUpperCase();
     if (!SYMBOL.test(key)) continue;
     const prev = best.get(key);
@@ -156,8 +157,9 @@ export async function fetchLogoBytes(url: string, kind: LogoKind, fetchImpl: Fet
 
 export interface LogoRouteDeps {
   /**
-   * Lignes du classement public pour ce type. Appelee SEULEMENT par le prechauffage (au demarrage, puis toutes les
-   * 10 min, et au plus toutes les 30 s si aucun index n'existe) : jamais pour repondre a un symbole inconnu.
+   * Lignes du classement public pour ce type. Appelee SEULEMENT par la minuterie de prechauffage (au demarrage, puis
+   * tant qu'un index manque ou a plus de 10 min, avec 30 s d'espacement apres un echec ou une reponse inutilisable) :
+   * jamais par une requete de logo.
    */
   loadRows: (kind: LogoKind) => Promise<readonly LogoRow[]>;
   fetchImpl?: FetchLike;
@@ -206,8 +208,11 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
   const limiter = createLimiter(MAX_CONCURRENT_FETCHES, MAX_WAITING_FETCHES, QUEUE_WAIT_MS);
 
   function feed(kind: LogoKind, rows: readonly LogoRow[]) {
-    const map = buildLogoIndex(rows);
+    const map = buildLogoIndex(rows, kind);
     if (map.size === 0) return; // un classement vide (source muette) ne remplace jamais un index existant
+    // Un instantane nettement plus petit (reponse partielle) ne remplace pas non plus l'index : il rafraichit seulement sa date.
+    const prev = indexes.get(kind);
+    if (prev && map.size * 2 < prev.map.size) { prev.at = now(); return; }
     indexes.set(kind, { at: now(), map });
     warmFailedAt.delete(kind);
   }
@@ -221,7 +226,7 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
     let abandoned = false;
     let timer: NodeJS.Timeout | undefined;
     const job = Promise.race([
-      deps.loadRows(kind).then((rows) => { if (!abandoned) feed(kind, rows); }),
+      Promise.resolve().then(() => deps.loadRows(kind)).then((rows) => { if (!abandoned) feed(kind, rows); }),
       new Promise<void>((_, reject) => { timer = setTimeout(() => { abandoned = true; reject(new Error("warm timeout")); }, deps.warmTimeoutMs ?? WARM_TIMEOUT_MS); timer.unref(); }),
     ]).then(() => { if (!indexes.has(kind)) warmFailedAt.set(kind, now()); }, () => { warmFailedAt.set(kind, now()); })
       .finally(() => { clearTimeout(timer); warming.delete(kind); });
@@ -287,6 +292,7 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
 
     let entry = bytes.get(url);
     if (entry && now() - entry.at >= BYTES_TTL_MS) { bytes.delete(url); entry = undefined; }
+    if (entry) { bytes.delete(url); bytes.set(url, entry); } // LRU : l'entree consultee devient la plus recente
     if (!entry) {
       const failedAt = failures.get(url);
       if (failedAt !== undefined && now() - failedAt < FAILURE_TTL_MS) return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });

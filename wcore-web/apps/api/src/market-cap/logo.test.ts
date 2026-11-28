@@ -254,8 +254,29 @@ test("route : une adresse hors liste blanche venant du classement n'est jamais a
   let fetches = 0;
   const f: FetchLike = async (...a) => { fetches++; return okFetch()(...a); };
   const { app, logos } = await build(f, {});
-  logos.feed("crypto", [{ rank: 1, symbol: "EVIL", logoUrl: "https://169.254.169.254/latest/meta-data.png" }]);
-  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/EVIL.png" })).statusCode, 502);
+  logos.feed("crypto", [{ rank: 1, symbol: "EVIL", logoUrl: "https://169.254.169.254/latest/meta-data.png" }, ...BTC]);
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/EVIL.png" })).statusCode, 404, "filtree des l'indexation");
   assert.equal(fetches, 0);
   await app.close();
+});
+
+test("index : filtre de liste blanche a l'indexation, instantane reduit ignore, exception synchrone du chargeur contenue", async () => {
+  const idx = buildLogoIndex([
+    { rank: 1, symbol: "ABC", logoUrl: "https://evil.example/a.png" },
+    { rank: 2, symbol: "ABC", logoUrl: CRYPTO_URL },
+  ], "crypto");
+  assert.equal(idx.get("ABC"), CRYPTO_URL, "l'adresse invalide ne masque pas l'homonyme valide");
+
+  const { app, logos } = await build(okFetch(), {});
+  const many: LogoRow[] = Array.from({ length: 10 }, (_, i) => ({ rank: i + 1, symbol: `S${i}`, logoUrl: `https://s2.coinmarketcap.com/static/img/coins/64x64/${i + 1}.png` }));
+  logos.feed("crypto", many);
+  logos.feed("crypto", many.slice(0, 2)); // reponse partielle : ignoree
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/S9.png" })).statusCode, 200);
+  await app.close();
+
+  const app2 = Fastify();
+  const l2 = registerLogoRoutes(app2, { loadRows: (() => { throw new Error("sync"); }) as never, fetchImpl: okFetch(), autoWarm: false });
+  await app2.ready();
+  await l2.warm("crypto"); // ne leve pas
+  await app2.close();
 });

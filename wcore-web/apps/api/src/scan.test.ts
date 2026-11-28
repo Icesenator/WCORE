@@ -246,7 +246,9 @@ describe("API rate-limit bucket classification", () => {
   });
 
   test("applies gm_read rate limit to public GM reads", () => {
-    assert.equal(getApiRateLimitBucket("GET", "/api/gm/random"), "gm_read");
+    assert.equal(getApiRateLimitBucket("GET", "/api/logo/crypto/BTC.png"), "logo");
+  assert.equal(getApiRateLimitBucket("GET", "/api/logo"), "catch_all");
+  assert.equal(getApiRateLimitBucket("GET", "/api/gm/random"), "gm_read");
     assert.equal(getApiRateLimitBucket("GET", "/api/gm/contracts"), "gm_read");
     assert.equal(getApiRateLimitBucket("GET", "/api/gm/status"), "gm_read");
   });

@@ -511,12 +511,15 @@ function drawLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, x: numb
       sctx.fillRect(0, 0, px, px);
       const d = Math.max(0.7, size * 0.04);
       ctx.save();
-      ctx.globalAlpha *= 0.92;
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        ctx.drawImage(sil, x + Math.cos(a) * d, y + Math.sin(a) * d, size, size);
+      try {
+        ctx.globalAlpha *= 0.92;
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          ctx.drawImage(sil, x + Math.cos(a) * d, y + Math.sin(a) * d, size, size);
+        }
+      } finally {
+        ctx.restore(); // l'alpha du sprite est rendu au texte meme si une copie echoue
       }
-      ctx.restore();
     } catch { /* silhouette impossible : le logo est dessine sans contour */ }
   }
   ctx.drawImage(logo, x, y, size, size);

@@ -87,10 +87,11 @@ function crc32(buf: Buffer): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 const CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const ALLOWED_DEPTHS: Record<number, number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
 
 export function isCompletePng(buf: Buffer): boolean {
   if (buf.length < 8 + 25 + 12 || !buf.subarray(0, 8).equals(PNG_MAGIC)) return false;
-  let pos = 8; let first = true; let expected = -1; let rowBytes = 1;
+  let pos = 8; let first = true; let expected = -1; let rowBytes = 1; let colorType = -1; let palette = false;
   const idats: Buffer[] = [];
   while (pos + 12 <= buf.length) {
     const len = buf.readUInt32BE(pos);
@@ -103,15 +104,18 @@ export function isCompletePng(buf: Buffer): boolean {
       if (name !== "IHDR" || len !== 13) return false;
       const w = buf.readUInt32BE(pos + 8); const h = buf.readUInt32BE(pos + 12);
       if (w < 1 || h < 1 || w > MAX_DIMENSION || h > MAX_DIMENSION) return false;
-      const depth = buf[pos + 16]!; const channels = CHANNELS[buf[pos + 17]!];
-      if (channels === undefined || ![1, 2, 4, 8, 16].includes(depth)) return false;
-      if (buf[pos + 19] !== 0 || buf[pos + 20] !== 0) return false; // methode de compression/filtrage inconnue, ou entrelace (Adam7 : non pris en charge)
+      const depth = buf[pos + 16]!; colorType = buf[pos + 17]!;
+      const channels = CHANNELS[colorType];
+      if (channels === undefined || !ALLOWED_DEPTHS[colorType]!.includes(depth)) return false; // combinaisons de la norme seulement
+      // Compression, filtrage et entrelace : seule la methode 0 / 0 / non entrelace est prise en charge (Adam7 refuse).
+      if (buf[pos + 18] !== 0 || buf[pos + 19] !== 0 || buf[pos + 20] !== 0) return false;
       rowBytes = 1 + Math.ceil((w * channels * depth) / 8);
       expected = h * rowBytes;
       first = false;
-    } else if (name === "IDAT") idats.push(buf.subarray(pos + 8, pos + 8 + len));
+    } else if (name === "PLTE") palette = true;
+    else if (name === "IDAT") idats.push(buf.subarray(pos + 8, pos + 8 + len));
     else if (name === "IEND") {
-      if (len !== 0 || idats.length === 0 || next !== buf.length) return false;
+      if (len !== 0 || idats.length === 0 || next !== buf.length || (colorType === 3 && !palette)) return false; // image indexee : palette obligatoire
       try {
         const raw = inflateSync(Buffer.concat(idats), { maxOutputLength: 4 * 1024 * 1024 });
         if (raw.length !== expected) return false;
@@ -171,6 +175,8 @@ export interface LogoRouteDeps {
   autoWarm?: boolean;
   /** Delai d'un prechauffage (tests). */
   warmTimeoutMs?: number;
+  /** Periode de la minuterie de prechauffage (tests). */
+  warmTickMs?: number;
 }
 
 export interface LogoRoutes {
@@ -202,7 +208,7 @@ function createLimiter(max: number, maxWaiting: number, waitMs: number) {
 export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): LogoRoutes {
   const fetchImpl: FetchLike = deps.fetchImpl ?? ((url, init) => fetch(url, init) as ReturnType<FetchLike>);
   const now = deps.now ?? Date.now;
-  const indexes = new Map<LogoKind, { at: number; map: Map<string, string> }>();
+  const indexes = new Map<LogoKind, { at: number; map: Map<string, string>; peak: number }>();
   const warming = new Map<LogoKind, Promise<void>>();
   const warmFailedAt = new Map<LogoKind, number>();
   const bytes = new Map<string, { at: number; buf: Buffer; etag: string }>();
@@ -215,9 +221,10 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
     if (map.size === 0) return; // un classement vide (source muette) ne remplace jamais un index existant
     // Un instantane nettement plus petit (reponse partielle) ne remplace pas non plus l'index, et ne rajeunit pas sa date :
     // l'index reste perime, donc le prechauffage retente (espace de 30 s).
+    // La comparaison se fait avec le PLUS GRAND instantane accepte (pic), pas avec le precedent : pas de reduction par paliers.
     const prev = indexes.get(kind);
-    if (prev && map.size * 2 < prev.map.size) return;
-    indexes.set(kind, { at: now(), map });
+    if (prev && map.size * 2 < prev.peak) return;
+    indexes.set(kind, { at: now(), map, peak: Math.max(prev?.peak ?? 0, map.size) });
     warmFailedAt.delete(kind);
   }
 
@@ -242,8 +249,8 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
   // (warm espace lui-meme les essais de 30 s apres un echec).
   if (deps.autoWarm !== false) {
     const tick = () => { for (const k of ["crypto", "stock"] as const) { const i = indexes.get(k); if (!i || now() - i.at >= INDEX_TTL_MS) void warm(k); } };
-    const first = setTimeout(tick, 3_000);
-    const every = setInterval(tick, WARM_RETRY_MS);
+    const first = setTimeout(tick, deps.warmTickMs ?? 3_000);
+    const every = setInterval(tick, deps.warmTickMs ?? WARM_RETRY_MS);
     first.unref(); every.unref();
     app.addHook("onClose", async () => { clearTimeout(first); clearInterval(every); });
   }
@@ -253,6 +260,7 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
     for (const [u, at] of failures) if (t - at >= FAILURE_TTL_MS) failures.delete(u);
     if (failures.size >= FAILURES_MAX_ENTRIES) { const oldest = failures.keys().next().value; if (oldest !== undefined) failures.delete(oldest); }
     failures.set(url, t);
+    app.log.warn({ logoSource: url }, "logo refuse ou indisponible"); // signal d'exploitation (adresse publique d'un CDN)
   }
 
   function remember(url: string, buf: Buffer): Buffer {

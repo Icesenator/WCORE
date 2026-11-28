@@ -11,15 +11,19 @@ function chunk(type: string, data: Buffer, badCrc = false): Buffer {
   const crc = Buffer.alloc(4); crc.writeUInt32BE((crc32(body) ^ (badCrc ? 1 : 0)) >>> 0);
   return Buffer.concat([len, body, crc]);
 }
-function ihdr(w: number, h: number, interlace = false): Buffer { const d = Buffer.alloc(13); d.writeUInt32BE(w, 0); d.writeUInt32BE(h, 4); d[8] = 8; d[9] = 6; d[12] = interlace ? 1 : 0; return chunk("IHDR", d); }
+function ihdr(w: number, h: number, interlace = false, patch?: (d: Buffer) => void): Buffer {
+  const d = Buffer.alloc(13); d.writeUInt32BE(w, 0); d.writeUInt32BE(h, 4); d[8] = 8; d[9] = 6; d[12] = interlace ? 1 : 0;
+  patch?.(d);
+  return chunk("IHDR", d);
+}
 /** Vrai PNG RGBA 8 bits : donnees zlib de la bonne taille (h * (1 + w * 4)), sommes de controle exactes. */
-function png(w = 64, h = 64, opts: { idat?: boolean; iend?: boolean; extra?: number; rawLen?: number; badCrc?: boolean; corrupt?: boolean; filter?: number; interlace?: boolean } = {}): Buffer {
+function png(w = 64, h = 64, opts: { idat?: boolean; iend?: boolean; extra?: number; rawLen?: number; badCrc?: boolean; corrupt?: boolean; filter?: number; interlace?: boolean; patch?: (d: Buffer) => void; plte?: boolean } = {}): Buffer {
   const raw = Buffer.alloc(opts.rawLen ?? h * (1 + w * 4), 0);
   if (opts.filter !== undefined) raw[0] = opts.filter;
   let z = deflateSync(raw);
   if (opts.corrupt) { z = Buffer.from(z); z[z.length - 6] = z[z.length - 6]! ^ 0xff; }
   if (opts.extra) z = Buffer.concat([z, Buffer.alloc(opts.extra, 1)]);
-  return Buffer.concat([SIG, ihdr(w, h, opts.interlace), ...(opts.idat === false ? [] : [chunk("IDAT", z, opts.badCrc)]), ...(opts.iend === false ? [] : [chunk("IEND", Buffer.alloc(0))])]);
+  return Buffer.concat([SIG, ihdr(w, h, opts.interlace, opts.patch), ...(opts.plte ? [chunk("PLTE", Buffer.alloc(3))] : []), ...(opts.idat === false ? [] : [chunk("IDAT", z, opts.badCrc)]), ...(opts.iend === false ? [] : [chunk("IEND", Buffer.alloc(0))])]);
 }
 const PNG = png();
 const CRYPTO_URL = "https://s2.coinmarketcap.com/static/img/coins/64x64/1.png";
@@ -90,6 +94,11 @@ test("isCompletePng : structure reelle, dimensions bornees, IDAT et IEND obligat
   assert.equal(isCompletePng(png(64, 64, { filter: 7 })), false, "type de filtre invalide");
   assert.equal(isCompletePng(png(64, 64, { filter: 4 })), true);
   assert.equal(isCompletePng(png(64, 64, { interlace: true, rawLen: 1 })), false, "entrelace refuse");
+  assert.equal(isCompletePng(png(64, 64, { patch: (d) => { d[10] = 1; } })), false, "methode de compression inconnue");
+  assert.equal(isCompletePng(png(64, 64, { patch: (d) => { d[8] = 1; }, rawLen: 64 * (1 + 8) })), false, "RGBA 1 bit interdit");
+  const indexed = { patch: (d: Buffer) => { d[9] = 3; }, rawLen: 64 * (1 + 64) };
+  assert.equal(isCompletePng(png(64, 64, indexed)), false, "image indexee sans palette");
+  assert.equal(isCompletePng(png(64, 64, { ...indexed, plte: true })), true, "image indexee avec palette");
   // ancienne fixture : signature + IHDR rempli de zeros + corps bidon + IEND, sans IDAT
   assert.equal(isCompletePng(Buffer.concat([SIG, chunk("IHDR", Buffer.alloc(13)), Buffer.from("fake-body"), chunk("IEND", Buffer.alloc(0))])), false);
 });
@@ -297,5 +306,26 @@ test("index : des instantanes partiels repetes ne rajeunissent pas l'index, le p
   partial = false; t += 31_000;
   await logos.warm("crypto");
   assert.equal(loads, 4);
+  await app.close();
+});
+
+test("index : reduction par paliers refusee (comparaison au pic) ; la minuterie recharge un index reste perime", async () => {
+  const mk = (n: number): LogoRow[] => Array.from({ length: n }, (_, i) => ({ rank: i + 1, symbol: `S${i}`, logoUrl: `https://s2.coinmarketcap.com/static/img/coins/64x64/${i + 1}.png` }));
+  const a = await build(okFetch(), {});
+  a.logos.feed("crypto", mk(40));
+  for (const n of [30, 22, 16, 12, 8, 4, 2, 1]) a.logos.feed("crypto", mk(n)); // chaque palier > 50 % du precedent, mais < 50 % du pic
+  // 30 et 22 passent (>= 50 % du pic de 40), les paliers suivants (16, 12, ...) sont refuses : l'index ne descend pas sous 20 entrees.
+  assert.equal((await a.app.inject({ method: "GET", url: "/api/logo/crypto/S19.png" })).statusCode, 200, "l'index garde au moins la moitie du pic");
+  await a.app.close();
+
+  // Via la VRAIE minuterie : un instantane partiel ne rajeunit pas l'index, donc chaque tour recharge.
+  let t = 1_000_000; let loads = 0;
+  const app = Fastify();
+  const logos = registerLogoRoutes(app, { loadRows: async () => { loads++; return mk(2); }, fetchImpl: okFetch(), now: () => t, warmTickMs: 10 });
+  await app.ready();
+  logos.feed("crypto", mk(40));
+  t += 700_000; // index perime
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(loads >= 3, `la minuterie recharge tant que l'index est perime (loads=${loads})`);
   await app.close();
 });

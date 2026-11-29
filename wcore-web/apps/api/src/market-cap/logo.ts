@@ -291,6 +291,11 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
     typeof header === "string" && header.split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
 
   app.get<{ Params: { kind: string; file: string } }>("/api/logo/:kind/:file", async (req, reply) => {
+    // Images publiques, sans cookie ni identifiant : lisibles (canvas) depuis n'importe quelle origine, par exemple pour mesurer
+    // leur luminosite. Un navigateur refuse « * » avec des identifiants : aucune donnee d'utilisateur ne peut etre exposee.
+    // Pose ici, apres le plugin CORS global (qui limite les autres routes a une liste d'origines), donc ce reglage prime.
+    reply.header("access-control-allow-origin", "*");
+    reply.removeHeader("access-control-allow-credentials"); // le plugin global l'active (credentials: true) pour ses origines
     const kind = req.params.kind;
     const symbol = parseLogoFile(req.params.file);
     const notFound = () => reply.code(404).header("cache-control", "public, max-age=300").header("cross-origin-resource-policy", "cross-origin").send({ error: "logo_not_found" });

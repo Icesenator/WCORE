@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
+import cors from "@fastify/cors";
 import { crc32, deflateSync } from "node:zlib";
 import { buildLogoIndex, fetchLogoBytes, isAllowedLogoUrl, isCompletePng, parseLogoFile, registerLogoRoutes, type FetchLike, type LogoKind, type LogoRow } from "./logo.js";
 
@@ -327,5 +328,26 @@ test("index : reduction par paliers refusee (comparaison au pic) ; la minuterie 
   t += 700_000; // index perime
   await new Promise((r) => setTimeout(r, 120));
   assert.ok(loads >= 3, `la minuterie recharge tant que l'index est perime (loads=${loads})`);
+  await app.close();
+});
+
+test("CORS : la route des logos est ouverte a toute origine (sans identifiants), les autres routes restent limitees", async () => {
+  // Meme configuration que le serveur : plugin global limite a une liste d'origines, avec identifiants.
+  const app = Fastify();
+  await app.register(cors, { origin: ["https://allowed.example"], credentials: true });
+  app.get("/api/other", async () => ({ ok: true }));
+  const logos = registerLogoRoutes(app, { loadRows: async () => [], fetchImpl: okFetch(), autoWarm: false });
+  await app.ready();
+  logos.feed("crypto", BTC);
+  for (const origin of ["https://allowed.example", "https://script.googleusercontent.example", "https://evil.example"]) {
+    for (const url of ["/api/logo/crypto/BTC.png", "/api/logo/crypto/ZZZ.png", "/api/logo/etf/BTC.png"]) {
+      const r = await app.inject({ method: "GET", url, headers: { origin } });
+      assert.equal(r.headers["access-control-allow-origin"], "*", `${origin} ${url} (${r.statusCode})`);
+      assert.equal(r.headers["access-control-allow-credentials"], undefined, `${origin} ${url} : pas d'identifiants`);
+    }
+  }
+  // Une autre route garde la liste d'origines : origine autorisee refletee, origine inconnue sans en-tete.
+  assert.equal((await app.inject({ method: "GET", url: "/api/other", headers: { origin: "https://allowed.example" } })).headers["access-control-allow-origin"], "https://allowed.example");
+  assert.equal((await app.inject({ method: "GET", url: "/api/other", headers: { origin: "https://evil.example" } })).headers["access-control-allow-origin"], undefined);
   await app.close();
 });

@@ -105,6 +105,9 @@ export function requiresCsrfOriginCheck(method: string, path: string): boolean {
   // ntfy action button: a native HTTP POST without Origin or Referer, authorised by a signed,
   // expiring per-notification token in the query string (no cookie, so CSRF does not apply).
   if (cleanPath === "/api/trade-ack") return false;
+  // Private "Trade fait" page (Apps Script, server to server: no Origin header, no cookie). EXACTLY this one POST route, which
+  // checks its own dedicated token before doing anything (plugins/trade-ack-page.ts); the CSRF guard stays on for every other route.
+  if (cleanPath === "/api/ops/trade-ack/mark") return false;
   return true;
 }
 
@@ -120,6 +123,12 @@ export function getApiRateLimitBucket(method: string, path: string): ApiRateLimi
     return isGmWrite ? "gm" : "gm_read";
   }
   if (cleanPath.startsWith("/api/logo/")) return "logo";
+  // Private "Trade fait" page: these two routes meter themselves AFTER authenticating their dedicated token (shared business
+  // budget, plus a separate small per-IP bucket for refused attempts). The shared catch_all counter, by IP, would answer 429
+  // to the Apps Script servers' shared addresses whatever the token (and could be exhausted by anonymous calls). Any other
+  // method on these paths stays under catch_all.
+  const m = method.toUpperCase();
+  if ((m === "GET" && cleanPath === "/api/ops/trade-ack/pending") || (m === "POST" && cleanPath === "/api/ops/trade-ack/mark")) return null;
   if (cleanPath.startsWith("/api/")) return "catch_all";
   return null;
 }

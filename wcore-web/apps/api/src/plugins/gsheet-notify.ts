@@ -15,7 +15,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { PrismaClient } from "@wcore/db";
-import { buildAckActionHeader } from "./gsheet-trade-ack.js";
+import { ackExpiry, buildAckActionHeader, type AckCategory } from "./gsheet-trade-ack.js";
 
 export const NTFY_BASE_URL = "https://ntfy.sh/";
 export const NTFY_TOPIC_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -57,8 +57,12 @@ export interface NotifyReservation {
   admission: NotifyAdmission;
   /** Transient refusal (429, 408): frees the reservation so a retry is admitted. */
   release?: () => Promise<void>;
-  /** Confirmed delivery: later requests for the same occurrence are duplicates. */
-  markSent?: () => Promise<void>;
+  /**
+   * Confirmed delivery: later requests for the same occurrence are duplicates. For a rebalancing event the row also keeps
+   * the category, the occurrence and the expiry (epoch seconds) of the "Trade fait" link as actually sent, so the private
+   * page can list and acknowledge the notification (no schema change: `data` is JSON).
+   */
+  markSent?: (extra?: { c: AckCategory; o: string; e: number }) => Promise<void>;
   /** Permanent refusal (other 4xx): the occurrence is abandoned, never sent again. */
   markFailed?: () => Promise<void>;
 }
@@ -140,9 +144,9 @@ export function createPrismaNotifyAdmission(prisma: PrismaClient, dailyCap: numb
         return {
           admission: "ok" as const,
           release: async () => { try { await prisma.opsEvent.delete({ where: { id: row.id } }); } catch { /* kept: cap still holds */ } },
-          markSent: async () => {
+          markSent: async (extra) => {
             for (let attempt = 0; attempt < 2; attempt++) {
-              try { await prisma.opsEvent.update({ where: { id: row.id }, data: { data: { h: key, s: "sent" } } }); return; } catch { /* retried once */ }
+              try { await prisma.opsEvent.update({ where: { id: row.id }, data: { data: { h: key, s: "sent", ...(extra ? { c: extra.c, o: extra.o, e: extra.e } : {}) } } }); return; } catch { /* retried once */ }
             }
           },
           markFailed: async () => {
@@ -160,10 +164,10 @@ export type NotifyResult =
   | { status: 200; body: { ok: true; sent: boolean; duplicate?: boolean } }
   | { status: 400 | 409 | 422 | 429 | 502 | 503; body: { ok: false; error: string } };
 
-export function notifyHeaders(body: NotifyBody, deps: Pick<NotifyDeps, "topic" | "ackBaseUrl">): Record<string, string> {
+export function notifyHeaders(body: NotifyBody, deps: Pick<NotifyDeps, "topic" | "ackBaseUrl">, expiry?: number): Record<string, string> {
   const headers: Record<string, string> = { Title: "WCORE", Priority: "high", Tags: "warning" };
   if (body.event === "strat_rebalance" && deps.ackBaseUrl && /^https:\/\//.test(deps.ackBaseUrl)) {
-    headers.Actions = buildAckActionHeader(deps.ackBaseUrl, deps.topic, body.category, body.occurrence);
+    headers.Actions = buildAckActionHeader(deps.ackBaseUrl, deps.topic, body.category, body.occurrence, Date.now(), expiry);
   }
   return headers;
 }
@@ -181,11 +185,13 @@ export async function handleNotify(raw: unknown, deps: NotifyDeps): Promise<Noti
   if (admission === "failed") return { status: 422, body: { ok: false, error: "ntfy_refused" } };
   if (admission !== "ok") return { status: 503, body: { ok: false, error: "admission_unavailable" } };
   const doFetch = deps.fetchImpl ?? fetch;
+  // The expiry of the "Trade fait" link is captured ONCE: the same value goes into the link and into the stored row.
+  const linkExpiry = ackExpiry(Date.now());
   try {
     const res = await doFetch(NTFY_BASE_URL + deps.topic, {
       method: "POST",
       body: text,
-      headers: notifyHeaders(parsed.data, deps),
+      headers: notifyHeaders(parsed.data, deps, linkExpiry),
       redirect: "error",
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
@@ -203,7 +209,9 @@ export async function handleNotify(raw: unknown, deps: NotifyDeps): Promise<Noti
       }
       return { status: 502, body: { ok: false, error: "ntfy_" + res.status } };
     }
-    if (reservation.markSent) await reservation.markSent();
+    if (reservation.markSent) {
+      await reservation.markSent(parsed.data.event === "strat_rebalance" ? { c: parsed.data.category, o: parsed.data.occurrence, e: linkExpiry } : undefined);
+    }
     return { status: 200, body: { ok: true, sent: true } };
   } catch {
     // Ambiguous result (timeout, network): the reservation stays pending and the cap holds; the

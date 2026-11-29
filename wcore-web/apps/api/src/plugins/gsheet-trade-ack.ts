@@ -46,12 +46,17 @@ export function ackKey(topic: string, category: AckCategory, occurrence: string)
   return createHmac("sha256", topic).update("ackrow|" + category + "|" + occurrence).digest("hex").slice(0, 32);
 }
 
+/** Expiry (epoch seconds) of the link of a notification sent at `now`. */
+export function ackExpiry(now: number): number {
+  return Math.floor((now + ACK_MAX_AGE_MS) / 1000);
+}
+
 /** ntfy "Actions" header value: one HTTP button, notification cleared after the tap. */
 export function buildAckActionHeader(
-  baseUrl: string, topic: string, category: AckCategory, occurrence: string, now: number = Date.now(),
+  baseUrl: string, topic: string, category: AckCategory, occurrence: string, now: number = Date.now(), expiryOverride?: number,
 ): string {
   const u = new URL("/api/trade-ack", baseUrl);
-  const expiry = Math.floor((now + ACK_MAX_AGE_MS) / 1000);
+  const expiry = expiryOverride ?? ackExpiry(now);
   u.searchParams.set("c", category);
   u.searchParams.set("o", occurrence);
   u.searchParams.set("e", String(expiry));
@@ -151,7 +156,171 @@ export async function handleTradeAckTake(store: AckStore): Promise<
   return { status: 200, body: { ok: true, categories: [...new Set(acks.map((a) => a.category))], acks } };
 }
 
-type AckRow = { h?: unknown; c?: unknown; taken?: unknown; o?: unknown };
+type AckRow = { h?: unknown; c?: unknown; taken?: unknown; o?: unknown; src?: unknown };
+
+/** Origin of an acknowledgement made from the private page. A row without `src` (or written by the ntfy button) is "ntfy". */
+const PAGE_SRC = "page";
+
+// --- Private page ("Trade fait" button of the Apps Script page) -----------------------------------------------------
+// Two narrow routes (GET pending, POST mark) share ONE decision function with the lock-protected store below.
+
+/** State of one notification, from its original link expiry and its acknowledgement row (if any). */
+export type TradeAckState =
+  /** Unknown, incomplete (no expiry kept) or past its original 6 h expiry: never listed, mark refused. */
+  | { kind: "refused" }
+  /** Listed in `pending`; mark records it (`revive`: an expired, never taken acknowledgement is revived, like the ntfy button). */
+  | { kind: "pending"; revive: boolean }
+  /** Not listed; mark is a no-op `duplicate`. */
+  | { kind: "duplicate"; why: "taken" | "fresh" };
+
+export interface AckSnapshot {
+  /** Creation time (ms) of the acknowledgement row, i.e. of its last creation or revival. */
+  createdAtMs: number;
+  taken: boolean;
+}
+
+/**
+ * THE single truth table, used by `pending` AND `mark`, so both decide identically to the second.
+ * Order: (1) no usable expiry, or the ORIGINAL link expiry (epoch seconds, `e`) is past: refused, even if already taken;
+ * (2) acknowledgement taken: duplicate; (3) acknowledgement fresh (age <= 2 h, what `take` still considers takeable): duplicate;
+ * (4) acknowledgement older than 2 h and never taken: pending, revive (unchanged ntfy behaviour); (5) none: pending.
+ * The comparisons mirror the store: link expiry in whole seconds (`nowS > e` is expired), take window inclusive (`age <= 2 h`).
+ */
+export function tradeAckState(input: { expiry: unknown; now: number; ack?: AckSnapshot | undefined }): TradeAckState {
+  const e = input.expiry;
+  if (typeof e !== "number" || !Number.isFinite(e) || e <= 0) return { kind: "refused" };
+  if (Math.floor(input.now / 1000) > e) return { kind: "refused" };
+  if (!input.ack) return { kind: "pending", revive: false };
+  if (input.ack.taken) return { kind: "duplicate", why: "taken" };
+  if (input.now - input.ack.createdAtMs <= ACK_TAKE_MAX_AGE_MS) return { kind: "duplicate", why: "fresh" };
+  return { kind: "pending", revive: true };
+}
+
+export interface PendingAck {
+  category: AckCategory;
+  occurrence: string;
+  notifiedAt: string;
+  expiresAt: string;
+}
+
+export type PageMarkResult = "recorded" | "duplicate" | "refused" | "unavailable";
+
+/** Storage seen by the private page routes. Separate from AckStore (button and workbook) so existing fakes are untouched. */
+export interface PageAckStore {
+  /** Notifications the page may acknowledge now; null = storage error. */
+  pending: () => Promise<PendingAck[] | null>;
+  mark: (category: AckCategory, occurrence: string) => Promise<PageMarkResult>;
+  /**
+   * Rollback helper (step 3 of the rollback, no route): deletes the acknowledgements made from the page that were NOT taken,
+   * under the common lock. Never touches a row taken, or revived by the ntfy button (its `src` is gone). Returns the count, null on error.
+   */
+  purgeUntakenPageAcks: () => Promise<number | null>;
+}
+
+export const pageMarkBodySchema = z.object({
+  category: z.enum(["crypto", "action"]),
+  occurrence: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+}).strict();
+
+type NotifyRow = { h?: unknown; s?: unknown; c?: unknown; o?: unknown; e?: unknown };
+
+/** A "sent" notification row that kept its category, occurrence and link expiry (older rows do not: they are ignored). */
+function readSentNotification(data: unknown): { category: AckCategory; occurrence: string; expiry: number } | null {
+  const d = data as NotifyRow | null;
+  if (!d || d.s !== "sent") return null;
+  if (d.c !== "crypto" && d.c !== "action") return null;
+  if (typeof d.o !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(d.o)) return null;
+  if (typeof d.e !== "number" || !Number.isFinite(d.e) || d.e <= 0) return null;
+  return { category: d.c, occurrence: d.o, expiry: d.e };
+}
+
+export function createPrismaPageAckStore(prisma: PrismaClient, topic: string, now: () => number = Date.now): PageAckStore {
+  return {
+    pending: async () => {
+      try {
+        const t = now();
+        const notifications = await prisma.opsEvent.findMany({
+          where: { type: "ntfy_notify", createdAt: { gte: new Date(t - NOTIFY_LOOKBACK_MS) } },
+          select: { data: true, createdAt: true },
+          orderBy: { createdAt: "desc" },
+          take: 200,
+        });
+        const acks = await prisma.opsEvent.findMany({
+          where: { type: "trade_ack", createdAt: { gte: new Date(t - RETENTION_MS) } },
+          select: { data: true, createdAt: true },
+        });
+        const byKey = new Map<string, AckSnapshot>();
+        for (const a of acks) {
+          const d = a.data as AckRow | null;
+          if (d && typeof d.h === "string") byKey.set(d.h, { createdAtMs: a.createdAt.getTime(), taken: d.taken === true });
+        }
+        const out: PendingAck[] = [];
+        for (const n of notifications) {
+          const s = readSentNotification(n.data);
+          if (!s) continue;
+          const state = tradeAckState({ expiry: s.expiry, now: t, ack: byKey.get(ackKey(topic, s.category, s.occurrence)) });
+          if (state.kind !== "pending") continue;
+          out.push({ category: s.category, occurrence: s.occurrence, notifiedAt: n.createdAt.toISOString(), expiresAt: new Date(s.expiry * 1000).toISOString() });
+        }
+        return out;
+      } catch {
+        return null;
+      }
+    },
+    mark: async (category, occurrence) => {
+      try {
+        return await prisma.$transaction(async (tx) => {
+          // The SAME advisory lock, rows and keys as the ntfy button and the workbook's take: one acknowledgement, one take.
+          await tx.$queryRawUnsafe("SELECT true AS locked FROM pg_advisory_xact_lock($1)", ACK_LOCK_KEY);
+          const t = now();
+          await tx.opsEvent.deleteMany({ where: { type: "trade_ack", createdAt: { lt: new Date(t - RETENTION_MS) } } });
+          const sent = await tx.opsEvent.findFirst({
+            where: {
+              type: "ntfy_notify",
+              createdAt: { gte: new Date(t - NOTIFY_LOOKBACK_MS) },
+              AND: [{ data: { path: ["h"], equals: rebalanceNotifyKey(topic, category, occurrence) } }, { data: { path: ["s"], equals: "sent" } }],
+            },
+            select: { data: true },
+          });
+          const notification = sent ? readSentNotification(sent.data) : null;
+          // The couple {category, occurrence} is rechecked against what the notification kept: never a mix of two rows.
+          if (!notification || notification.category !== category || notification.occurrence !== occurrence) return "refused" as const;
+          const key = ackKey(topic, category, occurrence);
+          const same = await tx.opsEvent.findFirst({
+            where: { type: "trade_ack", createdAt: { gte: new Date(t - RETENTION_MS) }, data: { path: ["h"], equals: key } },
+            select: { id: true, data: true, createdAt: true },
+          });
+          const state = tradeAckState({
+            expiry: notification.expiry,
+            now: t,
+            ack: same ? { createdAtMs: same.createdAt.getTime(), taken: (same.data as AckRow | null)?.taken === true } : undefined,
+          });
+          if (state.kind === "refused") return "refused" as const;
+          if (state.kind === "duplicate") return "duplicate" as const;
+          const data = { h: key, c: category, taken: false, o: occurrence, src: PAGE_SRC };
+          if (same) await tx.opsEvent.update({ where: { id: same.id }, data: { createdAt: new Date(t), data } });
+          else await tx.opsEvent.create({ data: { type: "trade_ack", severity: "info", message: "", createdAt: new Date(t), data } });
+          return "recorded" as const;
+        });
+      } catch {
+        return "unavailable" as const;
+      }
+    },
+    purgeUntakenPageAcks: async () => {
+      try {
+        return await prisma.$transaction(async (tx) => {
+          await tx.$queryRawUnsafe("SELECT true AS locked FROM pg_advisory_xact_lock($1)", ACK_LOCK_KEY);
+          const r = await tx.opsEvent.deleteMany({
+            where: { type: "trade_ack", AND: [{ data: { path: ["src"], equals: PAGE_SRC } }, { data: { path: ["taken"], equals: false } }] },
+          });
+          return r.count;
+        });
+      } catch {
+        return null;
+      }
+    },
+  };
+}
 
 export function createPrismaAckStore(prisma: PrismaClient, now: () => number = Date.now): AckStore {
   return {
@@ -215,7 +384,8 @@ export function createPrismaAckStore(prisma: PrismaClient, now: () => number = D
             if (!d || d.taken === true || (d.c !== "crypto" && d.c !== "action") || typeof d.h !== "string") continue;
             // Re-validated on the way out (the write path validates too): only a plain occurrence id leaves.
             const occurrence = typeof d.o === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(d.o) ? d.o : "";
-            await tx.opsEvent.update({ where: { id: r.id }, data: { data: { h: d.h, c: d.c, taken: true, ...(occurrence ? { o: occurrence } : {}) } } });
+            // The take MERGES instead of replacing: the provenance of an acknowledgement made from the private page survives it.
+            await tx.opsEvent.update({ where: { id: r.id }, data: { data: { h: d.h, c: d.c, taken: true, ...(occurrence ? { o: occurrence } : {}), ...(d.src === PAGE_SRC ? { src: PAGE_SRC } : {}) } } });
             taken.push({ category: d.c, occurrence });
           }
           return taken;

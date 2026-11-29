@@ -503,6 +503,8 @@ const logoDark = new Map<string, boolean>(); // adresse du logo -> sombre ?
 // Adresse -> { essais, prochain essai }. Une mesure reussie (sombre ou non) est definitive ; un echec passager (API froide,
 // 503, quota, coupure) est retente au plus MAX_PROBE_TRIES fois, espace de PROBE_RETRY_MS, a la creation d'une bulle.
 const logoProbe = new Map<string, { tries: number; next: number; done: boolean; busy: boolean }>();
+const retryRepaints = new Set<() => void>();
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const MAX_PROBE_TRIES = 4;
 const PROBE_RETRY_MS = 20_000;
 
@@ -525,7 +527,16 @@ function probeLogoTone(row: MarketCapRow, onDone: () => void): void {
   const fail = () => {
     state.busy = false; state.next = Date.now() + PROBE_RETRY_MS;
     // Redessin programme : l'animation peut etre arretee, et c'est le dessin d'une bulle qui relance la mesure.
-    if (state.tries < MAX_PROBE_TRIES) setTimeout(onDone, PROBE_RETRY_MS + 50);
+    // Une seule minuterie pour tous les echecs du meme moment (jusqu'a 300 logos d'actions si l'API est froide).
+    if (state.tries < MAX_PROBE_TRIES) {
+      retryRepaints.add(onDone);
+      retryTimer ??= setTimeout(() => {
+        retryTimer = null;
+        const callbacks = [...retryRepaints];
+        retryRepaints.clear();
+        for (const cb of callbacks) cb();
+      }, PROBE_RETRY_MS + 50);
+    }
   };
   const img = new Image();
   img.crossOrigin = "anonymous";

@@ -31,7 +31,7 @@ import { sharePlugin } from "./plugins/share.js";
 import { gsheetPlugin } from "./plugins/gsheet.js";
 import { createPrismaNotifyAdmission } from "./plugins/gsheet-notify.js";
 import { createPrismaAckStore, createPrismaPageAckStore, maskAckUrl } from "./plugins/gsheet-trade-ack.js";
-import { tradeAckPagePlugin } from "./plugins/trade-ack-page.js";
+import { pageCountersFor, tradeAckPagePlugin } from "./plugins/trade-ack-page.js";
 import { createRpcBytecodeFetcher, createScamEnrichmentLoader, createScamDecisionLogger } from "./plugins/scam-enrichment.js";
 import { CanonicalStockService } from "./stocks/stock-service.js";
 import { buildGsheetStockPortfolioSnapshot } from "./stocks/stock-portfolio.js";
@@ -561,7 +561,7 @@ if (gsheetApiToken) {
   if (ntfyTopic) {
     await app.register(tradeAckPagePlugin, {
       store: createPrismaPageAckStore(prisma, ntfyTopic),
-      counters: { incr: sharedCache.incr ? (key, ttl) => sharedCache.incr!(key, ttl) : undefined },
+      counters: pageCountersFor(cacheBackend, sharedCache),
     });
   }
 

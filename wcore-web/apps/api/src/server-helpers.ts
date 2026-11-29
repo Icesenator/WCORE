@@ -107,7 +107,7 @@ export function requiresCsrfOriginCheck(method: string, path: string): boolean {
   if (cleanPath === "/api/trade-ack") return false;
   // Private "Trade fait" page (Apps Script, server to server: no Origin header, no cookie). EXACTLY this one POST route, which
   // checks its own dedicated token before doing anything (plugins/trade-ack-page.ts); the CSRF guard stays on for every other route.
-  if (cleanPath === "/api/ops/trade-ack/mark") return false;
+  if (method.toUpperCase() === "POST" && cleanPath === "/api/ops/trade-ack/mark") return false;
   return true;
 }
 

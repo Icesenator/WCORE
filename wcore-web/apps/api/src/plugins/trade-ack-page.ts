@@ -42,6 +42,16 @@ export interface TradeAckPageOptions {
   env?: () => Record<string, string | undefined>;
 }
 
+/**
+ * Counters for the page, from the shared cache of the server. ONLY a Redis backend is shared by every instance: after the startup
+ * fallback to the in-memory cache (Redis unreachable) a budget would be per process and renewed at every restart, so the page
+ * gets no counters at all and its routes answer 503 (fail closed) instead of metering on its own.
+ */
+export function pageCountersFor(backend: string, cache: { incr?: (key: string, ttlSeconds: number) => Promise<number> }): PageCounters {
+  if (backend !== "redis" || typeof cache.incr !== "function") return {};
+  return { incr: (key, ttl) => cache.incr!(key, ttl) };
+}
+
 function safeEq(a: string, b: string): boolean {
   const x = Buffer.from(a, "utf8");
   const y = Buffer.from(b, "utf8");

@@ -10,9 +10,10 @@ import {
 import { handleNotify, type NotifyReservation } from "./gsheet-notify.js";
 import { gsheetPlugin, type GsheetPluginOptions } from "./gsheet.js";
 import {
-  PAGE_BUDGET_PER_HOUR, PAGE_BUDGET_PER_MINUTE, PAGE_FAILURES_PER_WINDOW, readPageConfig, tradeAckPagePlugin, type PageCounters,
+  PAGE_BUDGET_PER_HOUR, PAGE_BUDGET_PER_MINUTE, PAGE_FAILURES_PER_WINDOW, pageCountersFor, readPageConfig, tradeAckPagePlugin, type PageCounters,
 } from "./trade-ack-page.js";
 import { getApiRateLimitBucket, requiresCsrfOriginCheck } from "../server-helpers.js";
+import { MemoryCacheStore } from "@wcore/core";
 
 const S = 1000;
 const H = 60 * 60 * S;
@@ -296,7 +297,8 @@ test("CSRF: only POST /api/ops/trade-ack/mark is exempt; every other route keeps
   // A percent-encoded spelling of the exact path is the SAME route (the guard canonicalises like the router): exempt, not a bypass.
   assert.equal(requiresCsrfOriginCheck("POST", "/api/ops/trade-ack/%6dark"), false);
   assert.equal(requiresCsrfOriginCheck("POST", "/api/ops/trade-ack%2fmark"), true, "an encoded slash is not the route");
-  for (const m of ["PUT", "PATCH", "DELETE"]) assert.equal(requiresCsrfOriginCheck(m, MARK), false, `${m} on the exact path is unrouted anyway (404)`);
+  for (const m of ["PUT", "PATCH", "DELETE"]) assert.equal(requiresCsrfOriginCheck(m, MARK), true, `${m} on the exact path keeps the guard (unrouted anyway)`);
+  assert.equal(requiresCsrfOriginCheck("GET", MARK), false, "a safe method never needs the guard");
   assert.equal(requiresCsrfOriginCheck("POST", "/api/trade-ack"), false, "existing exemptions unchanged");
   assert.equal(requiresCsrfOriginCheck("POST", "/api/gsheet/notify"), false);
   assert.equal(requiresCsrfOriginCheck("POST", "/api/wallets/link"), true);
@@ -313,4 +315,35 @@ test("rate bucket: the two routes are outside catch_all (they meter themselves);
   assert.equal(getApiRateLimitBucket("GET", "/api/ops/other"), "catch_all");
   assert.equal(getApiRateLimitBucket("GET", "/api/other"), "catch_all");
   assert.equal(getApiRateLimitBucket("GET", "/api/logo/crypto/BTC.png"), "logo");
+});
+
+test("after the Redis fallback (in-memory cache) the page gets NO counters: both routes answer 503 instead of metering per process", async () => {
+  // The real wiring helper, fed with what the server holds after a startup fallback (a MemoryCacheStore, backend "memory").
+  const memory = new MemoryCacheStore();
+  assert.deepEqual(pageCountersFor("memory", memory), {}, "an in-memory backend is never trusted for a shared budget");
+  assert.deepEqual(pageCountersFor("redis", {}), {}, "a store without an atomic counter either");
+  // A Redis-like shared store is wired through unchanged.
+  const shared = new MemoryCacheStore();
+  const redisLike = pageCountersFor("redis", shared);
+  assert.equal(typeof redisLike.incr, "function");
+  assert.equal(await redisLike.incr!("k", 60), 1);
+  assert.equal(await redisLike.incr!("k", 60), 2, "same store, shared count");
+
+  // End to end through the plugin: with the fallback wiring every valid or refused call is a 503, nothing recorded.
+  const app = Fastify({ trustProxy: true });
+  const calls = { mark: 0 };
+  await app.register(tradeAckPagePlugin, {
+    store: { pending: async () => [], mark: async () => { calls.mark++; return "recorded"; }, purgeUntakenPageAcks: async () => 0 },
+    counters: pageCountersFor("memory", memory),
+    env: () => ({ TRADE_ACK_PAGE_ENABLED: "true", TRADE_ACK_PAGE_TOKEN: CURRENT }),
+  });
+  await app.ready();
+  for (let i = 0; i < 25; i++) {
+    const r = await app.inject({ method: "POST", url: MARK, headers: tok(CURRENT), payload: BODY });
+    assert.equal(r.statusCode, 503, `call ${i + 1}: never admitted on a per-process budget`);
+  }
+  assert.equal((await app.inject({ method: "GET", url: PENDING, headers: tok(CURRENT) })).statusCode, 503);
+  assert.equal((await app.inject({ method: "GET", url: PENDING, headers: tok("wrong") })).statusCode, 503);
+  assert.equal(calls.mark, 0);
+  await app.close();
 });

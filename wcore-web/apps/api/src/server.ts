@@ -30,7 +30,8 @@ import { analyticsPlugin, createPrismaAnalyticsStore } from "./plugins/analytics
 import { sharePlugin } from "./plugins/share.js";
 import { gsheetPlugin } from "./plugins/gsheet.js";
 import { createPrismaNotifyAdmission } from "./plugins/gsheet-notify.js";
-import { createPrismaAckStore, maskAckUrl } from "./plugins/gsheet-trade-ack.js";
+import { createPrismaAckStore, createPrismaPageAckStore, maskAckUrl } from "./plugins/gsheet-trade-ack.js";
+import { pageCountersFor, tradeAckPagePlugin } from "./plugins/trade-ack-page.js";
 import { createRpcBytecodeFetcher, createScamEnrichmentLoader, createScamDecisionLogger } from "./plugins/scam-enrichment.js";
 import { CanonicalStockService } from "./stocks/stock-service.js";
 import { buildGsheetStockPortfolioSnapshot } from "./stocks/stock-portfolio.js";
@@ -554,6 +555,15 @@ if (gsheetApiToken) {
       logDecision: createScamDecisionLogger(prisma),
     },
   });
+
+  // "Trade fait" button of the private page (Apps Script): two narrow routes with their own dedicated token. Always registered,
+  // but OFF unless TRADE_ACK_PAGE_ENABLED is true and TRADE_ACK_PAGE_TOKEN is set (read on every request: disabled = plain 404).
+  if (ntfyTopic) {
+    await app.register(tradeAckPagePlugin, {
+      store: createPrismaPageAckStore(prisma, ntfyTopic),
+      counters: pageCountersFor(cacheBackend, sharedCache),
+    });
+  }
 
   // --- Public CMC pages (no auth) ---
 

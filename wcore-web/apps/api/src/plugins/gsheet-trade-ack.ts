@@ -255,9 +255,13 @@ export function createPrismaPageAckStore(prisma: PrismaClient, topic: string, no
           if (d && typeof d.h === "string") byKey.set(d.h, { createdAtMs: a.createdAt.getTime(), taken: d.taken === true });
         }
         const out: PendingAck[] = [];
+        const listed = new Set<string>(); // one entry per couple, whatever the number of stored notification rows
         for (const n of notifications) {
           const s = readSentNotification(n.data);
           if (!s) continue;
+          const couple = ackKey(topic, s.category, s.occurrence);
+          if (listed.has(couple)) continue;
+          listed.add(couple);
           const state = tradeAckState({ expiry: s.expiry, now: t, ack: byKey.get(ackKey(topic, s.category, s.occurrence)) });
           if (state.kind !== "pending") continue;
           out.push({ category: s.category, occurrence: s.occurrence, notifiedAt: n.createdAt.toISOString(), expiresAt: new Date(s.expiry * 1000).toISOString() });

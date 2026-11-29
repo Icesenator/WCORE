@@ -57,6 +57,7 @@ test("pending lists only complete, sent, unexpired, unacknowledged notifications
     await seedNotification(prisma, "action", e, { complete: false });                    // an older row: no category, occurrence, expiry kept
     await seedNotification(prisma, "crypto", f);                                         // already acknowledged (fresh)
     await createPrismaAckStore(prisma, c.now).record(ackKey(topic, "crypto", f), "crypto", rebalanceNotifyKey(topic, "crypto", f), f);
+    await seedNotification(prisma, "crypto", a); // the same couple stored twice: listed once
     const list = await page.pending();
     assert.ok(list);
     assert.deepEqual(list.map((x) => `${x.category}:${x.occurrence}`), [`crypto:${a}`]);

@@ -30,6 +30,7 @@ Le jeton est généré et posé par Florian seul (Railway et propriétés du scr
 ## Limites
 
 - Budget métier (partagé par les deux routes et les deux emplacements de jeton, pas par IP) : 10 requêtes par minute et 30 par heure ; au-delà : `429`.
+- Le budget est partagé entre `pending` et `mark` : la page ne doit PAS interroger `pending` en boucle (pas de rafraîchissement automatique fréquent) ; charger la liste à l'ouverture de la page ou sur un rafraîchissement manuel, et garder le budget pour les `mark`.
 - Tentatives refusées (sans jeton, mauvais jeton, jeton du classeur) : seulement un petit compteur par IP et 10 minutes (20), qui ne consomme jamais le budget métier et n'est jamais consulté pour une requête valide (les serveurs Apps Script partagent des IP).
 - Panne du magasin de compteurs : `503`, aucun accusé enregistré (échec fermé).
 - Aucun CORS : appel de serveur à serveur seulement. Le jeton n'est jamais journalisé.

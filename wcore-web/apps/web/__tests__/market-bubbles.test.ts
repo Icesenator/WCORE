@@ -2,7 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { parseMarketCapResponse, type MarketCapRow } from "../app/cmc/market-cap";
 import {
-  animationDone, bubbleColor, bubbleFill, bubbleGlow, bubbleSymbolSize, bubbleKey, formatBubblePrice, bubbleMetric, bubblesSettled, computeRadii, createBubbles, formatChange, frameDue, selectBubbleRows, stepBubbles,
+  animationDone, bubbleColor, bubbleFill, isDarkLogo, bubbleGlow, bubbleSymbolSize, bubbleKey, formatBubblePrice, bubbleMetric, bubblesSettled, computeRadii, createBubbles, formatChange, frameDue, selectBubbleRows, stepBubbles,
   type Bubble, type BubblePeriod,
 } from "../lib/market-bubbles";
 
@@ -257,5 +257,29 @@ describe("bubbleFill : le cadre est mieux exploite sans chevauchement", () => {
     for (const n of [1, 50, 99]) assert.equal(bubbleFill(n), 0.72, String(n));
     for (const n of [100, 150, 200]) assert.equal(bubbleFill(n), 0.8, String(n));
     for (const n of [201, 500, 5000]) assert.equal(bubbleFill(n), 0.76, String(n));
+  });
+});
+describe("isDarkLogo : seuls les logos sombres recoivent un contour", () => {
+  // Grille 24x24 uniforme d'une couleur donnee (alpha 255), ou partiellement transparente.
+  const grid = (r: number, g: number, b: number, opaqueShare = 1) =>
+    Array.from({ length: 24 * 24 }, (_, i) => (i < 24 * 24 * opaqueShare ? [r, g, b, 255] : [0, 0, 0, 0])).flat();
+  test("noir, bleu marine, gris tres sombre : sombres", () => {
+    assert.equal(isDarkLogo(grid(0, 0, 0)), true);
+    assert.equal(isDarkLogo(grid(15, 30, 90)), true);
+    assert.equal(isDarkLogo(grid(40, 40, 40, 0.3)), true);
+  });
+  test("couleurs vives, blanc, orange : pas sombres", () => {
+    assert.equal(isDarkLogo(grid(247, 147, 26)), false); // orange bitcoin
+    assert.equal(isDarkLogo(grid(220, 40, 40)), false);
+    assert.equal(isDarkLogo(grid(60, 120, 255)), false);
+    assert.equal(isDarkLogo(grid(255, 255, 255)), false);
+  });
+  test("logo vide ou presque transparent : pas juge sombre", () => {
+    assert.equal(isDarkLogo(grid(0, 0, 0, 0)), false);
+    assert.equal(isDarkLogo(grid(0, 0, 0, 0.01)), false);
+    assert.equal(isDarkLogo([]), false);
+  });
+  test("une marque noire sur fond transparent (peu de pixels mais visibles) est sombre", () => {
+    assert.equal(isDarkLogo(grid(0, 0, 0, 0.2)), true);
   });
 });

@@ -500,7 +500,11 @@ function bubbleSprite(
 // Les pixels ne sont lisibles que si la source l'autorise (CORS) : cryptos directement (le CDN l'autorise), actions via la
 // route des logos de notre API (qui autorise ce site). Sans mesure (source refusee, API froide) : pas de contour.
 const logoDark = new Map<string, boolean>(); // adresse du logo -> sombre ?
-const logoProbed = new Set<string>();
+// Adresse -> { essais, prochain essai }. Une mesure reussie (sombre ou non) est definitive ; un echec passager (API froide,
+// 503, quota, coupure) est retente au plus MAX_PROBE_TRIES fois, espace de PROBE_RETRY_MS, a la creation d'une bulle.
+const logoProbe = new Map<string, { tries: number; next: number; done: boolean; busy: boolean }>();
+const MAX_PROBE_TRIES = 4;
+const PROBE_RETRY_MS = 20_000;
 
 function logoProbeUrl(logoUrl: string, symbol: string): string | null {
   if (/(^|\/\/|\.)coinmarketcap\.com\//.test(logoUrl)) return logoUrl;
@@ -510,22 +514,34 @@ function logoProbeUrl(logoUrl: string, symbol: string): string | null {
 
 function probeLogoTone(row: MarketCapRow, onDone: () => void): void {
   const logoUrl = row.logoUrl;
-  if (!logoUrl || logoProbed.has(logoUrl)) return;
-  logoProbed.add(logoUrl);
+  if (!logoUrl) return;
+  const state = logoProbe.get(logoUrl) ?? { tries: 0, next: 0, done: false, busy: false };
+  if (state.done || state.busy || state.tries >= MAX_PROBE_TRIES || Date.now() < state.next) return;
   const src = logoProbeUrl(logoUrl, row.symbol);
-  if (!src) return;
+  if (!src) { logoProbe.set(logoUrl, { ...state, done: true }); return; }
+  state.busy = true;
+  state.tries += 1;
+  logoProbe.set(logoUrl, state);
+  const fail = () => {
+    state.busy = false; state.next = Date.now() + PROBE_RETRY_MS;
+    // Redessin programme : l'animation peut etre arretee, et c'est le dessin d'une bulle qui relance la mesure.
+    if (state.tries < MAX_PROBE_TRIES) setTimeout(onDone, PROBE_RETRY_MS + 50);
+  };
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.referrerPolicy = "no-referrer";
+  img.onerror = fail; // 503 (API froide), quota, coupure, CORS refuse : nouvel essai plus tard
   img.onload = () => {
     try {
       const c = document.createElement("canvas");
       c.width = 24; c.height = 24;
       const g = c.getContext("2d", { willReadFrequently: true });
-      if (!g) return;
+      if (!g) { fail(); return; }
       g.drawImage(img, 0, 0, 24, 24);
-      if (isDarkLogo(g.getImageData(0, 0, 24, 24).data)) { logoDark.set(logoUrl, true); onDone(); }
-    } catch { /* pixels illisibles (canvas teinte) : pas de contour */ }
+      const dark = isDarkLogo(g.getImageData(0, 0, 24, 24).data);
+      state.busy = false; state.done = true; // mesure reussie : definitive
+      if (dark) { logoDark.set(logoUrl, true); onDone(); }
+    } catch { state.busy = false; state.done = true; /* pixels illisibles (canvas teinte) : definitif, pas de contour */ }
   };
   img.src = src;
 }

@@ -126,6 +126,25 @@ export function bubbleGlow(change: number | null): { core: string; edge: string;
 }
 
 /**
+ * Vrai si un logo (pixels RGBA, ex. getImageData) est sombre au point de se perdre sur le fond sombre des bulles :
+ * luminosite moyenne (ponderee par l'opacite) sous le seuil. Un logo presque transparent ou vide n'est pas juge sombre.
+ * Noir, bleu marine : sombre. Rouge, vert, bleu vif, orange, blanc : assez clairs pour se lire sans aide.
+ */
+export function isDarkLogo(pixels: ArrayLike<number>, threshold = 0.28): boolean {
+  let weight = 0, lum = 0;
+  for (let i = 0; i + 3 < pixels.length; i += 4) {
+    const a = pixels[i + 3]! / 255;
+    if (a < 0.1) continue;
+    // Luminance relative approchee sur les valeurs sRGB (0..1), ponderee par l'opacite.
+    lum += a * (0.2126 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.0722 * pixels[i + 2]!) / 255;
+    weight += a;
+  }
+  // Moins de ~2 % de pixels visibles sur une grille de 24x24 : rien a juger.
+  if (weight < 12) return false;
+  return lum / weight < threshold;
+}
+
+/**
  * Taille du symbole dans une bulle de rayon r : proportionnelle, sans plafond bas, pour que les
  * grandes bulles restent lisibles de loin (l'ajustement a la largeur se fait au dessin).
  */

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getApiUrl } from "@/lib/api";
 import {
-  animationDone, bubbleFill, bubbleGlow, bubbleKey, bubbleMetric, bubbleSymbolSize, bubblesSettled, freshnessNote, computeRadii, createBubbles, formatBubblePrice, formatChange, frameDue, isStablecoinRow, periodChange, selectBubbleRows, sharpLogoUrl, stepBubbles,
+  animationDone, bubbleFill, bubbleGlow, isDarkLogo, bubbleKey, bubbleMetric, bubbleSymbolSize, bubblesSettled, freshnessNote, computeRadii, createBubbles, formatBubblePrice, formatChange, frameDue, isStablecoinRow, periodChange, selectBubbleRows, sharpLogoUrl, stepBubbles,
   type Bubble, type BubbleMode, type BubblePeriod,
 } from "@/lib/market-bubbles";
 import { parseMarketCapResponse, type MarketCapResponse, type MarketCapRow, type MarketKind } from "./market-cap";
@@ -454,10 +454,11 @@ function bubbleSprite(
 ): { canvas: HTMLCanvasElement; half: number; key: string } | null {
   if (!(b.r > 0)) return null;
   const logo = loadLogo(row, logos, (b.r < 14 ? b.r * 1.25 : b.r * 0.55) * dpr, onLogo);
+  if (logo) probeLogoTone(row, onLogo); // mesure unique ; onLogo redessine quand un logo sombre est reconnu
   const style = bubbleGlow(change);
   // Marge autour du disque pour le halo lumineux du bord.
   const half = b.r + style.glow + 3;
-  const key = `${b.id}|${b.r.toFixed(2)}|${dpr}|${formatChange(change)}|${b.r >= PRICE_MIN_RADIUS ? formatBubblePrice(row.priceEur) ?? "" : ""}|${dim ? 1 : 0}|${dragged ? 1 : 0}|${logo?.src ?? ""}`;
+  const key = `${b.id}|${b.r.toFixed(2)}|${dpr}|${formatChange(change)}|${b.r >= PRICE_MIN_RADIUS ? formatBubblePrice(row.priceEur) ?? "" : ""}|${dim ? 1 : 0}|${dragged ? 1 : 0}|${logo?.src ?? ""}|${logoDark.get(row.logoUrl ?? "") === true ? 1 : 0}`;
   let canvas = sprites.get(key);
   if (!canvas) {
     canvas = document.createElement("canvas");
@@ -493,11 +494,72 @@ function bubbleSprite(
   return { canvas, half, key };
 }
 
-// Logo avec un fin contour blanc (effet autocollant) : les logos noirs ou sombres (Apple, Amazon, XRP, Exxon...) se
-// perdent sur le fond sombre des bulles. Le contour est une silhouette blanche du logo, obtenue par composition
-// (« source-in ») : aucun pixel n'est lu, donc cela marche aussi pour les logos de sites sans autorisation CORS.
-// Les logos colores gardent leurs couleurs, seulement cernes d'un trait clair.
-function drawLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, x: number, y: number, size: number) {
+// Logos sombres (noir, bleu marine : Apple, Amazon, XRP, Novo...) : ils se perdent sur le fond sombre des bulles.
+// On mesure leur luminosite une fois (grille de 24x24) et seuls ceux-la recoivent un contour blanc ; les logos colores ou
+// clairs, souvent fins (Palantir, Procter...), restent intacts. Le contour brouillait leurs traits.
+// Les pixels ne sont lisibles que si la source l'autorise (CORS) : cryptos directement (le CDN l'autorise), actions via la
+// route des logos de notre API (qui autorise ce site). Sans mesure (source refusee, API froide) : pas de contour.
+const logoDark = new Map<string, boolean>(); // adresse du logo -> sombre ?
+// Adresse -> { essais, prochain essai }. Une mesure reussie (sombre ou non) est definitive ; un echec passager (API froide,
+// 503, quota, coupure) est retente au plus MAX_PROBE_TRIES fois, espace de PROBE_RETRY_MS, a la creation d'une bulle.
+const logoProbe = new Map<string, { tries: number; next: number; done: boolean; busy: boolean }>();
+const retryRepaints = new Set<() => void>();
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+const MAX_PROBE_TRIES = 4;
+const PROBE_RETRY_MS = 20_000;
+
+function logoProbeUrl(logoUrl: string, symbol: string): string | null {
+  if (/(^|\/\/|\.)coinmarketcap\.com\//.test(logoUrl)) return logoUrl;
+  if (/(^|\/\/|\.)companiesmarketcap\.com\//.test(logoUrl)) return `${getApiUrl()}/api/logo/stock/${encodeURIComponent(symbol)}.png`;
+  return null;
+}
+
+function probeLogoTone(row: MarketCapRow, onDone: () => void): void {
+  const logoUrl = row.logoUrl;
+  if (!logoUrl) return;
+  const state = logoProbe.get(logoUrl) ?? { tries: 0, next: 0, done: false, busy: false };
+  if (state.done || state.busy || state.tries >= MAX_PROBE_TRIES || Date.now() < state.next) return;
+  const src = logoProbeUrl(logoUrl, row.symbol);
+  if (!src) { logoProbe.set(logoUrl, { ...state, done: true }); return; }
+  state.busy = true;
+  state.tries += 1;
+  logoProbe.set(logoUrl, state);
+  const fail = () => {
+    state.busy = false; state.next = Date.now() + PROBE_RETRY_MS;
+    // Redessin programme : l'animation peut etre arretee, et c'est le dessin d'une bulle qui relance la mesure.
+    // Une seule minuterie pour tous les echecs du meme moment (jusqu'a 300 logos d'actions si l'API est froide).
+    if (state.tries < MAX_PROBE_TRIES) {
+      retryRepaints.add(onDone);
+      retryTimer ??= setTimeout(() => {
+        retryTimer = null;
+        const callbacks = [...retryRepaints];
+        retryRepaints.clear();
+        for (const cb of callbacks) cb();
+      }, PROBE_RETRY_MS + 50);
+    }
+  };
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+  img.referrerPolicy = "no-referrer";
+  img.onerror = fail; // 503 (API froide), quota, coupure, CORS refuse : nouvel essai plus tard
+  img.onload = () => {
+    try {
+      const c = document.createElement("canvas");
+      c.width = 24; c.height = 24;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      if (!g) { fail(); return; }
+      g.drawImage(img, 0, 0, 24, 24);
+      const dark = isDarkLogo(g.getImageData(0, 0, 24, 24).data);
+      state.busy = false; state.done = true; // mesure reussie : definitive
+      if (dark) { logoDark.set(logoUrl, true); onDone(); }
+    } catch { state.busy = false; state.done = true; /* pixels illisibles (canvas teinte) : definitif, pas de contour */ }
+  };
+  img.src = src;
+}
+
+// Contour : silhouette blanche du logo estampee autour de lui (composition « source-in »), puis le logo par-dessus.
+function drawLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, x: number, y: number, size: number, outline: boolean) {
+  if (!outline) { ctx.drawImage(logo, x, y, size, size); return; }
   const scale = ctx.getTransform().a || 1;
   const px = Math.max(1, Math.ceil(size * scale));
   const sil = document.createElement("canvas");
@@ -530,7 +592,7 @@ function drawLabel(ctx: CanvasRenderingContext2D, b: Bubble, row: MarketCapRow, 
     // Trop petite pour un texte lisible : le logo seul, plutôt qu'un disque muet.
     if (logo && b.r >= 7) {
       const s = b.r * 1.25;
-      try { drawLogo(ctx, logo, b.x - s / 2, b.y - s / 2, s); } catch { /* logo illisible : ignoré */ }
+      try { drawLogo(ctx, logo, b.x - s / 2, b.y - s / 2, s, logoDark.get(row.logoUrl ?? "") === true); } catch { /* logo illisible : ignoré */ }
     }
     return;
   }
@@ -568,7 +630,7 @@ function drawLabel(ctx: CanvasRenderingContext2D, b: Bubble, row: MarketCapRow, 
   let priceFit: { size: number; y: number } | null;
   if (showLogo) {
     const s = b.r * 0.46;
-    try { drawLogo(ctx, logo, b.x - s / 2, b.y - b.r * 0.74, s); } catch { /* logo illisible : ignoré */ }
+    try { drawLogo(ctx, logo, b.x - s / 2, b.y - b.r * 0.74, s, logoDark.get(row.logoUrl ?? "") === true); } catch { /* logo illisible : ignoré */ }
     // Avec le prix, le bloc de texte remonte un peu (sous le logo) pour que les trois lignes tiennent.
     const raised = b.y - b.r * 0.02;
     priceFit = tryPrice(raised);

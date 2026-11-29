@@ -15,7 +15,7 @@
 //   not per IP) is consumed only after a successful authentication.
 // - Counter store failure = fail closed: 503, nothing recorded.
 // - Nothing secret is logged or stored: no token, no header; the body and the response carry only category/occurrence/times.
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { pageMarkBodySchema, type PageAckStore } from "./gsheet-trade-ack.js";
 
@@ -52,10 +52,9 @@ export function pageCountersFor(backend: string, cache: { incr?: (key: string, t
   return { incr: (key, ttl) => cache.incr!(key, ttl) };
 }
 
+/** Constant time on fixed-size digests: neither the content nor the LENGTH of the expected token shows in the timing. */
 function safeEq(a: string, b: string): boolean {
-  const x = Buffer.from(a, "utf8");
-  const y = Buffer.from(b, "utf8");
-  return x.length === y.length && timingSafeEqual(x, y);
+  return timingSafeEqual(createHash("sha256").update(a, "utf8").digest(), createHash("sha256").update(b, "utf8").digest());
 }
 
 /** Switch and tokens as of NOW. `null` = routes disabled (404). */

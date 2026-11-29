@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
+import cors from "@fastify/cors";
 import { crc32, deflateSync } from "node:zlib";
 import { buildLogoIndex, fetchLogoBytes, isAllowedLogoUrl, isCompletePng, parseLogoFile, registerLogoRoutes, type FetchLike, type LogoKind, type LogoRow } from "./logo.js";
 
@@ -327,5 +328,51 @@ test("index : reduction par paliers refusee (comparaison au pic) ; la minuterie 
   t += 700_000; // index perime
   await new Promise((r) => setTimeout(r, 120));
   assert.ok(loads >= 3, `la minuterie recharge tant que l'index est perime (loads=${loads})`);
+  await app.close();
+});
+
+test("CORS : la route des logos est ouverte a toute origine (sans identifiants), les autres routes restent limitees", async () => {
+  // Meme configuration que le serveur : plugin global limite a une liste d'origines, avec identifiants.
+  const app = Fastify();
+  await app.register(cors, { origin: ["https://allowed.example"], credentials: true });
+  app.get("/api/other", async () => ({ ok: true }));
+  const logos = registerLogoRoutes(app, { loadRows: async () => [], fetchImpl: okFetch(), autoWarm: false });
+  await app.ready();
+  logos.feed("crypto", BTC);
+  for (const origin of ["https://allowed.example", "https://script.googleusercontent.example", "https://evil.example"]) {
+    for (const url of ["/api/logo/crypto/BTC.png", "/api/logo/crypto/ZZZ.png", "/api/logo/etf/BTC.png"]) {
+      const r = await app.inject({ method: "GET", url, headers: { origin } });
+      assert.equal(r.headers["access-control-allow-origin"], "*", `${origin} ${url} (${r.statusCode})`);
+      assert.equal(r.headers["access-control-allow-credentials"], undefined, `${origin} ${url} : pas d'identifiants`);
+    }
+  }
+  // Une autre route garde la liste d'origines : origine autorisee refletee, origine inconnue sans en-tete.
+  assert.equal((await app.inject({ method: "GET", url: "/api/other", headers: { origin: "https://allowed.example" } })).headers["access-control-allow-origin"], "https://allowed.example");
+  assert.equal((await app.inject({ method: "GET", url: "/api/other", headers: { origin: "https://evil.example" } })).headers["access-control-allow-origin"], undefined);
+  await app.close();
+});
+
+test("CORS : les reponses 200, 304, 502 et 503 de la route portent aussi * sans identifiants", async () => {
+  const app = Fastify();
+  await app.register(cors, { origin: ["https://allowed.example"], credentials: true });
+  let down = false;
+  const fetchImpl: FetchLike = async (...a) => { if (down) throw new Error("down"); return okFetch()(...a); };
+  const logos = registerLogoRoutes(app, { loadRows: async () => [], fetchImpl, autoWarm: false });
+  await app.ready();
+  const origin = "https://script.googleusercontent.example";
+  const check = (r: { statusCode: number; headers: Record<string, unknown> }, status: number) => {
+    assert.equal(r.statusCode, status);
+    assert.equal(r.headers["access-control-allow-origin"], "*", `statut ${status}`);
+    assert.equal(r.headers["access-control-allow-credentials"], undefined, `statut ${status}`);
+  };
+  check(await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png", headers: { origin } }), 503); // pas encore d'index
+  logos.feed("crypto", BTC);
+  const ok = await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png", headers: { origin } });
+  check(ok, 200);
+  check(await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png", headers: { origin, "if-none-match": String(ok.headers.etag) } }), 304);
+  check(await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" }), 200); // sans en-tete Origin
+  down = true;
+  logos.feed("crypto", [{ rank: 1, symbol: "ETH", logoUrl: "https://s2.coinmarketcap.com/static/img/coins/64x64/1027.png" }, ...BTC]);
+  check(await app.inject({ method: "GET", url: "/api/logo/crypto/ETH.png", headers: { origin } }), 502); // amont en panne
   await app.close();
 });

@@ -1,0 +1,114 @@
+#!/bin/sh
+# WCORE pre-push : refuse de pousser une reference dont l'histoire ne descend pas de la
+# racine de master, ou qui lui joint une autre histoire par une fusion : toutes les racines
+# de la reference poussee doivent etre des racines de master.
+#
+# Pourquoi : l'historique public a ete reecrit le 2026-11-11. D'anciens worktrees et
+# d'anciennes branches locales portent encore l'histoire d'avant, qui contenait des
+# donnees privees. Un push depuis l'un d'eux la renverrait vers le depot public.
+#
+# Installation (locale ; le dossier de hooks est partage par tous les worktrees) :
+#   cp scripts/git-hooks/pre-push "$(git rev-parse --git-common-dir)/hooks/pre-push"
+#
+# Git appelle ce script avec : $1 = nom du remote, $2 = son URL, et sur l'entree standard
+# une ligne par reference : <ref locale> <sha local> <ref distante> <sha distant>.
+
+remote="$1"
+
+master_roots=$(git rev-list --max-parents=0 "refs/remotes/$remote/master" 2>/dev/null) || master_roots=""
+if [ -z "$master_roots" ]; then
+  master_roots=$(git rev-list --max-parents=0 refs/remotes/origin/master 2>/dev/null) || master_roots=""
+fi
+root=$(echo "$master_roots" | head -n 1)
+known=" $(echo $master_roots) "
+if [ -z "$root" ]; then
+  echo "[pre-push] REFUS : racine de master introuvable ($remote/master et origin/master absents)." >&2
+  echo "[pre-push] Lancer 'git fetch $remote' puis recommencer." >&2
+  exit 1
+fi
+
+# Liste de refus des contenus personnels (lot 0 de la migration Finances) : un fichier HORS du
+# depot public, ou chaque ligne est `path:<prefixe>` (chemin interdit) ou `content:<texte fixe>`
+# (texte interdit dans un diff ou un message de commit) ; `#` commente. Emplacement :
+# $WCORE_PUSH_DENYLIST, sinon ~/.wcore-push-denylist. Absente = REFUS (echec ferme) ; seule la
+# valeur explicite WCORE_PUSH_DENYLIST=none la desactive, pour un depot sans donnees privees.
+denylist="${WCORE_PUSH_DENYLIST:-$HOME/.wcore-push-denylist}"
+if [ "$denylist" != "none" ] && [ ! -r "$denylist" ]; then
+  echo "[pre-push] REFUS : liste de refus introuvable ($denylist)." >&2
+  echo "[pre-push] La creer hors du depot (lignes path:<prefixe> ou content:<texte>) ou definir WCORE_PUSH_DENYLIST=none." >&2
+  exit 1
+fi
+
+status=0
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "$local_sha" ] && continue
+  # Un sha local fait uniquement de zeros est la suppression d'une reference distante.
+  case "$local_sha" in
+    *[!0]*) ;;
+    *) continue ;;
+  esac
+  # Seules les branches (refs/heads/*) sont publiees : une etiquette, simple ou annotee, ou toute
+  # autre reference porterait un objet ou un message hors du controle de la liste de refus.
+  case "$remote_ref" in
+    refs/heads/*) ;;
+    *)
+      echo "[pre-push] REFUS : $remote_ref n'est pas une branche (seules refs/heads/* sont publiees ; ni etiquette ni autre reference)." >&2
+      status=1
+      continue
+      ;;
+  esac
+  # Toutes les racines de la reference doivent etre des racines de master : une fusion avec
+  # l'ancienne histoire garde la racine de master parmi ses ancetres, mais en ajoute une autre.
+  foreign=""
+  # Echec ferme : un code de sortie non nul de rev-list vaut refus, meme si une sortie partielle existe.
+  roots=$(git rev-list --max-parents=0 "$local_sha" 2>/dev/null) || foreign="unreadable"
+  [ -z "$roots" ] && foreign="unreadable"
+  for r in $roots; do
+    case "$known" in
+      *" $r "*) ;;
+      *) foreign="$r" ;;
+    esac
+  done
+  if [ -z "$foreign" ] && [ "$denylist" != "none" ]; then
+    # Enumeration par sha des commits que le depot distant n'a pas encore (aucun nom de branche
+    # n'est suppose) : chemins touches, diff et message de chacun contre la liste de refus.
+    commits=$(git rev-list "$local_sha" --not --remotes="$remote" 2>/dev/null) || foreign="unreadable"
+    for c in $commits; do
+      paths=$(git diff-tree --no-commit-id --name-only -r --root -m "$c" 2>/dev/null) || foreign="unreadable"
+      body=$( { git diff-tree -p --root -m "$c" 2>/dev/null; git log -1 --format=%B "$c" 2>/dev/null; } ) || foreign="unreadable"
+      while IFS= read -r rule; do
+        case "$rule" in
+          path:*)
+            prefix="${rule#path:}"
+            [ -z "$prefix" ] && continue
+            for p in $paths; do
+              case "$p" in
+                "$prefix"*) echo "[pre-push] REFUS : $local_ref contient un chemin interdit par la liste de refus (commit $(echo "$c" | cut -c1-8))." >&2; foreign="listed" ;;
+              esac
+            done
+            ;;
+          content:*)
+            needle="${rule#content:}"
+            [ -z "$needle" ] && continue
+            if printf '%s' "$body" | grep -F -q -e "$needle"; then
+              echo "[pre-push] REFUS : $local_ref contient un texte interdit par la liste de refus (commit $(echo "$c" | cut -c1-8))." >&2
+              foreign="listed"
+            fi
+            ;;
+        esac
+      done < "$denylist"
+    done
+    if [ "$foreign" = "listed" ]; then status=1; continue; fi
+  fi
+  [ -z "$foreign" ] && continue
+  if git merge-base --is-ancestor "$root" "$local_sha" 2>/dev/null; then
+    echo "[pre-push] REFUS : $local_ref joint a master une autre histoire (une racine qui n'est pas celle de master)." >&2
+  else
+    echo "[pre-push] REFUS : $local_ref ne descend pas de la racine de master." >&2
+  fi
+  echo "[pre-push] Cette reference porte une histoire d'avant la reecriture du 2026-11-11 (ou une histoire etrangere)." >&2
+  echo "[pre-push] Ne pas la pousser : reporter le travail sur une branche creee depuis origin/master." >&2
+  status=1
+done
+
+exit $status

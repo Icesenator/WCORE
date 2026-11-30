@@ -11,8 +11,6 @@ export interface CoverageStats {
 function registryChainCount(): number {
   const candidates = [
     resolve(process.cwd(), "../../chain-registry/chains"),
-    resolve(process.cwd(), "../../wcore-gsheet/dist/chains"),
-    "/wcore-gsheet/dist/chains",
   ];
   for (const dir of candidates) {
     try {

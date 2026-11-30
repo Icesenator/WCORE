@@ -25,7 +25,7 @@
         "wcore-web/apps/web/",
         "wcore-web/docs/",
         "wcore-web/contracts/",
-        "wcore-gsheet/railway-relay/"
+        "railway-relay/"
       ],
       "trustProxyPreflight": true,
       "trustProxyModel": "wcore.trust-proxy.positional/v1"
@@ -42,14 +42,14 @@
         "wcore-web/contracts/",
         "wcore-web/apps/web/__tests__/",
         "wcore-web/apps/web/e2e/",
-        "wcore-gsheet/railway-relay/"
+        "railway-relay/"
       ],
       "trustProxyPreflight": false
     },
     "cex-relay": {
       "config": "wcore-web/railway/cex-relay.json",
       "dockerfileMarkers": [
-        "COPY wcore-gsheet/railway-relay/server.js"
+        "COPY railway-relay/server.js"
       ],
       "ignore": [
         "wcore-web/",

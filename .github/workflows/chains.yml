@@ -18,7 +18,7 @@ on:
   pull_request:
     paths:
       - 'wcore-gsheet/src/**'
-      - 'wcore-gsheet/dist/**'
+      - 'wcore-web/chain-registry/**'
       - 'wcore-gsheet/tools/**'
       - 'wcore-gsheet/tests/**'
       - 'wcore-gsheet/package.json'
@@ -28,7 +28,7 @@ on:
     branches: [master, main]
     paths:
       - 'wcore-gsheet/src/**'
-      - 'wcore-gsheet/dist/**'
+      - 'wcore-web/chain-registry/**'
       - 'wcore-gsheet/tools/**'
       - 'wcore-gsheet/tests/**'
       - 'wcore-gsheet/package.json'
@@ -55,13 +55,13 @@ jobs:
       # l'API et le web (packages/core/src/chains/index.ts reexporte @wcore/chains et ne
       # contient aucune chaine locale). Une modification de src/*.gs qui n'est pas extraite
       # ne change donc RIEN en production, silencieusement.
-      - name: dist/ doit correspondre a src/ (npm run build:chains)
+      - name: chain-registry/ doit correspondre a src/ (npm run build:chains)
         run: |
           npm run build:chains
-          if ! git diff --exit-code -- dist; then
+          if ! git diff --exit-code -- ../wcore-web/chain-registry; then
             echo ""
-            echo "::error::dist/ n'est pas a jour par rapport a src/*.gs."
-            echo "Lancer 'npm run build:chains' dans wcore-gsheet et committer dist/ avec la modification."
+            echo "::error::chain-registry/ n'est pas a jour par rapport a src/*.gs."
+            echo "Lancer 'npm run build:chains' dans wcore-gsheet et committer wcore-web/chain-registry/ avec la modification."
             exit 1
           fi
 

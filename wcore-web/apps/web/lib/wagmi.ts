@@ -480,7 +480,7 @@ const arc: Chain = {
 };
 
 // Moca Chain mainnet, chainId 2288. Values mirror the canonical registry
-// (wcore-gsheet/dist/chains/MOCA.ts, verified read-only on both RPCs): native MOCA
+// (wcore-web/chain-registry/chains/MOCA.ts, verified read-only on both RPCs): native MOCA
 // (18 decimals), RPCs rpc.mocachain.org and moca.drpc.org (both answer eth_chainId
 // 0x8f0), explorer https://scan.mocachain.org. Required so /gm can switch the wallet
 // to 2288 now that its factory is registered in GM_FACTORIES.

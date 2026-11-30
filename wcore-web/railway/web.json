@@ -5,7 +5,7 @@
     "dockerfilePath": "wcore-web/apps/web/Dockerfile.railway",
     "watchPatterns": [
       "wcore-web/railway/web.json",
-      "wcore-gsheet/dist/**",
+      "wcore-web/chain-registry/**",
       "wcore-web/package.json",
       "wcore-web/pnpm-lock.yaml",
       "wcore-web/pnpm-workspace.yaml",

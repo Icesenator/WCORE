@@ -9,7 +9,7 @@ test('obsolete generator refuses to overwrite a maintained registry, even with s
   const dir = mkdtempSync(join(tmpdir(), 'wcore-registry-'));
   try {
     const chains = join(dir, 'wcore-web/packages/core/src/chains');
-    const upstream = join(dir, 'wcore-gsheet/dist/chains');
+    const upstream = join(dir, 'wcore-web/chain-registry/chains');
     mkdirSync(chains, { recursive: true }); mkdirSync(upstream, { recursive: true });
     writeFileSync(join(upstream, 'SUPERSEED.ts'), 'stale');
     writeFileSync(join(chains, 'index.ts'), 'maintained guard and overrides');

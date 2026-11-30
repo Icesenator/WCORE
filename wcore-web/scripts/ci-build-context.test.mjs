@@ -28,12 +28,12 @@ test("applyUploadIgnore follows gitignore semantics and prunes emptied directori
   const root = mkdtempSync(join(tmpdir(), "ci-ctx-"));
   try {
     for (const p of ["docs/a.md", "wcore-web/docs/b.md", "wcore-web/apps/web/page.tsx", "wcore-web/apps/api/src/index.ts",
-      "wcore-web/node_modules/x/index.js", "wcore-gsheet/src/A.gs", "wcore-gsheet/dist/types.ts", ".github/workflows/ci.yml"]) touch(root, p);
+      "wcore-web/node_modules/x/index.js", "wcore-gsheet/src/A.gs", "wcore-web/chain-registry/types.ts", ".github/workflows/ci.yml"]) touch(root, p);
     const removed = applyUploadIgnore(root, ["docs/", ".github/", "**/node_modules/", "wcore-gsheet/src/", "wcore-web/apps/web/"]);
     assert.deepEqual(removed, [".github/workflows/ci.yml", "docs/a.md", "wcore-gsheet/src/A.gs", "wcore-web/apps/web/page.tsx",
       "wcore-web/docs/b.md", "wcore-web/node_modules/x/index.js"]);
     assert.ok(existsSync(join(root, "wcore-web/apps/api/src/index.ts")));
-    assert.ok(existsSync(join(root, "wcore-gsheet/dist/types.ts")));
+    assert.ok(existsSync(join(root, "wcore-web/chain-registry/types.ts")));
     for (const gone of ["docs", ".github", "wcore-web/apps/web", "wcore-web/node_modules", "wcore-gsheet/src", ".git", ".git-upload-ignore"]) {
       assert.equal(existsSync(join(root, gone)), false, gone);
     }

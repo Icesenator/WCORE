@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const CHAINS_DIR = path.join(ROOT, "dist", "chains");
+const CHAINS_DIR = path.join(ROOT, "..", "wcore-web", "chain-registry", "chains");
 const TIMEOUT_MS = 10_000;
 const CONCURRENCY = 6;
 

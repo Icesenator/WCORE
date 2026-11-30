@@ -255,11 +255,11 @@ test('DuckChain est absente de WCORE (retiree le 2026-09-30)', () => {
     'src/DUCKCHAIN.gs ne doit plus exister : la chaine est retiree, pas desactivee'
   );
   const distIndex = fs.readFileSync(
-    path.join(__dirname, '..', 'dist', 'chains', 'index.ts'), 'utf8'
+    path.join(__dirname, '..', '..', 'wcore-web', 'chain-registry', 'chains', 'index.ts'), 'utf8'
   );
   assert.ok(
     !/DUCKCHAIN/.test(distIndex),
-    'DUCKCHAIN ne doit plus apparaitre dans le registre genere dist/chains/index.ts'
+    'DUCKCHAIN ne doit plus apparaitre dans le registre genere wcore-web/chain-registry/chains/index.ts'
   );
 });
 

@@ -34,7 +34,7 @@
     "test:wallet-cache-expand-prices": "node tests/wallet-cache-expand-prices.test.js",
     "port:web-chains": "node tools/port-web-chains-to-gsheet.cjs",
     "build:chains": "node tools/extract-chains.mjs",
-    "clean:chains": "node -e \"import('node:fs').then(({rmSync})=>rmSync('dist/chains',{recursive:true,force:true}))\""
+    "clean:chains": "node -e \"import('node:fs').then(({rmSync})=>rmSync('../wcore-web/chain-registry/chains',{recursive:true,force:true}))\""
   },
   "keywords": [],
   "author": "",

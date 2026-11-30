@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const ROOT = path.resolve(__dirname, "..");
-const GENERATED_DIR = path.join(ROOT, "dist", "chains");
+const GENERATED_DIR = path.join(ROOT, "..", "wcore-web", "chain-registry", "chains");
 const WEB_RUNTIME_DIR = path.join(ROOT, "..", "wcore-web", "packages", "core", "src", "chains");
 
 function readConfig(directory, chainKey) {

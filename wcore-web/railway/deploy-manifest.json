@@ -10,9 +10,7 @@
     ".generated/",
     "graphify-out/",
     "**/node_modules/",
-    "wcore-gsheet/docs/",
-    "wcore-gsheet/pulls/",
-    "wcore-gsheet/src/"
+    "wcore-gsheet/"
   ],
   "services": {
     "api": {
@@ -52,8 +50,7 @@
         "COPY railway-relay/server.js"
       ],
       "ignore": [
-        "wcore-web/",
-        "wcore-gsheet/dist/"
+        "wcore-web/"
       ],
       "trustProxyPreflight": false
     }

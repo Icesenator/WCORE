@@ -182,8 +182,8 @@ importers:
   packages/core:
     dependencies:
       '@wcore/chains':
-        specifier: file:../../../wcore-gsheet/dist
-        version: file:../wcore-gsheet/dist
+        specifier: file:../../chain-registry
+        version: file:chain-registry
       '@wcore/shared':
         specifier: workspace:*
         version: link:../shared
@@ -1238,8 +1238,8 @@ packages:
       typescript:
         optional: true
 
-  '@wcore/chains@file:../wcore-gsheet/dist':
-    resolution: {directory: ../wcore-gsheet/dist, type: directory}
+  '@wcore/chains@file:chain-registry':
+    resolution: {directory: chain-registry, type: directory}
 
   abitype@1.2.3:
     resolution: {integrity: sha512-Ofer5QUnuUdTFsBRwARMoWKOH1ND5ehwYhJ3OJ/BQO+StkwQjHw0XyVh4vDttzHB7QOFhPHa/o413PJ82gU/Tg==}
@@ -3514,7 +3514,7 @@ snapshots:
       - react
       - use-sync-external-store
 
-  '@wcore/chains@file:../wcore-gsheet/dist': {}
+  '@wcore/chains@file:chain-registry': {}
 
   abitype@1.2.3(typescript@5.9.3)(zod@4.6.7):
     optionalDependencies:

@@ -3,18 +3,18 @@ name: Relay
 on:
   pull_request:
     paths:
-      - 'wcore-gsheet/railway-relay/**/*.js'
-      - 'wcore-gsheet/railway-relay/**/*.cjs'
-      - 'wcore-gsheet/railway-relay/package.json'
-      - 'wcore-gsheet/railway-relay/package-lock.json'
+      - 'railway-relay/**/*.js'
+      - 'railway-relay/**/*.cjs'
+      - 'railway-relay/package.json'
+      - 'railway-relay/package-lock.json'
       - '.github/workflows/relay.yml'
   push:
     branches: [master, main]
     paths:
-      - 'wcore-gsheet/railway-relay/**/*.js'
-      - 'wcore-gsheet/railway-relay/**/*.cjs'
-      - 'wcore-gsheet/railway-relay/package.json'
-      - 'wcore-gsheet/railway-relay/package-lock.json'
+      - 'railway-relay/**/*.js'
+      - 'railway-relay/**/*.cjs'
+      - 'railway-relay/package.json'
+      - 'railway-relay/package-lock.json'
       - '.github/workflows/relay.yml'
 
 permissions:
@@ -22,7 +22,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: wcore-gsheet/railway-relay
+    working-directory: railway-relay
 
 jobs:
   test:
@@ -33,6 +33,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: wcore-gsheet/railway-relay/package-lock.json
+          cache-dependency-path: railway-relay/package-lock.json
       - run: npm ci
       - run: npm test

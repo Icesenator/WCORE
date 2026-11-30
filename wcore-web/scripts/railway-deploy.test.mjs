@@ -444,7 +444,7 @@ function useServiceSettings(f, extra = {}) {
   manifest.configSource = "service-settings";
   writeFileSync(path, JSON.stringify(manifest, null, 2));
   write(f.repo, "wcore-web/railway.json", '{"build":{"dockerfilePath":"wcore-web/apps/api/Dockerfile.railway"}}');
-  write(f.repo, "wcore-gsheet/railway-relay/railway.toml", "[build]\n");
+  write(f.repo, "railway-relay/railway.toml", "[build]\n");
   for (const [k, v] of Object.entries(extra)) write(f.repo, k, v);
   sh(f.repo, "add", "-A");
   sh(f.repo, "commit", "--quiet", "-m", "service-settings");

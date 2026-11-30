@@ -12,6 +12,9 @@ const HOOK = path.join(__dirname, "pre-push");
 // signing, credential helper) must not reach the test. The null device is refused on Windows.
 const EMPTY_CONFIG = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "wcore-prepush-cfg-")), "gitconfig");
 fs.writeFileSync(EMPTY_CONFIG, "");
+// Liste neutre : une regle valide qu'aucun essai ne declenche (la liste est obligatoire, sans exception).
+const NEUTRAL_LIST = path.join(path.dirname(EMPTY_CONFIG), "denylist-neutre");
+fs.writeFileSync(NEUTRAL_LIST, "content:ZZ-MARQUEUR-JAMAIS-PRESENT\n");
 test.after(() => fs.rmSync(path.dirname(EMPTY_CONFIG), { recursive: true, force: true }));
 
 function git(cwd, ...args) {
@@ -22,7 +25,7 @@ function git(cwd, ...args) {
       ...process.env,
       GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.invalid",
       GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.invalid",
-      GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
+      WCORE_PUSH_DENYLIST: NEUTRAL_LIST, GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
     },
   });
   return { code: res.status, out: `${res.stdout || ""}${res.stderr || ""}` };

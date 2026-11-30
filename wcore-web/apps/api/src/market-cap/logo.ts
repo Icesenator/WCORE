@@ -42,9 +42,11 @@ export function parseLogoFile(file: unknown): string | null {
 
 /** Symbole (majuscules) -> adresse source, le mieux classe l'emporte quand plusieurs actifs partagent un symbole. */
 export function buildLogoIndex(rows: readonly LogoRow[], kind?: LogoKind): Map<string, string> {
-  const best = new Map<string, { rank: number; url: string }>();
-  const bare = new Map<string, { rank: number; url: string }>();
-  const put = (m: Map<string, { rank: number; url: string }>, raw: string, row: LogoRow, url: string) => {
+  type Tier = Map<string, { rank: number; url: string }>;
+  const exact: Tier = new Map(); // symbole du classement, ex. MC, SWX:NESN, EPA:MC
+  const stems: Tier = new Map(); // nom de fichier CMC : NESN.SW, MC.PA, 1398.HK
+  const bare: Tier = new Map(); // ticker nu apres la place : NESN pour SWX:NESN
+  const put = (m: Tier, raw: string, row: LogoRow, url: string) => {
     const key = raw.trim().toUpperCase();
     if (!SYMBOL.test(key)) return;
     const prev = m.get(key);
@@ -54,18 +56,19 @@ export function buildLogoIndex(rows: readonly LogoRow[], kind?: LogoKind): Map<s
     if (typeof row.symbol !== "string" || typeof row.logoUrl !== "string" || !row.logoUrl) continue;
     if (kind && !isAllowedLogoUrl(row.logoUrl, kind)) continue; // une adresse hors liste blanche ne masque pas un homonyme valide
     const url = row.logoUrl;
-    put(best, row.symbol, row, url); // symbole du classement, ex. SWX:NESN ou EPA:MC
+    put(exact, row.symbol, row, url);
     if (kind === "stock") {
-      // Symbole CMC du fichier (NESN.SW, MC.PA, 1398.HK) : celui que la page /cmc/stocks affiche.
       const stem = /\/([A-Za-z0-9.%_-]{1,40})\.png$/.exec(new URL(url).pathname)?.[1];
-      if (stem) { try { put(best, decodeURIComponent(stem), row, url); } catch { /* pourcentage mal forme : pas d'alias */ } }
-      // Ticker nu apres la place (NESN pour SWX:NESN) : repli, jamais au detriment d'un symbole exact.
+      if (stem) { try { put(stems, decodeURIComponent(stem), row, url); } catch { /* pourcentage mal forme : pas d'alias */ } }
       const colon = row.symbol.indexOf(":");
       if (colon > 0) put(bare, row.symbol.slice(colon + 1), row, url);
     }
   }
-  for (const [k, v] of bare) if (!best.has(k)) best.set(k, v);
-  return new Map([...best].map(([k, v]) => [k, v.url]));
+  // Priorite : un symbole exact l'emporte toujours, quel que soit son rang, sur un alias de fichier,
+  // lui-meme prioritaire sur le ticker nu.
+  const merged = new Map<string, string>([...exact].map(([k, v]) => [k, v.url]));
+  for (const tier of [stems, bare]) for (const [k, v] of tier) if (!merged.has(k)) merged.set(k, v.url);
+  return merged;
 }
 
 /** Vrai seulement pour https + hote de la liste blanche + chemin attendu pour CE type, sans identifiants ni port. */

@@ -67,6 +67,24 @@ test("buildLogoIndex (stock) : symbole PLACE:TICKER, fichier CMC avec suffixe et
   assert.equal(idx.get("MC.PA"), u("MC.PA"));
   assert.equal(idx.get("MC"), u("MC"), "le ticker nu ne prend jamais la place d'un symbole exact");
   assert.equal(idx.get("1398.HK"), u("1398.HK"));
+  // Collision : un symbole exact moins bien classe garde sa cle face a un alias de fichier mieux classe, dans les deux ordres.
+  const collide = [
+    { rank: 50, symbol: "MC", logoUrl: u("MC") },
+    { rank: 1, symbol: "EPA:MC", logoUrl: u("MC.PA") },
+    { rank: 2, symbol: "XYZ", logoUrl: u("MC") }, // alias de fichier « MC » mieux classe que le symbole exact MC
+  ];
+  for (const rowsOrder of [collide, [...collide].reverse()]) {
+    const ci = buildLogoIndex(rowsOrder, "stock");
+    assert.equal(ci.get("MC"), u("MC"));
+    assert.equal(ci.get("MC.PA"), u("MC.PA"));
+  }
+  const collide2 = [
+    { rank: 50, symbol: "MC", logoUrl: u("MC.US") },
+    { rank: 1, symbol: "EPA:MC", logoUrl: u("MC") }, // fichier « MC » (alias) contre symbole exact MC
+  ];
+  for (const rowsOrder of [collide2, [...collide2].reverse()]) {
+    assert.equal(buildLogoIndex(rowsOrder, "stock").get("MC"), u("MC.US"), "le symbole exact MC l'emporte sur l'alias de fichier MC d'un meilleur rang");
+  }
   // crypto : aucun alias issu du fichier ni du ticker nu
   const c = buildLogoIndex([{ rank: 1, symbol: "AB:CD", logoUrl: CRYPTO_URL }], "crypto");
   assert.equal(c.get("AB:CD"), CRYPTO_URL);

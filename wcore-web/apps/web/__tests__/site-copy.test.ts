@@ -17,7 +17,7 @@ function source(path: string): string {
  * chain it no longer had. Reading the registry means the claim cannot drift again.
  */
 function registryChainCount(): number {
-  const dir = resolve(WEB, "../../../wcore-gsheet/dist/chains");
+  const dir = resolve(WEB, "../../chain-registry/chains");
   return readdirSync(dir).filter((f) => f.endsWith(".ts") && f !== "index.ts").length;
 }
 

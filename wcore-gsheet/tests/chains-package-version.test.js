@@ -17,10 +17,10 @@ const patch = init.match(/PATCH:\s*(\d+)/);
 assert.ok(major && minor && patch, 'WCORE_VERSION not found in 01_INIT.gs');
 const expected = `${major[1]}.${minor[1]}.${patch[1]}`;
 
-const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'package.json'), 'utf8'));
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'wcore-web', 'chain-registry', 'package.json'), 'utf8'));
 assert.strictEqual(
   pkg.version, expected,
-  `dist/package.json is ${pkg.version} but WCORE_VERSION is ${expected}; run "npm run build:chains" and commit dist/`,
+  `chain-registry/package.json is ${pkg.version} but WCORE_VERSION is ${expected}; run "npm run build:chains" and commit wcore-web/chain-registry/`,
 );
 
 console.log(`OK - @wcore/chains version tracks WCORE_VERSION (${expected})`);

@@ -25,8 +25,8 @@ function context(files) {
 }
 const factory = '19_CHAIN_FACTORY.gs';
 test('Superseed ne possède plus de source, projection, export ni wrapper actif', () => {
-  for (const file of ['src/SUPERSEED.gs', 'dist/chains/SUPERSEED.ts', '../wcore-web/packages/core/src/chains/SUPERSEED.ts']) assert.equal(fs.existsSync(path.join(root, file)), false, file);
-  assert.doesNotMatch(read('dist/chains/index.ts'), /SUPERSEED/);
+  for (const file of ['src/SUPERSEED.gs', '../wcore-web/chain-registry/chains/SUPERSEED.ts', '../wcore-web/packages/core/src/chains/SUPERSEED.ts']) assert.equal(fs.existsSync(path.join(root, file)), false, file);
+  assert.doesNotMatch(read('../wcore-web/chain-registry/chains/index.ts'), /SUPERSEED/);
   for (const file of ['21_DASHBOARD.gs', '25_RPC_HEALTH_REPORT.gs', '27_ACTIVITY_REFRESH.gs', '33_DYNAMIC_RPC.gs']) assert.doesNotMatch(read('src/' + file), /["']SUPERSEED["']/);
 });
 test('inventaire complet : seules les références de refus restent dans les sources et générateurs', () => {
@@ -43,7 +43,7 @@ test('inventaire complet : seules les références de refus restent dans les sou
     }
   }
   // scripts/ is local-only (ignored by git): scanned when present, absent from a clean checkout.
-  for (const dir of ['src', 'dist', 'tools', 'scripts']) if (fs.existsSync(path.join(root, dir))) walk(dir);
+  for (const dir of ['src', '../wcore-web/chain-registry', 'tools', 'scripts']) if (fs.existsSync(path.join(root, dir))) walk(dir);
 });
 test('le tombstone reconnaît uniquement la clé, les noms Ledger exacts et 5330', () => {
   const ctx = context([factory]);

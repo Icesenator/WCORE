@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // tools/extract-chains.mjs
 // Extracts the 180+ chain configs from src/*.gs (ChainFactory.createXxxChain blocks)
-// and emits one TS file per chain in dist/chains/<key>.ts.
+// and emits one TS file per chain in wcore-web/chain-registry/chains/<key>.ts.
 // Plus an index.ts that aggregates them.
 //
 // Source of truth: wcore-gsheet/src/*.gs (Google Apps Script).
-// Output: wcore-gsheet/dist/chains/ (consumed by wcore-web via pnpm workspace).
+// Output: wcore-web/chain-registry/chains/ (registre public, consomme par wcore-web via file:).
 
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
 const SRC_DIR = join(ROOT, "src");
-const OUT_DIR = join(ROOT, "dist", "chains");
+const REGISTRY_DIR = join(ROOT, "..", "wcore-web", "chain-registry");
+const OUT_DIR = join(REGISTRY_DIR, "chains");
 
 const FACTORY_RE =
   /var\s+_([A-Z][A-Z0-9_]*)\s*=\s*ChainFactory\.create(Evm|Svm|Cosmos|Ton)Chain\s*\(\s*["']([A-Z][A-Z0-9_]*)["']\s*,\s*\{/;
@@ -245,7 +246,7 @@ function emitIndex(chains) {
  * consumers nothing to notice a chain config change by.
  */
 function syncPackageVersion() {
-  const pkgPath = join(ROOT, "dist", "package.json");
+  const pkgPath = join(REGISTRY_DIR, "package.json");
   let init;
   try { init = readFileSync(join(SRC_DIR, "01_INIT.gs"), "utf8"); } catch { return null; }
   const major = init.match(/MAJOR:\s*(\d+)/)?.[1];

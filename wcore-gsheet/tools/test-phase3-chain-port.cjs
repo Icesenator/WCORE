@@ -71,8 +71,8 @@ for (const chainKey of chainsToVerify) {
   assert.match(gsText, new RegExp(`function ${chainKey}_REFRESH_STATUS\\(`), `${chainKey}: missing REFRESH_STATUS function`);
   assert.match(gsText, new RegExp(`function ${chainKey}_STATS\\(`), `${chainKey}: missing STATS function`);
 
-  const generatedPath = path.join(ROOT, "dist", "chains", `${chainKey}.ts`);
-  assert.ok(fs.existsSync(generatedPath), `${chainKey}: extraction did not emit dist/chains/${chainKey}.ts`);
+  const generatedPath = path.join(ROOT, "..", "wcore-web", "chain-registry", "chains", `${chainKey}.ts`);
+  assert.ok(fs.existsSync(generatedPath), `${chainKey}: extraction did not emit wcore-web/chain-registry/chains/${chainKey}.ts`);
 
   if (/Phase 3 .*port from wcore-web chain config/.test(gsText)) {
     const webPath = path.join(REPO, "wcore-web", "packages", "core", "src", "chains", `${chainKey}.ts`);
@@ -86,19 +86,19 @@ for (const chainKey of chainsToVerify) {
 
 // wcore-web's chains/index.ts is now maintained by hand (build-index.mjs refuses to run):
 // check its declared counts instead of regenerating it.
-const gsheetCount = fs.readdirSync(path.join(ROOT, "dist", "chains"))
+const gsheetCount = fs.readdirSync(path.join(ROOT, "..", "wcore-web", "chain-registry", "chains"))
   .filter((file) => file.endsWith(".ts") && file !== "index.ts" && file !== "types.ts")
   .length;
 const localUniqueCount = fs.readdirSync(WEB_CHAINS_DIR)
   .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts") && file !== "index.ts")
   .map((file) => path.basename(file, ".ts"))
   .filter((chainKey) => !EXCLUDED_WEB_CHAINS.has(chainKey))
-  .filter((chainKey) => !fs.existsSync(path.join(ROOT, "dist", "chains", `${chainKey}.ts`)))
+  .filter((chainKey) => !fs.existsSync(path.join(ROOT, "..", "wcore-web", "chain-registry", "chains", `${chainKey}.ts`)))
   .length;
 const webIndexText = readText(path.join(WEB_CHAINS_DIR, "index.ts"));
 assert.match(
   webIndexText,
-  new RegExp(`Source: @wcore/chains \\(${gsheetCount} chains from wcore-gsheet/dist\\) \\+ ${localUniqueCount} local web-only chains\\.`),
+  new RegExp(`Source: @wcore/chains \\(${gsheetCount} chains from wcore-web/chain-registry\\) \\+ ${localUniqueCount} local web-only chains\\.`),
   "web chain index should report dynamic gsheet/local counts"
 );
 

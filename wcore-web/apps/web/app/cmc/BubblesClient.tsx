@@ -23,6 +23,8 @@ interface BubblesClientProps {
   /** Valeurs initiales venues de l'URL des pages integrables (deja validees par parseEmbedOptions). */
   initialCount?: number;
   initialPeriod?: BubblePeriod;
+  // Fixe le filtre des stablecoins a l'ouverture (parametre d'adresse) ; sans lui, le choix memorise s'applique.
+  initialStables?: "hide" | "show";
 }
 
 const PERIOD_LABELS: Record<BubblePeriod, string> = { h1: "Hour", d1: "Day", w1: "Week", m1: "Month" };
@@ -50,7 +52,7 @@ const formatEur = (v: number | null) => (v !== null && Number.isFinite(v) ? eur.
 
 interface Hover { row: MarketCapRow; left: number; top: number }
 
-export function BubblesClient({ endpoint, title, kind, tablePath, popup = false, popupPath, startCollapsed = false, initialCount, initialPeriod }: BubblesClientProps) {
+export function BubblesClient({ endpoint, title, kind, tablePath, popup = false, popupPath, startCollapsed = false, initialCount, initialPeriod, initialStables }: BubblesClientProps) {
   const periods: BubblePeriod[] = kind === "stock" ? ["d1", "w1", "m1"] : ["h1", "d1", "w1", "m1"];
   const [snapshot, setSnapshot] = useState<MarketCapResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +62,7 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
   const [mode, setMode] = useState<BubbleMode>(popup ? "marketcap" : "change");
   const [count, setCount] = useState<number>(initialCount ?? 100);
   const [search, setSearch] = useState("");
-  const [hideStables, setHideStables] = useState(false);
+  const [hideStables, setHideStables] = useState(initialStables === "hide");
   // Fenêtre détachée : les commandes peuvent être repliées pour laisser toute la place aux bulles.
   const [controlsHidden, setControlsHidden] = useState(popup && startCollapsed);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -122,12 +124,15 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
   }, [load]);
 
   // Choix mémorisé dans le navigateur (lu après le montage : identique au rendu serveur).
+  // Le parametre d'adresse, quand il est present, l'emporte sur ce choix et n'est pas ecrase par lui.
   useEffect(() => {
+    if (initialStables) return;
     try { if (localStorage.getItem("wcore_bubbles_hide_stables") === "1") setHideStables(true); } catch { /* stockage indisponible */ }
-  }, []);
+  }, [initialStables]);
   function chooseStables(value: string) {
     const hide = value === "hide";
     setHideStables(hide);
+    if (initialStables) return; // choix du moment, sans toucher a la memoire du navigateur
     try { localStorage.setItem("wcore_bubbles_hide_stables", hide ? "1" : "0"); } catch { /* stockage indisponible */ }
   }
 

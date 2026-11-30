@@ -18,7 +18,7 @@ const SOURCES: ReadonlyArray<{ host: string; kind: LogoKind; path: RegExp }> = [
   { host: "companiesmarketcap.com", kind: "stock", path: /^\/img\/company-logos\/(?:64|128)\/[A-Za-z0-9.%_-]{1,40}\.png$/ },
 ];
 
-const SYMBOL = /^[A-Za-z0-9][A-Za-z0-9.$_-]{0,14}$/;
+const SYMBOL = /^[A-Za-z0-9][A-Za-z0-9.$_:-]{0,18}$/; // « : » pour la forme PLACE:TICKER (EPA:MC)
 const MAX_BYTES = 150 * 1024;
 const FETCH_TIMEOUT_MS = 5_000;
 const BYTES_TTL_MS = 7 * 24 * 3600_000;
@@ -43,14 +43,28 @@ export function parseLogoFile(file: unknown): string | null {
 /** Symbole (majuscules) -> adresse source, le mieux classe l'emporte quand plusieurs actifs partagent un symbole. */
 export function buildLogoIndex(rows: readonly LogoRow[], kind?: LogoKind): Map<string, string> {
   const best = new Map<string, { rank: number; url: string }>();
+  const bare = new Map<string, { rank: number; url: string }>();
+  const put = (m: Map<string, { rank: number; url: string }>, raw: string, row: LogoRow, url: string) => {
+    const key = raw.trim().toUpperCase();
+    if (!SYMBOL.test(key)) return;
+    const prev = m.get(key);
+    if (!prev || row.rank < prev.rank) m.set(key, { rank: row.rank, url });
+  };
   for (const row of rows) {
     if (typeof row.symbol !== "string" || typeof row.logoUrl !== "string" || !row.logoUrl) continue;
     if (kind && !isAllowedLogoUrl(row.logoUrl, kind)) continue; // une adresse hors liste blanche ne masque pas un homonyme valide
-    const key = row.symbol.trim().toUpperCase();
-    if (!SYMBOL.test(key)) continue;
-    const prev = best.get(key);
-    if (!prev || row.rank < prev.rank) best.set(key, { rank: row.rank, url: row.logoUrl });
+    const url = row.logoUrl;
+    put(best, row.symbol, row, url); // symbole du classement, ex. SWX:NESN ou EPA:MC
+    if (kind === "stock") {
+      // Symbole CMC du fichier (NESN.SW, MC.PA, 1398.HK) : celui que la page /cmc/stocks affiche.
+      const stem = /\/([A-Za-z0-9.%_-]{1,40})\.png$/.exec(new URL(url).pathname)?.[1];
+      if (stem) { try { put(best, decodeURIComponent(stem), row, url); } catch { /* pourcentage mal forme : pas d'alias */ } }
+      // Ticker nu apres la place (NESN pour SWX:NESN) : repli, jamais au detriment d'un symbole exact.
+      const colon = row.symbol.indexOf(":");
+      if (colon > 0) put(bare, row.symbol.slice(colon + 1), row, url);
+    }
   }
+  for (const [k, v] of bare) if (!best.has(k)) best.set(k, v);
   return new Map([...best].map(([k, v]) => [k, v.url]));
 }
 

@@ -30,12 +30,18 @@ fi
 # Liste de refus des contenus personnels (lot 0 de la migration Finances) : un fichier HORS du
 # depot public, ou chaque ligne est `path:<prefixe>` (chemin interdit) ou `content:<texte fixe>`
 # (texte interdit dans un diff ou un message de commit) ; `#` commente. Emplacement :
-# $WCORE_PUSH_DENYLIST, sinon ~/.wcore-push-denylist. Absente = REFUS (echec ferme) ; seule la
-# valeur explicite WCORE_PUSH_DENYLIST=none la desactive, pour un depot sans donnees privees.
+# $WCORE_PUSH_DENYLIST, sinon ~/.wcore-push-denylist. Absente, illisible, vide ou sans aucune
+# regle valide = REFUS (echec ferme) : il n'existe AUCUN moyen de la desactiver. Fins de ligne CRLF
+# et derniere ligne sans saut de ligne acceptees.
 denylist="${WCORE_PUSH_DENYLIST:-$HOME/.wcore-push-denylist}"
-if [ "$denylist" != "none" ] && [ ! -r "$denylist" ]; then
+if [ ! -r "$denylist" ]; then
   echo "[pre-push] REFUS : liste de refus introuvable ($denylist)." >&2
-  echo "[pre-push] La creer hors du depot (lignes path:<prefixe> ou content:<texte>) ou definir WCORE_PUSH_DENYLIST=none." >&2
+  echo "[pre-push] La creer hors du depot (lignes path:<prefixe> ou content:<texte>)." >&2
+  exit 1
+fi
+rules=$(tr -d '\r' < "$denylist" | grep -E '^(path|content):.+') || rules=""
+if [ -z "$rules" ]; then
+  echo "[pre-push] REFUS : la liste de refus ($denylist) ne contient aucune regle valide (path:<prefixe> ou content:<texte>)." >&2
   exit 1
 fi
 
@@ -69,7 +75,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       *) foreign="$r" ;;
     esac
   done
-  if [ -z "$foreign" ] && [ "$denylist" != "none" ]; then
+  if [ -z "$foreign" ]; then
     # Enumeration par sha des commits que le depot distant n'a pas encore (aucun nom de branche
     # n'est suppose) : chemins touches, diff et message de chacun contre la liste de refus.
     commits=$(git rev-list "$local_sha" --not --remotes="$remote" 2>/dev/null) || foreign="unreadable"
@@ -77,6 +83,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       paths=$(git diff-tree --no-commit-id --name-only -r --root -m "$c" 2>/dev/null) || foreign="unreadable"
       body=$( { git diff-tree -p --root -m "$c" 2>/dev/null; git log -1 --format=%B "$c" 2>/dev/null; } ) || foreign="unreadable"
       while IFS= read -r rule; do
+        [ -z "$rule" ] && continue
         case "$rule" in
           path:*)
             prefix="${rule#path:}"
@@ -96,7 +103,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
             fi
             ;;
         esac
-      done < "$denylist"
+      done <<EOF
+$rules
+EOF
     done
     if [ "$foreign" = "listed" ]; then status=1; continue; fi
   fi

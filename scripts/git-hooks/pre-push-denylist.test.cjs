@@ -146,13 +146,47 @@ test("une liste de refus introuvable fait REFUSER le push (echec ferme)", (t) =>
   assert.deepEqual(remoteRefs(remote), ["refs/heads/master"]);
 });
 
-test("WCORE_PUSH_DENYLIST=none est la seule desactivation explicite", (t) => {
+function pushWithList(t, content) {
+  const { remote, clone, env, list } = setup(t);
+  fs.writeFileSync(list, content);
+  assert.equal(git(clone, ["checkout", "-q", "-b", "perso"]).code, 0);
+  commit(clone, "prive-factice/notes.txt", "MARQUEUR-PERSONNEL-FACTICE");
+  return { remote, res: git(clone, ["push", "origin", "perso"], env) };
+}
+
+test("la valeur 'none' n'est plus une desactivation : c'est un fichier introuvable", (t) => {
   const { remote, clone } = setup(t);
   assert.equal(git(clone, ["checkout", "-q", "-b", "libre"]).code, 0);
   commit(clone, "prive-factice/x.txt", "MARQUEUR-PERSONNEL-FACTICE");
   const res = git(clone, ["push", "origin", "libre"], { WCORE_PUSH_DENYLIST: "none" });
-  assert.equal(res.code, 0, res.out);
-  assert.deepEqual(remoteRefs(remote), ["refs/heads/libre", "refs/heads/master"]);
+  assert.notEqual(res.code, 0);
+  assert.match(res.out, /liste de refus introuvable/);
+  assert.deepEqual(remoteRefs(remote), ["refs/heads/master"]);
+});
+
+for (const [nom, contenu] of [["vide", ""], ["faite de commentaires seulement", "# rien\n\n"], ["sans aucune regle valide", "path:\ncontent:\nautre:x\n"]]) {
+  test(`une liste ${nom} fait REFUSER le push`, (t) => {
+    const { remote, res } = pushWithList(t, contenu);
+    assert.notEqual(res.code, 0);
+    assert.match(res.out, /aucune regle valide/);
+    assert.deepEqual(remoteRefs(remote), ["refs/heads/master"]);
+  });
+}
+
+test("une liste en fins de ligne CRLF fonctionne (regle chemin et regle texte)", (t) => {
+  const a = pushWithList(t, "path:prive-factice/\r\ncontent:AUTRE\r\n");
+  assert.notEqual(a.res.code, 0);
+  assert.match(a.res.out, /chemin interdit/);
+  const b = pushWithList(t, "content:MARQUEUR-PERSONNEL-FACTICE\r\n");
+  assert.notEqual(b.res.code, 0);
+  assert.match(b.res.out, /texte interdit|chemin interdit/);
+});
+
+test("la derniere regle, sans saut de ligne final, est appliquee", (t) => {
+  const { remote, res } = pushWithList(t, "# commentaire\ncontent:MARQUEUR-PERSONNEL-FACTICE");
+  assert.notEqual(res.code, 0);
+  assert.match(res.out, /texte interdit/);
+  assert.deepEqual(remoteRefs(remote), ["refs/heads/master"]);
 });
 
 test("temoin : sans le hook, la branche au chemin interdit et l'etiquette arriveraient au distant", (t) => {

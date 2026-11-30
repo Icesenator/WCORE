@@ -21,10 +21,10 @@ test("le hook pre-push installe est identique a celui du depot", { skip: process
   assert.equal(norm(fs.readFileSync(installed, "utf8")), norm(fs.readFileSync(SOURCE, "utf8")), `hook perime : ${installed} differe de scripts/git-hooks/pre-push`);
 });
 
-test("une liste de refus est en place hors du depot (ou desactivee explicitement)", { skip: process.env.CI ? "poste de travail uniquement" : false }, () => {
+test("une liste de refus est en place hors du depot (aucune desactivation possible)", { skip: process.env.CI ? "poste de travail uniquement" : false }, () => {
   const configured = process.env.WCORE_PUSH_DENYLIST || path.join(process.env.HOME || process.env.USERPROFILE || "", ".wcore-push-denylist");
-  assert.ok(configured === "none" || fs.existsSync(configured), `liste de refus introuvable : ${configured}`);
-  if (configured !== "none") {
+  assert.ok(fs.existsSync(configured), `liste de refus introuvable : ${configured}`);
+  {
     const repoRoot = path.resolve(__dirname, "..", "..");
     const rel = path.relative(repoRoot, configured);
     assert.ok(rel.startsWith("..") || path.isAbsolute(rel),"la liste de refus ne doit pas se trouver dans le depot public");

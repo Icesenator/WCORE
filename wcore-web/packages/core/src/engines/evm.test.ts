@@ -251,6 +251,64 @@ test("getEvmWalletAssets reports an explicit held/zero/unknown status per reques
   assert.deepEqual(result.tokens.map((t) => t.contract), [HELD]);
 });
 
+test("getEvmWalletAssets reads the metadata of many custom tokens in parallel, results kept in order", async () => {
+  // Gnosis (30/11/2026): sans cache, une boucle sequentielle de lectures de metadonnees portait le scan
+  // a ~19 s, pres des 30 s de la fonction personnalisee du classeur.
+  const customs = Array.from({ length: 20 }, (_v, i) => "0x" + (i + 1).toString(16).padStart(40, "0"));
+  const discovery: TokenDiscovery = { async discoverTokensForWallet(): Promise<DiscoveredToken[]> { return []; } };
+  const dispatcher = {
+    async run<T>(_endpoints: ReadonlyArray<string>, call: (endpoint: string, opts: RpcCallOptions) => Promise<T>) {
+      const value = await call("https://rpc.example", {});
+      return { consensus: true, value, votes: 1, total: 1, attempts: [] };
+    },
+  };
+  const strWord = (s: string) => "0x" + "20".padStart(64, "0") + s.length.toString(16).padStart(64, "0") + Buffer.from(s).toString("hex").padEnd(64, "0");
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const rpc = {
+    async getBalance(): Promise<bigint> { return 0n; },
+    async ethCall(_endpoint: string, to: string, data: string): Promise<string> {
+      const sel = String(data).slice(0, 10);
+      const idx = parseInt(to.slice(-40), 16); // 1..20
+      if (sel === "0x70a08231") return "0x" + 1_000_000n.toString(16).padStart(64, "0"); // soldes : tous detenus
+      if (!["0x95d89b41", "0x06fdde03", "0x313ce567"].includes(sel)) return "0x";
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      // Les premiers jetons repondent le plus lentement : la fin des lectures arrive en ordre inverse.
+      await new Promise((r) => setTimeout(r, 10 + (21 - idx) * 8));
+      inFlight--;
+      if (sel === "0x313ce567") return "0x" + (6).toString(16).padStart(64, "0");
+      return strWord(sel === "0x95d89b41" ? `T${idx}` : `Token ${idx}`);
+    },
+  };
+  const sources: PricingSourceSet = {
+    defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null },
+    dexscreener: { getTokenPriceUsd: async () => null },
+    geckoterminal: { getTokenPriceUsd: async () => null },
+    coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null },
+    jupiter: { getTokenPriceUsd: async () => null },
+    onchainV3: { getTokenPriceUsd: async () => null },
+  };
+  const result = await getEvmWalletAssets(OWNER, "base", {
+    dispatcher: dispatcher as never,
+    rpc: rpc as never,
+    sources,
+    tokenDiscovery: discovery,
+    customTokens: customs,
+    sharedPriceCache: new MemoryPricingCache(),
+    fxRate: 1,
+  } as never);
+  assert.ok(maxInFlight > 6, `les lectures de metadonnees doivent se chevaucher (max en vol : ${maxInFlight})`);
+  assert.ok(maxInFlight <= 24, `concurrence bornee a 8 jetons x 3 lectures (max en vol : ${maxInFlight})`);
+  assert.deepEqual((result.requestedTokens ?? []).map((t) => t.contract), customs, "ordre des jetons demandes conserve");
+  // Chaque jeton garde SES metadonnees malgre l'ordre inverse de fin des lectures.
+  for (const t of result.tokens) {
+    const idx = parseInt(t.contract.slice(-40), 16);
+    assert.equal(t.symbol, `T${idx}`, "symbole associe au bon jeton");
+  }
+  assert.ok(result.tokens.length >= 1, "au moins un jeton retourne avec metadonnees");
+});
+
 test("getEvmWalletAssets keeps a reverted requested token unknown in a non-degraded scan, also on the 24h skip", async () => {
   const REVERTED = "0x4444444444444444444444444444444444444444";
   const HELD = "0x1111111111111111111111111111111111111111";

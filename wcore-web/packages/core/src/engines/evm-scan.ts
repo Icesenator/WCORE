@@ -448,13 +448,26 @@ export async function getEvmWalletAssets(
 
   // Add custom tokens (user-provided contract addresses)
   if (opts.customTokens) {
+    // Lectures de metadonnees en parallele par groupes : une lecture sans cache (jeton dont
+    // symbol/name/decimals echouent, jamais mis en cache) coute plusieurs secondes, et la
+    // boucle sequentielle d'origine portait le scan de Gnosis a ~19 s, trop pres des 30 s de la
+    // fonction personnalisee du classeur (30/11/2026). Application des resultats dans l'ordre d'origine.
+    const CUSTOM_META_CONCURRENCY = 8;
+    const pending: Array<{ addr: string; existing: DiscoveredToken | undefined }> = [];
+    const queued = new Set<string>();
     for (const ct of opts.customTokens) {
       const addr = ct.trim().toLowerCase();
       if (!/^0x[0-9a-f]{40}$/.test(addr) || SKIP_NATIVE_PRECOMPILES.has(addr)) continue;
       const existing = seenContracts.get(addr);
       if (existing?.symbol && existing.name) continue;
-      const customDecimals = chain.RPC?.TOKEN_DECIMALS?.[addr] != null ? chain.RPC.TOKEN_DECIMALS[addr] : 18;
-      const meta = await getErc20Metadata({
+      if (queued.has(addr)) continue;
+      queued.add(addr);
+      pending.push({ addr, existing });
+    }
+    const metaResults: Array<Awaited<ReturnType<typeof getErc20Metadata>>> = [];
+    for (let i = 0; i < pending.length; i += CUSTOM_META_CONCURRENCY) {
+      const group = pending.slice(i, i + CUSTOM_META_CONCURRENCY);
+      metaResults.push(...await Promise.all(group.map(({ addr }) => getErc20Metadata({
         contract: addr,
         endpoints,
         dispatcher,
@@ -462,7 +475,13 @@ export async function getEvmWalletAssets(
         cache,
         chainKey: key,
         tokenDecimals: chain.RPC?.TOKEN_DECIMALS,
-      });
+      }))));
+    }
+    for (let pi = 0; pi < pending.length; pi++) {
+      const { addr } = pending[pi]!;
+      const meta = metaResults[pi]!;
+      const existing = seenContracts.get(addr);
+      const customDecimals = chain.RPC?.TOKEN_DECIMALS?.[addr] != null ? chain.RPC.TOKEN_DECIMALS[addr] : 18;
       if (meta.token) {
         if (existing) {
           Object.assign(existing, meta.token);

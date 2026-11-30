@@ -15,6 +15,15 @@ describe("parseEmbedOptions", () => {
       assert.equal(parseEmbedOptions("crypto", { period }).period, undefined, String(period));
     }
   });
+  test("stables : hide ou show pour les cryptos, rien d'autre", () => {
+    assert.equal(parseEmbedOptions("crypto", { stables: "hide" }).stables, "hide");
+    assert.equal(parseEmbedOptions("crypto", { stables: "show" }).stables, "show");
+    assert.deepEqual(parseEmbedOptions("crypto", { top: "50", stables: "hide" }), { count: 50, stables: "hide" });
+    for (const stables of ["Hide", "HIDE", "1", "true", "no", "", " hide", ["hide", "show"], undefined]) {
+      assert.equal(parseEmbedOptions("crypto", { stables }).stables, undefined, String(stables));
+    }
+    assert.equal(parseEmbedOptions("stock", { stables: "hide" }).stables, undefined, "sans objet pour les actions");
+  });
   test("la periode horaire n'existe pas pour les actions", () => {
     assert.equal(parseEmbedOptions("stock", { period: "h1" }).period, undefined);
     assert.equal(parseEmbedOptions("crypto", { period: "h1" }).period, "h1");

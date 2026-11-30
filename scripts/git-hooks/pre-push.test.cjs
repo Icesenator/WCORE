@@ -22,7 +22,7 @@ function git(cwd, ...args) {
       ...process.env,
       GIT_AUTHOR_NAME: "test", GIT_AUTHOR_EMAIL: "test@example.invalid",
       GIT_COMMITTER_NAME: "test", GIT_COMMITTER_EMAIL: "test@example.invalid",
-      GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
+      WCORE_PUSH_DENYLIST: "none", GIT_CONFIG_GLOBAL: EMPTY_CONFIG, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0",
     },
   });
   return { code: res.status, out: `${res.stdout || ""}${res.stderr || ""}` };

@@ -1294,7 +1294,7 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
         scanMs,
         repairMs,
         sanitizeMs,
-        ...(phases ? { nativeMs: phases.nativeMs, discoveryMs: phases.discoveryMs, balancesMs: phases.balancesMs, pricingMs: phases.pricingMs } : {}),
+        ...(phases ? { nativeMs: phases.nativeMs, nativeReadMs: phases.nativeReadMs, nativePriceMs: phases.nativePriceMs, discoveryMs: phases.discoveryMs, balancesMs: phases.balancesMs, pricingMs: phases.pricingMs } : {}),
       }, "gsheet scan timing");
       const requestedTokens = buildGsheetRequestedTokens(parsed.input.customTokens, result.requestedTokens, presentScanContracts(out as { tokens?: unknown }));
       return requestedTokens ? { ...out, requestedTokens } : out;

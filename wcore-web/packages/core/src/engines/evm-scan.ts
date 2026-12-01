@@ -229,15 +229,17 @@ export async function getEvmWalletAssets(
 
   // Phase A (native) and Phase B (discovery) run in parallel — independent.
   const nativeStart = Date.now();
-  const nativePromise: Promise<{ native: WalletAssetPrice; nativeMs: number; nativeRaw: bigint }> = (async () => {
+  const nativePromise: Promise<{ native: WalletAssetPrice; nativeMs: number; nativeRaw: bigint; nativeReadMs: number; nativePriceMs: number }> = (async () => {
     const nativeDecision = disableNative
       ? { raw: 0n, source: "none" as BalanceSource, confidence: 0, degraded: false, reason: "disabled", votes: [] }
       : await readNativeBalance(dispatcher, rpc, effectiveEndpoints, normalizedAddress, key, cache);
     const nativeBalance = nativeDecision.raw;
     pushBalanceDecisionError(errors, "native", nativeDecision);
+    const nativeReadMs = Date.now() - nativeStart;
 
+    const nativePriceStart = Date.now();
     const native = await priceNative(chain, nativeBalance, fxRate, sources, priceCache, errors, opts.intraScanCache, opts.forceRefresh);
-    return { native, nativeMs: Date.now() - nativeStart, nativeRaw: nativeBalance };
+    return { native, nativeMs: Date.now() - nativeStart, nativeRaw: nativeBalance, nativeReadMs, nativePriceMs: Date.now() - nativePriceStart };
   })();
 
   // Read incremental discovery state. We merge cached tokens ourselves and
@@ -767,7 +769,7 @@ export async function getEvmWalletAssets(
     errors,
     totalValueEur,
     scanMs,
-    phases: { nativeMs, discoveryMs, balancesMs, pricingMs },
+    phases: { nativeMs, nativeReadMs: nativeResult.nativeReadMs, nativePriceMs: nativeResult.nativePriceMs, discoveryMs, balancesMs, pricingMs },
     cacheStats: { hits: 0, misses: 0, stale: 0, skipped: 0 },
     ...(requestedStatus.size > 0 ? { requestedTokens: [...requestedStatus.values()] } : {}),
   };

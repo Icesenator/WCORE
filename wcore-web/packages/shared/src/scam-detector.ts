@@ -3,7 +3,7 @@
 // disagrees with the totalEur computed by the API. Bump SCAM_RULES_VERSION whenever
 // rules change so consumers can invalidate their cached results.
 
-export const SCAM_RULES_VERSION = 39;
+export const SCAM_RULES_VERSION = 40;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -203,6 +203,10 @@ const _BLOCKED_CONTRACTS = new Set([
   // 2026-11-19 — signalé par le propriétaire (3 tickets « Token report: WHSPR is SCAM », statut « clean ») ; GoPlus :
   // ni honeypot ni taxe, 71 détenteurs, liquidité quasi nulle sur le pool UniV2 examiné (jeton envoyé sans demande).
   "0x25de2124333f13d47ccdcdffb373e7ab5874f41b", // BASE: WHSPR "Whispr", dust non sollicité
+  // 2026-12-01 — Elysium : HOLDERS "World Record Most Holders", non sollicité (500 jetons, prix de pool
+  // ~0,000025 EUR, nom racoleur). Absent de « Portefeuille Crypto Details », il laissait la case Vérif du
+  // classeur en X (Strat BK1) ; signalé par le propriétaire.
+  "0x257db14cb416846629284864baec61f8d8000000", // Elysium: HOLDERS "World Record Most Holders", non sollicité
 ]);
 
 const _TRUSTED_DEFI_CONTRACTS = new Set([

@@ -375,6 +375,14 @@ test("Elysium $HYS is a blocked contract, while the same profile elsewhere stays
   assert.ok(SCAM_RULES_VERSION >= 38);
 });
 
+test("Elysium HOLDERS is a blocked contract, a same-name token elsewhere is not", () => {
+  const blocked = detectScam("HOLDERS", "World Record Most Holders", 500, 0.000024807349, "0x257DB14CB416846629284864BAEC61F8D8000000");
+  assert.equal(blocked.level, "scam");
+  const other = detectScam("HOLDERS", "World Record Most Holders", 500, 0.000024807349, "0x00000000000000000000000000000000000ca5a3");
+  assert.notEqual(other.level, "scam", "la regle porte sur le contrat, pas sur le nom");
+  assert.ok(SCAM_RULES_VERSION >= 40);
+});
+
 // Frontieres du palier « suspicious » (lecture adverse des tests du 12/11) : le site retire de son
 // total tout jeton dont le score atteint 2 (isSuspicious). Les signaux GoPlus ont des poids exacts
 // (drapeaux a 1, detenteur majoritaire a 2, honeypot a 4) : un jeton neutre recoit un score choisi,

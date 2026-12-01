@@ -40,7 +40,7 @@ Copy-Item (Join-Path $scriptsDir "railway-deploy.mjs") "$repo\wcore-web\scripts"
 New-Item -ItemType Directory -Force -Path "$repo\wcore-web\apps\api\src" | Out-Null
 Copy-Item (Join-Path $scriptsDir "..\apps\api\src\trust-proxy.ts") "$repo\wcore-web\apps\api\src"
 Write-File "$repo\wcore-web\railway\deploy-manifest.json" (@{
-  productionEnvironment = "production"; configSource = "config-as-code"; commonIgnore = @("docs/")
+  productionEnvironment = "production"; configSource = "service-settings"; commonIgnore = @("docs/")
   services = @{ api = @{ config = "wcore-web/railway/api.json"; dockerfileMarkers = @('pnpm --filter "@wcore/api" build'); ignore = @("wcore-web/apps/web/"); trustProxyPreflight = $true } }
 } | ConvertTo-Json -Depth 5)
 Write-File "$repo\wcore-web\railway\api.json" '{"build":{"builder":"DOCKERFILE","dockerfilePath":"wcore-web/apps/api/Dockerfile.railway"}}'
@@ -54,6 +54,7 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_CAPTURE, JSON.stringify(args) + "\n");
 if (args[0] === "status") process.stdout.write(JSON.stringify({ id: "proj-1", name: "WCORE" }));
+if (args[0] === "config") process.stdout.write(JSON.stringify({ resources: [{ type: "service", name: "api", build: { builder: "DOCKERFILE", dockerfilePath: "wcore-web/apps/api/Dockerfile.railway", watchPatterns: [] }, deploy: {} }] }));
 if (args[0] === "deployment") process.stdout.write(JSON.stringify([{ id: "d0", status: "SUCCESS" }]));
 if (args[0] === "up" && !fs.existsSync(args[1] + "\\wcore-web\\build-info.json")) process.exit(90);
 process.exit(args[0] === "up" ? Number(process.env.FAKE_UP_EXIT ?? 0) : 0);

@@ -62,6 +62,9 @@ export interface WalletAssetProvenance {
 
 export interface ScanPhases {
   nativeMs: number;
+  // Detail de nativeMs (diagnostic Gnosis du 01/12/2026) : lecture du solde natif, puis prix du natif.
+  nativeReadMs?: number;
+  nativePriceMs?: number;
   discoveryMs: number;
   balancesMs: number;
   pricingMs: number;

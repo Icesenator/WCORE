@@ -1,4 +1,4 @@
-﻿// v4.16.76 - FEAT: projections Crypto/Action generiques basees registre RWA.
+// v4.16.76 - FEAT: projections Crypto/Action generiques basees registre RWA.
 // Calque 44_XSTOCKS_SOLANA: diagnostics preserves, INFO_TOTAL recalcule, A:G/A:I.
 function _rwaIsDiagnosticRow_(row) {
   var key = String(row[1] || "");
@@ -12,7 +12,15 @@ function _rwaLookupRow_(chainKey, row) {
   try { return RwaRegistry_lookup(chainKey, address); } catch (eRegistry) { return null; }
 }
 
-function _rwaRecomputeTotal_(out) {
+function _rwaRecomputeTotal_(out, preserveKnownTotal) {
+  for (var h = 1; h < out.length; h++) {
+    var historical = out[h];
+    if (historical && historical[1] === "INFO_TOTAL" && /derniere valeur connue/.test(String(historical[2])) && typeof historical[6] === "number" && isFinite(historical[6])) {
+      if (preserveKnownTotal) return out;
+      historical[6] = "";
+      historical[2] = "Total portefeuille inconnu (historique Crypto indisponible).";
+    }
+  }
   var total = 0;
   // UNKNOWN != 0 : un INFO_TOTAL source vide, ou un solde natif non nul sans
   // valeur, rend le total de la vue inconnu (meme contrat que le moteur source).
@@ -42,17 +50,18 @@ function _rwaRecomputeTotal_(out) {
 function _rwaProjectCryptoRows_(chainKey, cryptoSheetName, rows) {
   rows = Array.isArray(rows) ? rows : [];
   var out = [];
+  var excluded = false;
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
     if (!row) continue;
     var isHeader = i === 0;
     var isInfo = !isHeader && (row[0] === "META" || String(row[1] || "").indexOf("INFO") === 0);
-    if (!isHeader && !isInfo && _rwaLookupRow_(chainKey, row)) continue;
+    if (!isHeader && !isInfo && _rwaLookupRow_(chainKey, row)) { excluded = true; continue; }
     var copy = row.slice(0, 7);
     if (!isHeader && !isInfo) copy[0] = cryptoSheetName;
     out.push(copy);
   }
-  return _rwaRecomputeTotal_(out);
+  return _rwaRecomputeTotal_(out, !excluded);
 }
 
 // v4.16.99 - INFO_TOTAL computed by the projection of every "Ledger - * Action" view

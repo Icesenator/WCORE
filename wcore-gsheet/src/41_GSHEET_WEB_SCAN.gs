@@ -525,6 +525,13 @@ function _webScanConvertToWalletCache_(payload, config, tokensRange) {
   var requestedStatus = _webScanRequestedStatusMap_(payload);
   if (requestedStatus) outCache._webScanRequestedStatus = requestedStatus;
   outCache._webScanBlockedContractSet = blockedSet;
+  var complete = payload.degraded === false && payloadErrors.length === 0 &&
+    missingPrices === 0 && stalePrices === 0 && nativeAsset.price_eur > 0 &&
+    typeof native.balance === "number" && isFinite(native.balance) &&
+    typeof native.valueEur === "number" && isFinite(native.valueEur) &&
+    typeof cleanTotalEur === "number" && isFinite(cleanTotalEur);
+  for (var requested in requestedStatus) if (requestedStatus[requested] === "unknown") complete = false;
+  if (complete) outCache.lastCompleteScan = { total: cleanTotalEur, date: now };
   return outCache;
 }
 

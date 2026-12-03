@@ -1720,7 +1720,16 @@ var EvmEngine = {
  // An unpriced non-zero native balance makes the portfolio total unknown.
  if (cachedNativePriceUnknown) {
  recalcTotal = "";
- out.push(OutputBuilder.infoRow(chainName, "ERROR", "NATIVE_PRICE_UNKNOWN; cached price absent, stale or age unattested; total=UNKNOWN"));
+ var complete = cache.lastCompleteScan;
+ var lastCompleteDate = "inconnu";
+ if (complete && typeof complete.total === "number" && isFinite(complete.total) &&
+ typeof complete.date === "number" && isFinite(complete.date) && complete.date > 0 && complete.date <= Date.now()) {
+ try {
+ lastCompleteDate = Utilities.formatDate(new Date(complete.date), Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
+ recalcTotal = complete.total;
+ } catch (eCompleteDate) {}
+ }
+ out.push(OutputBuilder.infoRow(chainName, "ERROR", "NATIVE_PRICE_UNKNOWN; cached price absent, stale or age unattested; total=UNKNOWN; dernier scan complet le " + lastCompleteDate));
  }
  // Add INFO/META rows, patching INFO_TOTAL with recalculated value
  if (cache.lastInfoMetaRows && cache.lastInfoMetaRows.length) {
@@ -1740,6 +1749,7 @@ var EvmEngine = {
  // Patch INFO_TOTAL with recalculated value
  if (rr0[1] === "INFO_TOTAL") {
  rr0[6] = recalcTotal;
+ if (cachedNativePriceUnknown) rr0[2] = recalcTotal === "" ? "Total portefeuille inconnu." : "Total portefeuille (derniere valeur connue).";
  }
  out.push(rr0);
  }
@@ -1753,7 +1763,7 @@ var EvmEngine = {
  var rotInfo = "chain=" + chainName + "; rot=CACHE; profile=CACHED; rrCursor=" + rrCursor + "; assets=" + assetCount;
  out.push(OutputBuilder.infoRow(chainName, "INFO_ROT", rotInfo));
  out.push(OutputBuilder.infoRow(chainName, "INFO_FX", _fxMetadataLabel_(fxCached, cache && cache.fxMetadata)));
- out.push(OutputBuilder.infoRow(chainName, "INFO_TOTAL", "Total portefeuille (sum value_eur).", recalcTotal));
+ out.push(OutputBuilder.infoRow(chainName, "INFO_TOTAL", cachedNativePriceUnknown ? (recalcTotal === "" ? "Total portefeuille inconnu." : "Total portefeuille (derniere valeur connue).") : "Total portefeuille (sum value_eur).", recalcTotal));
  out.push(OutputBuilder.metaRow("last_cache_update", WalletCache.getLastUpdateStr(cache)));
  out.push(OutputBuilder.metaRow("script_version", config.VERSION));
  }
@@ -1786,7 +1796,7 @@ var EvmEngine = {
  var _staleAlertMs = (_wdStaleHours + 2) * 3600000;
  var _staleMs = (typeof _webScanCacheTimestamp_ === "function") ? _webScanCacheTimestamp_(cache) : 0;
  var _chainOff = !!(config && config.FLAGS && config.FLAGS.DISABLE_CHAIN === true);
- if (isFinite(_staleMs) && _staleMs > 0 && (_chainOff || (Date.now() - _staleMs) >= _staleAlertMs)) {
+ if (!cachedNativePriceUnknown && isFinite(_staleMs) && _staleMs > 0 && (_chainOff || (Date.now() - _staleMs) >= _staleAlertMs)) {
  // Une chaine desactivee n'est pas une panne a reparer: son age est attendu et
  // definitif. "DONNEES FIGEES" enverrait chercher un incident inexistant.
  out.push(OutputBuilder.infoRow(chainName, "ERROR",
@@ -2315,6 +2325,31 @@ var EvmEngine = {
    return;
  }
  
+  // Attest only here, after the completed scan; checkpoints never mint a pair.
+  // Prix et date sous la MEME cle ; le bloc ne doit jamais empecher la sauvegarde du cache.
+  try {
+    var completePrices = walletCache.priceMap || {};
+    var completeTsMap = walletCache.priceTsMap || {};
+    var completeNativeKey = config && config.KEYS && config.KEYS.NATIVE_PRICE;
+    if (!completeNativeKey || !completePrices[completeNativeKey]) completeNativeKey = "native";
+    var completeNativePrice = completePrices[completeNativeKey];
+    var completeNativeTs = Number(completeTsMap[completeNativeKey]);
+    var completeMaxAge = (config.CACHE && config.CACHE.PRICE_STALE_MS) || 3600000;
+    if (scanStats && scanStats.fullCycleComplete === true && !scanStats.degraded &&
+        !scanStats.error && !scanStats.missingPrices && !scanStats.fallbackCount && !walletCache._hadHttpErrors &&
+        Num.isValidPositive(completeNativePrice) && completeNativeTs > 0 &&
+        completeNativeTs <= nowMs && nowMs - completeNativeTs < completeMaxAge &&
+        walletCache.balanceTsMap && Number(walletCache.balanceTsMap.native) >= nowMs) {
+      for (var cr = 0; infoMetaRows && cr < infoMetaRows.length; cr++) {
+        var completeRow = infoMetaRows[cr];
+        if (completeRow && completeRow[1] === "INFO_TOTAL" && typeof completeRow[6] === "number" && isFinite(completeRow[6]) &&
+            !/derniere valeur|inconnu/i.test(String(completeRow[2] || ""))) {
+          walletCache.lastCompleteScan = { total: completeRow[6], date: nowMs };
+          break;
+        }
+      }
+    }
+  } catch (eAttest) {}
  // v4.12.33: ALWAYS save WalletCache - this is the critical data
  // Emergency mode skips optional saves but NEVER skips WalletCache
  WalletCache.save(address, walletCache, config);

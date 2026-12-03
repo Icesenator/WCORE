@@ -284,6 +284,7 @@ CacheManager._deflateWalletPayload_ = function(obj) {
  if (lfp !== null) out.p = lfp;
 
  if (obj.balanceTsMap && typeof obj.balanceTsMap === "object") out.bt = obj.balanceTsMap;
+ if (obj.lastCompleteScan || obj.cs) out.cs = obj.lastCompleteScan || obj.cs;
 
  if (obj.lastInfoMetaRows && Array.isArray(obj.lastInfoMetaRows)) {
  out.im = obj.lastInfoMetaRows.slice(0, 40);
@@ -374,6 +375,7 @@ CacheManager._inflateWalletPayload_ = function(compact) {
  if (compact.p !== undefined) out.last_full_price = CacheManager._fromEpochSec_(compact.p);
  if (compact.bt) out.balanceTsMap = compact.bt;
  if (compact.im) out.lastInfoMetaRows = compact.im;
+ if (compact.cs) out.lastCompleteScan = compact.cs;
  if (compact.pm) out.priceMap = compact.pm;
  if (compact.pt) out.priceTsMap = compact.pt;
  if (compact.ss) out.scanStats = compact.ss;
@@ -740,7 +742,11 @@ CacheManager._mergePackedWalletCache_ = function(incoming, currentRaw) {
     // donc moins d'assets) par un cache direct-RPC vieux de plusieurs semaines
     // riche en tokens zombies : la save etait annulee a chaque cycle et le
     // wallet restait gele (39 wallets STALE_GT_24H constates le 2026-08-21).
+    var pairCur = arr[i] && arr[i].v && arr[i].v.cs;
+    var pairNew = ent.v && ent.v.cs;
+    var pair = pairCur && (!pairNew || pairCur.date >= pairNew.date) ? pairCur : pairNew;
     if (tNew > tCur || (tNew === tCur && aNew > aCur)) arr[i] = ent;
+    if (pair && arr[i].v) arr[i].v.cs = pair;
     replaced = true;
     break;
    }

@@ -1,4 +1,4 @@
-﻿/************************************************************
+/************************************************************
  * 04C_CACHE_GLOBAL.gs - Global Caches (Price, FX, Meta)
  *
  * Version: v4.15.53
@@ -1256,6 +1256,7 @@ WalletCache = (function(existing) {
  pg: _pruneTsMap(obj.purgedTsMap || obj.pg || {}, 800),
  pt: _pruneTsMap(obj.priceTsMap || obj.pt || {}, 800),
  im: obj.im || obj.lastInfoMetaRows || null,
+  cs: obj.lastCompleteScan || obj.cs || null,
  fs: obj.last_full_scan_ms || obj.fs || 0,
  fp: obj.last_full_price_ms || obj.fp || 0,
  ss: obj.scanStats || obj.ss || null  // v4.13.0: rotation scan stats
@@ -1361,6 +1362,7 @@ WalletCache = (function(existing) {
  fxMetadata: compact.fm || compact.fxMetadata || null,
  rrCursor: compact.rc || 0,
  lastInfoMetaRows: reconstructedInfoMeta,
+  lastCompleteScan: compact.cs || compact.lastCompleteScan || null,
  last_full_scan_ms: compact.fs || 0,
  last_full_price_ms: compact.fp || 0,
  scanStats: compact.ss || null  // v4.13.0: rotation scan stats
@@ -1773,6 +1775,12 @@ WalletCache = (function(existing) {
 
    // v4.15.22: per-token merge before persisting â€” keep cached tokens the new scan did not report.
   try { cacheObj = _mergeAssetsPreservingCached(existingCache, cacheObj, config); } catch (eMerge) {}
+   // Carry the pair through every write, including degraded replacements/checkpoints.
+   var heldPair = existingCache && existingCache.lastCompleteScan;
+   var nextPair = cacheObj.lastCompleteScan || cacheObj.cs;
+   if (cacheObj.scanStats && cacheObj.scanStats.preservedFromCache > 0) nextPair = heldPair;
+   if (heldPair && (!nextPair || heldPair.date >= nextPair.date)) nextPair = heldPair;
+   cacheObj.lastCompleteScan = cacheObj.cs = nextPair || null;
   var compact = _migrate(cacheObj, config);
    var written = CacheManager.safeSetJson(key, compact || _empty(config), config, ttlSeconds) !== false;
    return { preserved: false, written: written, reason: written ? "" : "cache_write_failed" };

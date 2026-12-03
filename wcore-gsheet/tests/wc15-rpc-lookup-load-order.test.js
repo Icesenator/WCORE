@@ -117,8 +117,9 @@ test('inclusion packaging locale : 27A dans src, sauvegarde hors src, clasp non 
   // .backups/ is local-only (ignored by git): when the pre-WC15 copy exists it must live outside src.
   const backup = path.join(__dirname, '..', '.backups', '27_ACTIVITY_REFRESH.gs.wc15-before');
   if (fs.existsSync(backup)) assert.equal(path.relative(src, backup).startsWith('..'), true);
-  const clasp = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.clasp.json'), 'utf8'));
-  assert.equal(clasp.rootDir, 'src');
+  // .clasp.json is local-only (never tracked): check its rootDir only when it exists.
+  const claspPath = path.join(__dirname, '..', '.clasp.json');
+  if (fs.existsSync(claspPath)) assert.equal(JSON.parse(fs.readFileSync(claspPath, 'utf8')).rootDir, 'src');
   const ignore = fs.readFileSync(path.join(__dirname, '..', '.claspignore'), 'utf8');
   assert.match(ignore, /^\*\*\/\*\.js$/m);
   assert.doesNotMatch(ignore, /\.gs/);

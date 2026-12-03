@@ -10,6 +10,8 @@ node_modules/
 
 # clasp
 .clasprc.json
+# Liaison au script en ligne : locale, jamais suivie
+.clasp.json
 
 # OS
 Thumbs.db

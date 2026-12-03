@@ -404,3 +404,11 @@ test("suspicious tier boundaries: 1 point warns and stays in the total, 2 and 3 
   assert.equal(scored({ ownerPercent: 50 }).score, 0, "half of the supply is not a majority");
   assert.equal(scored({ ownerPercent: 50.1 }).score, 2);
 });
+
+test("Elysium OVRA virtual-airdrop token is a blocked contract, a same-name token elsewhere is not", () => {
+  const blocked = detectScam("OVRA", "OVRA", 5000000, 0.001, "0xEEDED0DC8FED5635AE3088E5524DDF18D85D5F32");
+  const other = detectScam("OVRA", "OVRA", 5000000, 0.001, "0x00000000000000000000000000000000000ca5a3");
+  assert.equal(blocked.level, "scam");
+  assert.notEqual(other.level, "scam", "la regle porte sur le contrat, pas sur le nom");
+  assert.ok(SCAM_RULES_VERSION >= 41);
+});

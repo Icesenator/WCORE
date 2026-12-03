@@ -126,6 +126,28 @@ test('paire : scan complet puis deux scans degrades conservent total/date apres 
   assert.equal(total(render.c._rwaProjectCryptoRows_('FLARE','Fixture Crypto',mixed))[6],'');
 });
 
+test('paire : un scan complet qui a repris un actif du cache ne remplace ni ne cree la paire', () => {
+  const h = completePairHarness();
+  const repris = () => {
+    vm.runInContext('Date.now = () => ' + (NOW+H), h.c);
+    const cache = h.convert();
+    assert.deepEqual(clone(cache.lastCompleteScan), {total:14,date:NOW+H});
+    cache.scanStats = {preservedFromCache:1};
+    return cache;
+  };
+  // Sans paire detenue : le total contient une valeur reprise, rien n'est atteste.
+  assert.equal(h.save(repris()).lastCompleteScan, null);
+  vm.runInContext('Date.now = () => ' + NOW, h.c);
+  h.save(h.convert());
+  assert.deepEqual(clone(h.save(repris()).lastCompleteScan), {total:14,date:NOW});
+});
+
+test('paire : reponse sans requestedTokens (statuts null) convertie sans erreur et attestee', () => {
+  const h = completePairHarness();
+  assert.equal(h.c._webScanRequestedStatusMap_({}), null);
+  assert.deepEqual(clone(h.convert().lastCompleteScan), {total:14,date:NOW});
+});
+
 test('paire : aucun amorcage depuis un total ou une date de cache non attestes', () => {
   const h = completePairHarness();
   const cache = h.convert(true);

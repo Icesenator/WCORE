@@ -3,7 +3,7 @@
 // disagrees with the totalEur computed by the API. Bump SCAM_RULES_VERSION whenever
 // rules change so consumers can invalidate their cached results.
 
-export const SCAM_RULES_VERSION = 40;
+export const SCAM_RULES_VERSION = 41;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -207,6 +207,9 @@ const _BLOCKED_CONTRACTS = new Set([
   // ~0,000025 EUR, nom racoleur). Absent de « Portefeuille Crypto Details », il laissait la case Vérif du
   // classeur en X (Strat BK1) ; signalé par le propriétaire.
   "0x257db14cb416846629284864baec61f8d8000000", // Elysium: HOLDERS "World Record Most Holders", non sollicité
+  // 2026-12-03 — Elysium : OVRA, source vérifiée (Sourcify) : balanceOf ajoute un solde virtuel à toute
+  // adresse, distribute() émet des Transfer sans mouvement, vente restreinte.
+  "0xeeded0dc8fed5635ae3088e5524ddf18d85d5f32", // Elysium: OVRA, airdrop virtuel
 ]);
 
 const _TRUSTED_DEFI_CONTRACTS = new Set([

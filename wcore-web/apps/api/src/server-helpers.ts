@@ -35,9 +35,12 @@ export function validateCustomToken(c: unknown): c is string {
   return false;
 }
 
-export type ApiRateLimitBucket = "scan" | "scan_poll" | "auth" | "leaderboard" | "gm_read" | "gm" | "logo" | "catch_all" | null;
+export type ApiRateLimitBucket = "scan" | "scan_poll" | "auth" | "leaderboard" | "gm_read" | "gm" | "logo" | "price" | "catch_all" | null;
 
 export const SCAN_POLL_RATE_LIMIT = 600;
+// Prix natif : la page GM le demande pour chacune de ses ~130 cartes au chargement, ce qui epuisait catch_all (120/min) et
+// faisait echouer le pourboire (« Native price unavailable »). Compteur propre ; la route sert son cache frais avant l'amont.
+export const PRICE_RATE_LIMIT = 600;
 // Logos publics (une vue de 200 bulles en demande autant a froid) : compteur propre, pour ne pas epuiser le quota des autres routes.
 export const LOGO_RATE_LIMIT = 1200;
 
@@ -123,6 +126,7 @@ export function getApiRateLimitBucket(method: string, path: string): ApiRateLimi
     return isGmWrite ? "gm" : "gm_read";
   }
   if (cleanPath.startsWith("/api/logo/")) return "logo";
+  if (cleanPath === "/api/price/native" && method.toUpperCase() === "GET") return "price";
   // Private "Trade fait" page: these two routes meter themselves AFTER authenticating their dedicated token (shared business
   // budget, plus a separate small per-IP bucket for refused attempts). The shared catch_all counter, by IP, would answer 429
   // to the Apps Script servers' shared addresses whatever the token (and could be exhausted by anonymous calls). Any other
@@ -366,6 +370,7 @@ export async function applyPostAuthRateLimit(
   const isAnonymous = !req.user;
   const limit = bucket === "scan_poll" ? SCAN_POLL_RATE_LIMIT
     : bucket === "logo" ? LOGO_RATE_LIMIT
+    : bucket === "price" ? PRICE_RATE_LIMIT
     : bucket === "scan" ? (isAnonymous ? deps.rateLimits.scanAnon : deps.rateLimits.scan)
     : bucket === "leaderboard" ? deps.rateLimits.leaderboard
       : bucket === "catch_all" ? deps.rateLimits.catchAll
@@ -378,7 +383,7 @@ export async function applyPostAuthRateLimit(
   const ipCapExceeded = nonceAddr !== null
     && !await incrRateLimit(deps.sharedCache, `rate_limit:${bucket}_ip:${id}`, limit * NONCE_IP_LIMIT_FACTOR);
   if (ipCapExceeded || !await incrRateLimit(deps.sharedCache, key, limit)) {
-    deps.metrics.recordRateLimit(bucket === "gm_read" ? "gm" : bucket === "scan_poll" ? "scan" : bucket === "logo" ? "catch_all" : bucket);
+    deps.metrics.recordRateLimit(bucket === "gm_read" ? "gm" : bucket === "scan_poll" ? "scan" : bucket === "logo" || bucket === "price" ? "catch_all" : bucket);
     const message = bucket === "scan" ? "Too many scans. Wait 1 minute." : "Too many requests.";
     return reply.code(429).send({ error: "rate_limited", message });
   }

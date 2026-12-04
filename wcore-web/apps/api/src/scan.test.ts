@@ -253,6 +253,12 @@ describe("API rate-limit bucket classification", () => {
     assert.equal(getApiRateLimitBucket("GET", "/api/gm/status"), "gm_read");
   });
 
+  test("gives the native price its own bucket (GM page loads ~130 prices at once)", () => {
+    assert.equal(getApiRateLimitBucket("GET", "/api/price/native?chain=SWAN"), "price");
+    assert.equal(getApiRateLimitBucket("POST", "/api/price/native"), "catch_all");
+    assert.equal(getApiRateLimitBucket("GET", "/api/price/other"), "catch_all");
+  });
+
   test("keeps GM writes on the stricter gm bucket", () => {
     assert.equal(getApiRateLimitBucket("POST", "/api/gm"), "gm");
     assert.equal(getApiRateLimitBucket("POST", "/api/gm/onchain"), "gm");

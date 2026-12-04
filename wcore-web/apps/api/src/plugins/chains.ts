@@ -115,9 +115,16 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
     const persist = (price: number, source: string) => {
       // 24h TTL: long enough to survive prolonged upstream outages, the GM tip
       // only needs an approximate native price.
-      cache.set(cacheKey, { price, source }, 24 * 60 * 60 * 1000).catch(() => { /* best-effort */ });
+      cache.set(cacheKey, { price, source, at: Date.now() }, 24 * 60 * 60 * 1000).catch(() => { /* best-effort */ });
       return { price, source };
     };
+
+    // The GM page asks for every card's native price on load: answer from a
+    // fresh (< 60 s) cached price instead of calling the upstreams each time.
+    const cached = await cache.get<{ price: number; source: string; at?: number }>(cacheKey).catch(() => undefined);
+    if (cached?.price && typeof cached.at === "number" && Date.now() - cached.at < 60_000) {
+      return { price: cached.price, source: cached.source };
+    }
 
     // Both sources can hiccup transiently. Use explicit timeouts so a hung
     // request fails fast and the next source is tried, instead of returning a
@@ -138,7 +145,6 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
 
     // Both upstreams failed (or returned no price). Serve the last-known-good
     // price so a transient outage doesn't break the GM tip flow.
-    const cached = await cache.get<{ price: number; source: string }>(cacheKey).catch(() => undefined);
     if (cached?.price) return { price: cached.price, source: `${cached.source}-cached` };
     return { price: null };
   });

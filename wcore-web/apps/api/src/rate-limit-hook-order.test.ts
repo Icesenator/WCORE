@@ -18,7 +18,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryCacheStore, metrics } from "@wcore/core";
-import { applyPostAuthRateLimit, SCAN_POLL_RATE_LIMIT, type PostAuthRateLimitDeps } from "./server-helpers.js";
+import { applyPostAuthRateLimit, PRICE_RATE_LIMIT, SCAN_POLL_RATE_LIMIT, type PostAuthRateLimitDeps } from "./server-helpers.js";
 
 const baseDeps: Omit<PostAuthRateLimitDeps, "sharedCache"> = {
   metrics,
@@ -134,6 +134,19 @@ describe("post-auth rate-limit applies the authenticated bucket when req.user is
     await applyPostAuthRateLimit(req as never, reply as never, { ...baseDeps, sharedCache: cache });
     assert.equal(reply.statusCode, 429);
     assert.equal(await cache.get("rate_limit:scan:ip:127.0.0.1"), undefined);
+  });
+
+  test("the native price has its own bucket: allowed under PRICE_RATE_LIMIT, 429 above, catch_all untouched", async () => {
+    const cache = new MemoryCacheStore();
+    const req = { method: "GET", url: "/api/price/native?chain=SWAN", ip: "127.0.0.1", headers: {} };
+    await cache.set("rate_limit:price:ip:127.0.0.1", PRICE_RATE_LIMIT - 1, 60_000);
+    const allowed = makeReply();
+    await applyPostAuthRateLimit(req as never, allowed as never, { ...baseDeps, sharedCache: cache });
+    assert.equal(allowed.statusCode, null, `request #${PRICE_RATE_LIMIT} passes`);
+    const refused = makeReply();
+    await applyPostAuthRateLimit(req as never, refused as never, { ...baseDeps, sharedCache: cache });
+    assert.equal(refused.statusCode, 429, `request #${PRICE_RATE_LIMIT + 1} is refused`);
+    assert.equal(await cache.get("rate_limit:catch_all:ip:127.0.0.1"), undefined);
   });
 });
 

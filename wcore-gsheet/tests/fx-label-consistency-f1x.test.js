@@ -4,6 +4,7 @@
 const test = require('node:test'); const assert = require('node:assert/strict');
 const path = require('node:path'); const Module = require('node:module'); const fs = require('node:fs');
 const src = fs.readFileSync(path.join(__dirname, 'fx-valuation-integrity-f1.test.js'), 'utf8')
+  .replace(/\r\n/g, '\n') // checkout Windows en CRLF : sans cela le separateur ci-dessous n'est jamais trouve
   .split('// ---------------------------------------------------------------------------\n// 1 a 8')[0].replace("const test = require('node:test');", '');
 const m = new Module(path.join(__dirname, 'fx-label-harness.js')); m.paths = Module._nodeModulePaths(__dirname);
 m._compile(src + '\nmodule.exports={execution,newStorage,renderFlare,storeWith,scanState,runNative,wcFromState,seedFx,VER,NOW,MIN,H,TOKEN};', m.id);

@@ -17,7 +17,16 @@
 
 ## Mission
 
-Développer et exploiter le produit WCORE : le site wcore.xyz et son API (Railway), le GSheet Invest 2.0 et ses scripts Apps Script, et les scripts associés. Le community management de @WCORExyz relève du sous-projet WCORE CM (`D:\ProjetIA\WCORE\CM`). Clé Supervision : `wcoreRoot`.
+Développer et exploiter le produit WCORE : le site wcore.xyz, son API et ses services Railway (dont le relais CEX), le registre de chaînes et les scripts associés. Le community management de @WCORExyz relève du sous-projet WCORE CM (`D:\ProjetIA\WCORE\CM`). Clé Supervision : `wcoreRoot`.
+
+### Séparation WCORE / Finances (règle de Florian du 04/12/2026)
+
+Mot pour mot : « Tout ce qui touche à mes finances personnelles, c'est finance. Tout ce qui touche au site web WCore, à son API, à Railway, tout ça, c'est WCore. Je ne veux plus que l'agent WCore touche au classeur G-Sheet, tout simplement. Et je ne veux pas que finance touche au site web WCore. »
+
+- WCORE ne lit ni n'écrit le classeur Invest 2.0, ne publie pas ses scripts Apps Script (même à la demande de Finances) et ne lance pas les scripts du dépôt qui y accèdent (`scripts/details-missing-rows.cjs`, `scripts/strat-tech-check.cjs`, `wcore-web/scripts/parity-gsheet-vs-web.cjs`). Toute demande sur le classeur va à Finances.
+- Finances ne touche ni au site, ni à l'API, ni à Railway ; il consomme l'API.
+- Nouvelle chaîne : WCORE l'ajoute au registre et à l'API, puis prévient Finances, qui ajoute l'onglet et le scan du classeur.
+- Exceptions en cours, jusqu'à leur bascule (ordre de la racine du 04/12) : la neutralisation des copies de liaison clasp dans les dossiers de WCORE ; le relais ntfy et `trade-ack` de l'API (retiré sur message de Finances, plan LOT ACK) ; le contrôle Sentinel.
 
 ## graphify
 

@@ -90,6 +90,30 @@ test("/api/price/native refreshes a stale or undated cached price", async () => 
   await app.close();
 });
 
+test("/api/price/native refreshes a dated entry older than 60 s", async () => {
+  const { app, cache } = await priceApp();
+  cache.store.set("native_price:swan", { price: 1234, source: "defillama", at: Date.now() - 61_000 });
+  await withFetch(upstreamOk, async (calls) => {
+    const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
+    assert.equal(res.json().price, 3000);
+    assert.equal(calls.length, 1);
+  });
+  await app.close();
+});
+
+test("/api/price/native serves a price stored by another request while the providers were failing", async () => {
+  const { app, cache } = await priceApp();
+  cache.store.set("native_price:swan", { price: 1234, source: "defillama", at: Date.now() - 120_000 });
+  await withFetch(async () => {
+    cache.store.set("native_price:swan", { price: 2500, source: "coingecko", at: Date.now() });
+    throw new Error("down");
+  }, async () => {
+    const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
+    assert.deepEqual(res.json(), { price: 2500, source: "coingecko-cached" });
+  });
+  await app.close();
+});
+
 test("/api/price/native makes one provider call for concurrent cold requests", async () => {
   const { app } = await priceApp();
   await withFetch(upstreamOk, async (calls) => {

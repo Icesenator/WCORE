@@ -39,5 +39,8 @@
     "mcp-gsheets": "^1.7.1",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.0"
   }
 }

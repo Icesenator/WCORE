@@ -5,7 +5,7 @@ import { getDeFiPositionMetadata, withLiquiditySuffix, type CacheStore, type Wal
 import type { ScamEnrichment } from "@wcore/shared";
 import { safeEq } from "../admin-auth.js";
 import { apiConfig } from "../config.js";
-import { redactScanErrors } from "../lib/redact-scan-errors.js";
+import { summarizeScanErrors } from "../lib/scan-error-summary.js";
 import { hasDegradingErrors } from "../server-helpers.js";
 import { goPlusWeight, type ScamEnrichmentLoader, type ScamScanLogEntry } from "./scam-enrichment.js";
 import type { StockValuation } from "../stocks/stock-valuation.js";
@@ -1297,10 +1297,10 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
         sanitizeMs,
         ...(phases ? { nativeMs: phases.nativeMs, nativeReadMs: phases.nativeReadMs, nativePriceMs: phases.nativePriceMs, discoveryMs: phases.discoveryMs, balancesMs: phases.balancesMs, pricingMs: phases.pricingMs } : {}),
       }, "gsheet scan timing");
-      // The sheet only shows the first error of a degraded scan; keep the texts here (masked).
+      // The sheet only shows the first error of a degraded scan; keep a closed-list summary here.
       const scanned = out as { degraded?: boolean; errors?: unknown[] };
       if (scanned.degraded && scanned.errors?.length) {
-        app.log.info({ chain: parsed.input.chain, errorCount: scanned.errors.length, errors: redactScanErrors(scanned.errors) }, "gsheet scan degraded");
+        app.log.info({ chain: parsed.input.chain, errorCount: scanned.errors.length, errors: summarizeScanErrors(scanned.errors) }, "gsheet scan degraded");
       }
       const requestedTokens = buildGsheetRequestedTokens(parsed.input.customTokens, result.requestedTokens, presentScanContracts(out as { tokens?: unknown }));
       return requestedTokens ? { ...out, requestedTokens } : out;

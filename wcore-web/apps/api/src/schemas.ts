@@ -302,3 +302,21 @@ export const SupportTicketUpdateBodySchema = z.object({
   status: z.string().min(1).max(50).optional(),
   response: z.string().min(1).max(2000).optional(),
 });
+
+// ─── Bridge ───────────────────────────────────────────────────────────────────
+
+const EvmChainId = z.number().int().positive();
+
+/** POST /api/bridge/quotes */
+export const BridgeQuoteSchema = z
+  .object({
+    fromChainId: EvmChainId,
+    toChainId: EvmChainId,
+    fromToken: EvmAddress,
+    toToken: EvmAddress,
+    amountRaw: z.string().regex(/^[1-9]\d{0,77}$/, "Invalid amount"),
+  })
+  .refine((q) => q.fromChainId !== q.toChainId, { message: "same_chain" });
+
+/** GET /api/bridge/tokens */
+export const BridgeTokensQuerySchema = z.object({ chainId: z.coerce.number().int().positive() });

@@ -8,6 +8,23 @@ export interface RegistryChain {
   name: string;
 }
 
+interface RegistryEntry {
+  key: string;
+  vm: string;
+  CHAIN?: { CHAIN_ID?: number | string; NAME?: string };
+}
+
+/** The chains the bridge offers: active EVM entries of the WCORE registry, one per chain id. */
+export function registryChains(list: readonly RegistryEntry[], isDisabled: (key: string) => boolean): RegistryChain[] {
+  const byId = new Map<number, RegistryChain>();
+  for (const c of list) {
+    const chainId = Number(c.CHAIN?.CHAIN_ID ?? 0);
+    if (c.vm !== "EVM" || !(chainId > 0) || byId.has(chainId) || isDisabled(c.key)) continue;
+    byId.set(chainId, { key: c.key, chainId, name: c.CHAIN?.NAME ?? c.key });
+  }
+  return [...byId.values()];
+}
+
 export interface CoverageService {
   get(): Promise<BridgeChainsResponse>;
 }

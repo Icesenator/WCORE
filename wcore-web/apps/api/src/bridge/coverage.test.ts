@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createCoverage } from "./coverage.js";
+import { createCoverage, registryChains } from "./coverage.js";
 import type { ProviderAdapter } from "./types.js";
 
 const registry = [
@@ -73,4 +73,19 @@ test("concurrent reads share one provider call", async () => {
   const { state, svc } = setup();
   await Promise.all([svc.get(), svc.get(), svc.get()]);
   assert.equal(state.lifiCalls, 1);
+});
+
+test("registry chains: active EVM mainnets with a chain id, once each", () => {
+  const list = [
+    { key: "BASE", vm: "EVM", CHAIN: { CHAIN_ID: 8453, NAME: "Base" } },
+    { key: "BASE2", vm: "EVM", CHAIN: { CHAIN_ID: "8453", NAME: "Base again" } },
+    { key: "SOL", vm: "SVM", CHAIN: { CHAIN_ID: 101 } },
+    { key: "OFF", vm: "EVM", CHAIN: { CHAIN_ID: 5 } },
+    { key: "NOID", vm: "EVM", CHAIN: {} },
+    { key: "BARE", vm: "EVM", CHAIN: { CHAIN_ID: 7 } },
+  ];
+  assert.deepEqual(registryChains(list, (key) => key === "OFF"), [
+    { key: "BASE", chainId: 8453, name: "Base" },
+    { key: "BARE", chainId: 7, name: "BARE" },
+  ]);
 });

@@ -315,11 +315,14 @@ export async function getSvmWalletAssets(
       const ta = tokenQueue[idx]!;
       const meta = tokenMeta.get(ta.mint) || _svmMetaCache.get(ta.mint);
       const metaDecimals = meta && meta.decimals > 0 ? meta.decimals : undefined;
-      const decimals = ta.decimals ?? metaDecimals ?? await tryGetSvmTokenDecimals(rpc, endpoint, ta.mint, opts.signal) ?? 0;
-      if (decimals === 0) {
+      const decimals = ta.decimals ?? metaDecimals ?? await tryGetSvmTokenDecimals(rpc, endpoint, ta.mint, opts.signal);
+      if (decimals === null) {
         errors.push(`${ta.mint.slice(0, 8)}: decimals unavailable`);
         continue;
       }
+      // 0 decimals is a value that was read: one indivisible unit is an NFT, not a token holding.
+      // Leaving it out is not a failed read, so it must not degrade the scan.
+      if (decimals === 0 && rawAmountToBigInt(ta.amount) === 1n) continue;
       const rawSymbol = meta?.symbol || ta.symbol || ta.mint.slice(0, 8);
       const rawName = meta?.name || rawSymbol;
       const { symbol, name } = resolveSvmTokenIdentity({

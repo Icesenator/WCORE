@@ -15,3 +15,5 @@ export * from "./alerting.js";
 export * from "./chainlist.js";
 export * from "./metrics.js";
 export * from "./fx.js";
+export { mapLifiStep } from "./quotes/adapters/lifi.js";
+export type { LifiStep } from "./quotes/adapters/lifi.js";

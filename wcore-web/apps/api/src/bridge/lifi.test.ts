@@ -43,7 +43,8 @@ test("lifi drops a route made of several transactions", async () => {
   const two = structuredClone(fx);
   two.routes = [two.routes[0]];
   two.routes[0].steps.push(two.routes[0].steps[0]);
-  assert.equal((await run(reply(200, two))).status, "unavailable");
+  // A normal answer WCORE does not offer: not a provider failure, so no "try again".
+  assert.equal((await run(reply(200, two))).status, "no_route");
 });
 
 test("lifi tells no_route, quota and unavailable apart", async () => {

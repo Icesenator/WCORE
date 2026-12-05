@@ -1,4 +1,4 @@
-import type { BridgeProviderResult, BridgeProviderStatus, BridgeQuoteRequest } from "@wcore/shared";
+import type { BridgeProviderId, BridgeProviderResult, BridgeProviderStatus, BridgeQuoteRequest } from "@wcore/shared";
 import { formatUnits } from "viem";
 
 /** Pure helpers of the /bridge page. */
@@ -27,6 +27,11 @@ export function statusMessage(status: BridgeProviderStatus): string {
 export function minutesLabel(etaSec: number | null): string {
   if (etaSec === null) return "—";
   return etaSec < 60 ? `~${etaSec} s` : `~${Math.ceil(etaSec / 60)} min`;
+}
+
+/** "No known route" is a claim: never made while a provider list could not be read. */
+export function noKnownRoute(linkCount: number, stale: readonly BridgeProviderId[], results: readonly BridgeProviderResult[]): boolean {
+  return linkCount === 0 && stale.length === 0 && !results.some((r) => r.routes.length > 0);
 }
 
 const SHOWN_DECIMALS = 8;

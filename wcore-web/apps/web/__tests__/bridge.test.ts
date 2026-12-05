@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { BridgeProviderResult, BridgeQuoteRequest } from "@wcore/shared";
-import { formatReceived, minutesLabel, quoteKey, statusMessage, visibleResults } from "../lib/bridge";
+import { formatReceived, minutesLabel, noKnownRoute, quoteKey, statusMessage, visibleResults } from "../lib/bridge";
 
 const usdc = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const other = "0x4200000000000000000000000000000000000006";
@@ -38,4 +38,12 @@ test("formatReceived truncates, never rounds up, never turns an amount into zero
   assert.equal(formatReceived("2500000", 6), "2.5");
   assert.equal(formatReceived("3000000", 6), "3");
   assert.equal(formatReceived("1", 18), "0.000000000000000001");
+});
+
+test("no known route is only claimed when the provider lists are up to date", () => {
+  assert.equal(noKnownRoute(0, [], []), true);
+  assert.equal(noKnownRoute(0, ["lifi"], []), false);
+  assert.equal(noKnownRoute(1, [], []), false);
+  const route = { provider: "lifi", routeId: "r", tool: "t", toAmountRaw: "1", toAmountMinRaw: "1", fees: [], gasUsd: null, etaSec: null } as const;
+  assert.equal(noKnownRoute(0, [], [{ provider: "lifi", status: "ok", routes: [{ ...route, fees: [] }] }]), false);
 });

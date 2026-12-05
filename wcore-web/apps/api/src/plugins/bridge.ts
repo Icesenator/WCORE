@@ -17,10 +17,12 @@ export interface BridgePluginDeps {
   now?: () => number;
   timeoutMs?: number;
   limits?: Partial<Record<BridgeProviderId, { limit: number; windowMs: number }>>;
+  tokenLimit?: { limit: number; windowMs: number };
 }
 
 const QUOTE_TTL_MS = 30_000;
 const TOKENS_TTL_MS = 3_600_000;
+const TOKENS_RETRY_MS = 60_000;
 const MAX_CACHED_QUOTES = 1_000;
 
 export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps) {
@@ -33,7 +35,26 @@ export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps)
     relay: budgetOf(deps.limits?.relay ?? PROVIDER_LIMITS.relayKeyed),
   };
   const quotes = new Map<string, { until: number; result: BridgeProviderResult }>();
-  const tokenLists = new Map<number, { until: number; tokens: BridgeToken[] }>();
+  // One entry per chain: the list, or null while a failure is remembered.
+  const tokenLists = new Map<number, { until: number; tokens: BridgeToken[] | null }>();
+  const tokenCalls = new Map<number, Promise<BridgeToken[] | null>>();
+  const tokenBudgets = {
+    lifi: budgetOf(deps.tokenLimit ?? PROVIDER_LIMITS.tokenLists),
+    relay: budgetOf(deps.tokenLimit ?? PROVIDER_LIMITS.tokenLists),
+  };
+
+  async function loadTokens(adapter: ProviderAdapter, chainId: number): Promise<BridgeToken[] | null> {
+    // A spent budget is not remembered: nothing was asked.
+    if (!tokenBudgets[adapter.id].tryTake()) return null;
+    let tokens: BridgeToken[] | null = null;
+    try {
+      tokens = await adapter.listTokens(chainId, AbortSignal.timeout(deps.timeoutMs ?? 10_000));
+    } catch {
+      // The error is dropped on purpose: it may carry request headers.
+    }
+    tokenLists.set(chainId, { until: now() + (tokens ? TOKENS_TTL_MS : TOKENS_RETRY_MS), tokens });
+    return tokens;
+  }
 
   const lists = (chain: { lifi: boolean; relaySlug: string | null }, provider: BridgeProviderId) =>
     provider === "lifi" ? chain.lifi : chain.relaySlug !== null;
@@ -61,8 +82,9 @@ export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps)
   }
 
   app.get("/api/bridge/chains", async (_req, reply) => {
-    reply.header("Cache-Control", "public, max-age=300");
-    return coverage.get();
+    const answer = await coverage.get();
+    reply.header("Cache-Control", answer.stale.length ? "no-store" : "public, max-age=300");
+    return answer;
   });
 
   app.get("/api/bridge/tokens", async (req, reply) => {
@@ -72,17 +94,18 @@ export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps)
     const { chains, stale } = await coverage.get();
     const chain = chains.find((c) => c.chainId === chainId);
     if (!chain) return reply.code(400).send({ error: "unsupported_chain" });
+    const failed = () => reply.code(502).send({ error: "tokens_unavailable" });
     const cached = tokenLists.get(chainId);
-    if (cached && cached.until > now()) return { tokens: cached.tokens };
+    if (cached && cached.until > now()) return cached.tokens ? { tokens: cached.tokens } : failed();
     const adapter = deps.adapters.find((a) => lists(chain, a.id));
-    if (!adapter) return stale.length ? reply.code(502).send({ error: "tokens_unavailable" }) : { tokens: [] };
-    try {
-      const tokens = await adapter.listTokens(chainId, AbortSignal.timeout(deps.timeoutMs ?? 10_000));
-      tokenLists.set(chainId, { until: now() + TOKENS_TTL_MS, tokens });
-      return { tokens };
-    } catch {
-      return reply.code(502).send({ error: "tokens_unavailable" });
+    if (!adapter) return stale.length ? failed() : { tokens: [] };
+    let call = tokenCalls.get(chainId);
+    if (!call) {
+      call = loadTokens(adapter, chainId).finally(() => tokenCalls.delete(chainId));
+      tokenCalls.set(chainId, call);
     }
+    const tokens = await call;
+    return tokens ? { tokens } : failed();
   });
 
   app.post("/api/bridge/quotes", async (req, reply) => {

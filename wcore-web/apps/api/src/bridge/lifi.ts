@@ -24,9 +24,11 @@ function usd(value: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+const singleStep = (route: LifiRoute) => Array.isArray(route?.steps) && route.steps.length === 1;
+
 /** Only single-transaction routes the WC-12 mapper accepts, with non-zero amounts. */
 function toRoute(route: LifiRoute): BridgeRoute | null {
-  const step = Array.isArray(route?.steps) && route.steps.length === 1 ? route.steps[0] : undefined;
+  const step = route.steps![0];
   if (!step || typeof route.id !== "string") return null;
   const { quote } = mapLifiStep(step);
   if (!quote || !quote.amountOutRaw || !quote.minAmountOutRaw) return null;
@@ -92,7 +94,10 @@ export function createLifiAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdapt
         const body = (await res.json()) as { routes?: unknown };
         if (!Array.isArray(body.routes)) return result("unavailable");
         if (body.routes.length === 0) return result("no_route");
-        const routes = (body.routes as LifiRoute[]).map(toRoute).filter((r): r is BridgeRoute => r !== null);
+        const offered = (body.routes as LifiRoute[]).filter(singleStep);
+        // Only multi-transaction routes: a normal answer with nothing for this page. Unreadable rows: a provider failure.
+        if (offered.length === 0) return result("no_route");
+        const routes = offered.map(toRoute).filter((r): r is BridgeRoute => r !== null);
         return routes.length ? result("ok", routes.slice(0, MAX_ROUTES)) : result("unavailable");
       } catch {
         // The error is dropped on purpose: it may carry request headers.

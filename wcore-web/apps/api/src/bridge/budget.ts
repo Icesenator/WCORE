@@ -25,6 +25,7 @@ export function createBudget(limit: number, windowMs: number, now: () => number 
 export const PROVIDER_LIMITS = {
   lifiKeyed: { limit: 10_000, windowMs: 7_200_000 }, // announced 100/min over 2 h (docs.li.fi/api-reference/rate-limits)
   lifiAnonymous: { limit: 70, windowMs: 7_200_000 }, // announced 75
+  tokenLists: { limit: 50, windowMs: 60_000 }, // per provider; LI.FI announces 100/min outside the quote endpoints
   relayKeyed: { limit: 45, windowMs: 60_000 }, // announced 50 (docs.relay.link/references/api/api-keys)
   visitorQuotes: { limit: 10, windowMs: 60_000 }, // WCORE choice
   visitorQuotesAnonymous: { limit: 5, windowMs: 3_600_000 }, // without a LI.FI key: one visitor cannot drain the shared quota

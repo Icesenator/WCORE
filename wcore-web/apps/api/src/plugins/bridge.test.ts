@@ -120,6 +120,38 @@ test("a token list failure is an error, not an empty list", async () => {
   assert.equal((await (await make([lifi])).inject("/api/bridge/tokens?chainId=8453")).statusCode, 502);
 });
 
+test("shares one token call and remembers a failure for a minute", async () => {
+  let t = 0;
+  let calls = 0;
+  const lifi = fake("lifi", { listTokens: async () => { calls += 1; throw new Error("down"); } });
+  const app = await make([lifi], { now: () => t });
+  const get = () => app.inject("/api/bridge/tokens?chainId=8453");
+  assert.deepEqual((await Promise.all([get(), get(), get()])).map((r) => r.statusCode), [502, 502, 502]);
+  t = 59_999;
+  assert.equal((await get()).statusCode, 502);
+  assert.equal(calls, 1);
+  t = 60_001;
+  await get();
+  assert.equal(calls, 2);
+});
+
+test("token calls to a provider stay inside their own budget", async () => {
+  let calls = 0;
+  const lifi = fake("lifi", { listTokens: async () => { calls += 1; return []; } });
+  const app = await make([lifi], { tokenLimit: { limit: 1, windowMs: 60_000 } });
+  assert.equal((await app.inject("/api/bridge/tokens?chainId=8453")).statusCode, 200);
+  assert.equal((await app.inject("/api/bridge/tokens?chainId=10")).statusCode, 502);
+  assert.equal((await app.inject("/api/bridge/tokens?chainId=8453")).statusCode, 200);
+  assert.equal(calls, 1);
+});
+
+test("a chain answer built on a stale list is not cached by browsers", async () => {
+  const fresh = await (await make([fake("lifi")])).inject("/api/bridge/chains");
+  assert.equal(fresh.headers["cache-control"], "public, max-age=300");
+  const stale = await (await make([fake("lifi", { listChains: async () => { throw new Error("down"); } })])).inject("/api/bridge/chains");
+  assert.equal(stale.headers["cache-control"], "no-store");
+});
+
 test("never returns or logs a key", async () => {
   const boom = (async () => { throw new Error("SECRET-L SECRET-R"); }) as typeof fetch;
   const logs: string[] = [];

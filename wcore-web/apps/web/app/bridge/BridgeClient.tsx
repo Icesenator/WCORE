@@ -12,7 +12,7 @@ import {
 } from "@wcore/shared";
 
 import { getApiUrl } from "../../lib/api";
-import { formatReceived, minutesLabel, quoteKey, statusMessage, visibleResults } from "../../lib/bridge";
+import { formatReceived, minutesLabel, noKnownRoute, quoteKey, statusMessage, visibleResults } from "../../lib/bridge";
 
 const PROVIDER_NAMES = { lifi: "LI.FI", relay: "Relay" } as const;
 const TERMS = [
@@ -246,7 +246,7 @@ export function BridgeClient() {
           {error && <p className="text-sm text-muted">{error}</p>}
           {toToken && results.length > 0 && <Results results={results} token={toToken} />}
 
-          {from && to && from !== to && links.length === 0 && !results.some((r) => r.routes.length > 0) && <p className="text-sm">No known route for this pair</p>}
+          {from && to && from !== to && noKnownRoute(links.length, coverage.stale, results) && <p className="text-sm">No known route for this pair</p>}
           {links.length > 0 && (
             <div>
               <h2 className="mb-2 font-semibold">Other ways</h2>

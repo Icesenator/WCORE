@@ -315,14 +315,15 @@ export async function getSvmWalletAssets(
       const ta = tokenQueue[idx]!;
       const meta = tokenMeta.get(ta.mint) || _svmMetaCache.get(ta.mint);
       const metaDecimals = meta && meta.decimals > 0 ? meta.decimals : undefined;
-      const decimals = ta.decimals ?? metaDecimals ?? await tryGetSvmTokenDecimals(rpc, endpoint, ta.mint, opts.signal);
+      const decimals = ta.decimals ?? metaDecimals ?? (await tryGetSvmMintInfo(rpc, endpoint, ta.mint, opts.signal))?.decimals ?? null;
       if (decimals === null) {
         errors.push(`${ta.mint.slice(0, 8)}: decimals unavailable`);
         continue;
       }
-      // 0 decimals is a value that was read: one indivisible unit is an NFT, not a token holding.
-      // Leaving it out is not a failed read, so it must not degrade the scan.
-      if (decimals === 0 && rawAmountToBigInt(ta.amount) === 1n) continue;
+      // 0 decimals is a value that was read, not a failed read. A single unit of a mint whose whole
+      // supply is 1 is an NFT and is left out; without that proof the holding is kept (unpriced).
+      if (decimals === 0 && rawAmountToBigInt(ta.amount) === 1n
+        && (await tryGetSvmMintInfo(rpc, endpoint, ta.mint, opts.signal))?.supply === "1") continue;
       const rawSymbol = meta?.symbol || ta.symbol || ta.mint.slice(0, 8);
       const rawName = meta?.name || rawSymbol;
       const { symbol, name } = resolveSvmTokenIdentity({
@@ -511,22 +512,22 @@ async function tryReadTokenAccounts(
   } catch { return { items: [], failed: true }; }
 }
 
-async function tryGetSvmTokenDecimals(
+async function tryGetSvmMintInfo(
   rpc: RpcClient,
   endpoint: string,
   mint: string,
   signal?: AbortSignal,
-): Promise<number | null> {
+): Promise<{ decimals?: number; supply?: string } | null> {
   try {
     const res = await rpc.call<{
-      value?: { parsed?: { info?: { decimals?: number } } };
+      value?: { data?: { parsed?: { info?: { decimals?: number; supply?: string } } } };
     }>(
       endpoint,
       "getAccountInfo",
       [mint, { encoding: "jsonParsed" }],
       { timeoutMs: 3000, signal },
     );
-    return res.value?.parsed?.info?.decimals ?? null;
+    return res.value?.data?.parsed?.info ?? null;
   } catch {
     return null;
   }

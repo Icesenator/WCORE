@@ -214,7 +214,7 @@ test("getSvmWalletAssets falls back to RPC decimals when metadata cache has zero
       }],
     }),
     getAsset: () => ({ result: { content: { metadata: { name: "Unknown Token", symbol: "UNK" } } } }),
-    getAccountInfo: () => ({ value: { parsed: { info: { decimals: 6 } } } }),
+    getAccountInfo: () => ({ value: { data: { parsed: { info: { decimals: 6 } } } } }),
   });
 
   const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources, fxRate: 1 });
@@ -642,8 +642,9 @@ test("getSvmWalletAssets normalizes malformed runtime identity before cache lear
 
 // Compte jsonParsed : decimals est toujours fourni. 0 est une valeur lue (NFT, jeton indivisible),
 // pas une lecture manquee : elle ne doit pas degrader le scan.
-function zeroDecimalsRpc(accounts: Array<{ mint: string; amount: string }>) {
+function zeroDecimalsRpc(accounts: Array<{ mint: string; amount: string }>, supply?: string) {
   return mockRpc({
+    getAccountInfo: () => { if (supply === undefined) throw new Error("RPC error"); return { value: { data: { parsed: { info: { decimals: 0, supply } } } } }; },
     getBalance: () => ({ value: 1_000_000_000 }),
     getTokenAccountsByOwner: () => ({
       value: accounts.map((a, i) => ({ pubkey: `acct${i}`, account: { data: { parsed: { info: { mint: a.mint, tokenAmount: { amount: a.amount, decimals: 0 } } } } } })),
@@ -660,10 +661,10 @@ const nullSources: PricingSourceSet = {
   onchainV3: { getTokenPriceUsd: async () => null },
 };
 
-test("getSvmWalletAssets leaves an NFT (0 decimals, amount 1) out without an error", async () => {
+test("getSvmWalletAssets leaves an NFT (0 decimals, supply 1) out without an error", async () => {
   const NFT = "7cDVnLvyNftMintMintMintMintMintMintMintMint1";
   resetSvmMetaCacheForTests();
-  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: zeroDecimalsRpc([{ mint: NFT, amount: "1" }]) as never, sources: nullSources, fxRate: 1 });
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: zeroDecimalsRpc([{ mint: NFT, amount: "1" }], "1") as never, sources: nullSources, fxRate: 1 });
 
   assert.equal(result.tokens.some((t) => t.mint === NFT), false);
   assert.equal(result.errors.some((e) => e.includes("decimals unavailable")), false);
@@ -693,4 +694,14 @@ test("getSvmWalletAssets still reports decimals that could not be read", async (
 
   assert.equal(result.tokens.some((t) => t.mint === MINT), false);
   assert.ok(result.errors.some((e) => e.includes("decimals unavailable")));
+});
+
+test("getSvmWalletAssets keeps a single unit that is not proven to be an NFT", async () => {
+  for (const supply of ["1000", undefined]) {
+    const MINT = "6xDVnLvySingleUnitMintMintMintMintMintMint11";
+    resetSvmMetaCacheForTests();
+    const result = await getSvmWalletAssets(OWNER, "solana", { rpc: zeroDecimalsRpc([{ mint: MINT, amount: "1" }], supply) as never, sources: nullSources, fxRate: 1 });
+
+    assert.ok(result.tokens.some((t) => t.mint === MINT), `kept with supply ${supply}`);
+  }
 });

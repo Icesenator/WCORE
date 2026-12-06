@@ -183,9 +183,16 @@ const doma: Chain = {
   id: 97477,
   name: "Doma",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: { default: { http: ["https://rpc.doma.finance", "https://97477.rpc.thirdweb.com"] }, public: { http: ["https://rpc.doma.finance", "https://97477.rpc.thirdweb.com"] } },
+  // rpc.doma.finance no longer resolves: the wallet's "add network" prompt showed it as
+  // unavailable. Same endpoints as the registry (chain-registry/chains/DOMA.ts).
+  rpcUrls: { default: { http: ["https://doma.drpc.org", "https://rpc.doma.xyz"] }, public: { http: ["https://doma.drpc.org", "https://rpc.doma.xyz"] } },
   blockExplorers: { default: { name: "Doma Explorer", url: "https://explorer.doma.finance" } },
 };
+
+// viem's Mezo definition points at rpc.mezo.org, which no longer resolves, so the wallet's
+// "add network" prompt failed (-32603). Same endpoints as the registry (chain-registry/chains/MEZO.ts).
+const mezoRpc = ["https://rpc-http.mezo.boar.network", "https://mezo.drpc.org"];
+const mezoChain: Chain = { ...mezo, rpcUrls: { default: { http: mezoRpc }, public: { http: mezoRpc } } };
 
 const b2: Chain = {
   id: 223,
@@ -523,7 +530,7 @@ export const config = createConfig({
     mainnet, zksync, scroll, linea, mantle, blast, sonic, celo, unichain, berachain, ink, abstract, worldchain, fraxtal, zora, mode, sei, shape, bob, metalL2, robinhoodChain, appchain, camp, duckchain, cyber, zircuit,
     mitosis, fogo, core, conflux, mantaPacific, reya, intuition, plume, superposition, monad, megaeth, katana, doma, b2, juchain, og, geb, flow, openledger, stable, tac, citrea, cronos, fuse, kaia,     astar, aurora, metis, boba, pulsechain, kcc, flare, xLayer, shibarium, degen, beam, ronin, opbnb,
     merlin, taikoAlethia, plasma, hashkey, hemi, hyperevm,
-    immutableZkEvm, morph, mezo, swan, vana, story, arc, moca, elysium, somnia, etherlink, arbitrumNova, dbkchain, matchain, xrplevm, apeChain, peaq],
+    immutableZkEvm, morph, mezoChain, swan, vana, story, arc, moca, elysium, somnia, etherlink, arbitrumNova, dbkchain, matchain, xrplevm, apeChain, peaq],
   // as any needed — wagmi connector types mismatch with custom chain list
   connectors: wagmiConnectors as any,
   transports: {

@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import { useAccount, useConfig, useSendTransaction } from "wagmi";
+import { useAccount, useConfig } from "wagmi";
 import { getAccount, getPublicClient } from "@wagmi/core";
 
 import { useWallet } from "../components/ConnectButton";
 import type { BridgeWalletPort } from "../lib/bridge-exec";
-import { sendTransactionAny, switchChainAny, waitForTransactionReceiptAny, type RawProvider } from "../lib/onchain-tx";
+import { sendTransactionAny, sendViaConnectorProvider, switchChainAny, waitForTransactionReceiptAny, type RawProvider } from "../lib/onchain-tx";
 import { useSafeSwitchChain } from "./useSafeSwitchChain";
 
 const RECEIPT_TIMEOUT_MS = 180_000;
@@ -18,7 +18,6 @@ const RECEIPT_TIMEOUT_MS = 180_000;
 export function useBridgeWallet() {
   const { address, openPicker, rawProvider } = useWallet();
   const { isConnected } = useAccount();
-  const { sendTransactionAsync } = useSendTransaction();
   const safeSwitchChain = useSafeSwitchChain();
   const wagmiConfig = useConfig();
 
@@ -32,21 +31,9 @@ export function useBridgeWallet() {
       const raw = rawProvider as RawProvider | null;
       const senders = {
         wagmiConnected: isConnected,
-        wagmiSend: async (p: { to: string; value: bigint; data: string; chainId?: number }) => {
-          // viem drops chainId from the final RPC and wagmi picks its default account: the request is sent to the connector's
-          // own provider instead, with `from` and `chainId` written in it, so the wallet itself refuses a different account or chain.
-          const provider = (await getAccount(wagmiConfig).connector?.getProvider?.().catch(() => null)) as RawProvider | null | undefined;
-          if (provider && typeof provider.request === "function") {
-            return sendTransactionAny({ wagmiConnected: false, wagmiSend: async () => "", rawProvider: provider, from: address }, p);
-          }
-          return sendTransactionAsync({
-            account: address as `0x${string}`,
-            to: p.to as `0x${string}`,
-            value: p.value,
-            data: p.data as `0x${string}`,
-            ...(p.chainId === undefined ? {} : { chainId: p.chainId }),
-          });
-        },
+        // No fallback to wagmi's own sender: it drops chainId from the final request and picks its default account.
+        wagmiSend: (p: { to: string; value: bigint; data: string; chainId?: number }) =>
+          sendViaConnectorProvider(async () => (await getAccount(wagmiConfig).connector?.getProvider?.()) ?? null, address, p),
         wagmiSwitch: (id: number) => safeSwitchChain(id),
         rawProvider: raw ?? undefined,
         from: address,
@@ -109,7 +96,7 @@ export function useBridgeWallet() {
         },
       };
     },
-    [address, isConnected, rawProvider, sendTransactionAsync, safeSwitchChain, wagmiConfig],
+    [address, isConnected, rawProvider, safeSwitchChain, wagmiConfig],
   );
 
   return { address, openPicker, executableChainIds, explorerBase, buildPort };

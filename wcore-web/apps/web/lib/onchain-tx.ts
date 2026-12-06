@@ -158,6 +158,16 @@ export async function sendTransactionAny(
   return senders.wagmiSend(params);
 }
 
+/**
+ * Sends through the connector's own provider, with `from` and `chainId` written in the request. There is no other path: the
+ * wagmi sender drops chainId from the final RPC, so a missing provider is a refusal, never a fallback.
+ */
+export async function sendViaConnectorProvider(getProvider: () => Promise<unknown>, from: string, params: SendTxParams): Promise<string> {
+  const provider = (await getProvider().catch(() => null)) as RawProvider | null;
+  if (!provider || typeof provider.request !== "function") throw new Error("Your wallet connection cannot send this transaction safely: reconnect your wallet");
+  return sendTransactionAny({ wagmiConnected: false, wagmiSend: async () => "", rawProvider: provider, from }, params);
+}
+
 /** Poll the selected raw wallet, or a wagmi public client for WalletConnect. */
 export async function waitForTransactionReceiptAny(
   rawProvider: RawProvider | undefined,

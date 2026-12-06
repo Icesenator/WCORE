@@ -37,23 +37,18 @@ const leg = z.object({
 const lineName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,59}$/);
 
 // Plain text written by the workbook, used for the steps of the "how to do it" route (140 characters, e.g. "échanger
-// ETH contre XMR sur Jumper (depuis Katana)") and for the whole notification body (300 characters). One line, accents
-// allowed. Never a link, an address, an identifier or an amount: no ":" or "/", no "0x…", no IPv4, no domain-like word
-// ("name.tld"), no run of 25+ letters, digits, "_" or "-", no number of 3+ digits, no decimal number, no number
-// standing alone ("12 EUR") and no number glued to a currency or an uppercase ticker ("12EUR", "5ETH", "10€");
-// digits inside a name ("1inch", "Layer3", "0G") stay. Best-effort guard against an accidental leak from the
-// workbook, not proof: the workbook is trusted and chooses the wording.
-// Currencies and tickers a number may be glued to ("12eur", "5cro", "12k", "eur12"); the plain forms are caught by "amount".
-const GLUED_UNITS = "eur(?:os?)?|usd|usdt|usdc|btc|eth|xmr|sol|cro|bnb";
+// ETH contre XMR sur Jumper (depuis Katana)") and for the whole notification body (300 characters). One line, letters
+// (accents allowed), ASCII digits, space and . _ ( ) & + , ' - only. Never a link, an address, an identifier or an
+// amount: no ":" or "/", no domain-like word ("name.tld"), no run of 25+ letters, digits, "_" or "-", and NO DIGIT at all
+// except inside a few known names (DIGIT_NAMES), which also excludes "0x…" addresses, IPv4, amounts and any number glued
+// to a currency. Spelled-out numbers cannot be caught: this is a guard against an accidental leak from the workbook
+// (trusted, it chooses the wording), not proof. Add a name to DIGIT_NAMES when a platform needs a digit.
+const DIGIT_NAMES = new Set(["1inch", "layer3", "0g", "b2", "l2", "l3"]);
 const plainText = (max: number) => z.string()
-  .regex(new RegExp(`^[\\p{L}\\p{N}][\\p{L}\\p{N} ._()&+,'-]{0,${max - 1}}$`, "u"))
-  .refine((s) => !/0x[0-9a-f]{6,}/i.test(s), "address")
-  .refine((s) => !/\p{Nd}{1,3}(?:\.\p{Nd}{1,3}){3}/u.test(s), "ipv4")
-  .refine((s) => !/[\p{L}\p{N}-]+\.\p{L}{2,}/u.test(s), "domain")
-  .refine((s) => !/[\p{L}\p{N}_-]{25,}/u.test(s), "identifier")
-  .refine((s) => !/\p{Nd}{3,}|\p{Nd}[.,]\p{Nd}|(?<![\p{L}\p{N}])\p{Nd}+(?![\p{L}\p{N}])/u.test(s), "amount")
-  .refine((s) => !/\p{Nd}\s?[€$£]|\p{Nd}\p{Lu}{2,}/u.test(s)
-    && !new RegExp(`\\p{Nd}(?:${GLUED_UNITS}|[km])(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:${GLUED_UNITS})\\p{Nd}`, "iu").test(s), "glued amount");
+  .regex(new RegExp(`^[\\p{L}0-9][\\p{L}0-9 ._()&+,'-]{0,${max - 1}}$`, "u"))
+  .refine((s) => !/[\p{L}0-9-]+\.\p{L}{2,}/u.test(s), "domain")
+  .refine((s) => !/[\p{L}0-9_-]{25,}/u.test(s), "identifier")
+  .refine((s) => s.split(/[^\p{L}0-9]+/u).every((t) => !/[0-9]/.test(t) || DIGIT_NAMES.has(t.toLowerCase())), "digits");
 const routeStep = plainText(140);
 
 export const notifyBodySchema = z.union([

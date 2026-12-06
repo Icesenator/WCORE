@@ -148,6 +148,14 @@ test("the message is the whole body: filtered like the route, 300 characters, gl
   assert.equal(ok("echanger 12eur sur Relay"), false, "glued lowercase currency");
   assert.equal(ok("echanger 12-EUR sur Relay"), false, "dash then currency leaves an isolated number");
   assert.equal(ok("utiliser 1inch puis Layer3 sur 0G"), true, "digits inside a name stay");
+  assert.equal(ok("echanger 10keur sur Relay"), false, "magnitude and currency");
+  assert.equal(ok("echanger 10e3 sur Relay"), false, "scientific notation");
+  assert.equal(ok("echanger ADA10 sur Relay"), false, "any ticker before the number");
+  assert.equal(ok("echanger ¹⁰ sur Relay"), false, "superscript digits");
+  assert.equal(ok("echanger ① sur Relay"), false, "circled digits");
+  assert.equal(ok("echanger ½ sur Relay"), false, "fraction");
+  assert.equal(ok("etape 2 puis etape 3"), false, "a bare step number is a digit too");
+  assert.equal(ok("passer par B2 puis L2"), true, "known names with a digit stay");
   assert.equal(ok("echanger 5cro sur Relay"), false, "glued ticker in lowercase");
   assert.equal(ok("echanger EUR12 sur Relay"), false, "currency before the number");
   assert.equal(ok("echanger 12 euros sur Relay"), false, "isolated number before a plural currency");

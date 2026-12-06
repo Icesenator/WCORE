@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { LIFI_DIAMONDS, RELAY_DEPOSITORIES } from "./bridge-contracts";
+import { LIFI_DIAMONDS, RELAY_DEPOSITORIES, RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
+import { relayOrderId, type RelayOrder } from "./bridge-relay-order";
 import {
   buildAllowanceData,
   buildApproveData,
@@ -25,10 +26,28 @@ const LIFI_ETH_DATA =
   "0x4c279d6b00000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000220000000000000000000000000000000000000000000000000000000000000040039f9568e43d6a0470aabdfd61e0c9b2729e58f6a89b9b6681fe06861beca6ec60000000000000000000000000000000000000000000000000000000000000140000000000000000000000000000000000000000000000000000000000000018000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000237035aba27000000000000000000000000000000000000000000000000000000000000000a4b10000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000096c61796572737761700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000577636f726500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000020000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002386f26fc1000000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000840e8ae67f00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b000000000000000000000000000000000000000000000000000016bcc41e9000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c19d0a0000000000000000000000002fc617e933a52713247ce25730f6695920b3befe000000000000000000000000000000000000000000000000000000000000dead000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c0000000000000000000000000000000000000000000000000000000006b1549f40000000000000000000000000000000000000000000000000000000000000041531eb0140c37f3a85a0f688be4cf2de544a752608b62da39e777f318d4a9668229d25072ad90a3eea547d46aa506ce52142a605e22bed51f0bd27d798c74d9381b00000000000000000000000000000000000000000000000000000000000000";
 const LIFI_USDC_DATA =
   "0x17917a4e0000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000022000000000000000000000000000000000000000000000000000000000000004201b0144422fede8b448de05cf80af8a68cc1b0b12ac37a62e756140e8eb4b8515000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000000000009834d8000000000000000000000000000000000000000000000000000000000000a4b100000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f706f6c796d65725374616e646172640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000577636f726500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000020000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000000000000000000000000000000000000098968000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000a4332d746b000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b00000000000000000000000000000000000000000000000000000000000061a800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007d0000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000000000000000e00000000000000000000000000000000000000000000000000000000000000000";
-const RELAY_NATIVE_DATA = "0x49290c1c000000000000000000000000000000000000000000000000000000000000dead3510d0e6ff1a735c61d17a13982817abfc8b45e4036f6c7302c6b19a9be53f67";
+/** The order Relay would commit to for these values (a recorded layout; its hash is pinned against the SDK in bridge-relay-order.test.ts). */
+function orderFor(p: { fromChainId: number; toChainId: number; fromToken: string; toToken: string; amountRaw: string; user: string; toAmountMinRaw: string; toAmountRaw: string }): RelayOrder {
+  const from = RELAY_PROTOCOL_CHAINS[p.fromChainId]!;
+  const to = RELAY_PROTOCOL_CHAINS[p.toChainId]!;
+  const orderData = {
+    version: "v1",
+    solverChainId: from,
+    solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
+    salt: "0x" + "11".repeat(32),
+    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: p.amountRaw, deadline: 4_102_444_800, extraData: "0x" }] }],
+    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 4_102_444_800, extraData: "0x" },
+    fees: [] as never[],
+  };
+  return { orderId: relayOrderId(orderData)!, orderData };
+}
+const NATIVE_DEFAULTS = { ...{ fromChainId: 8453, toChainId: 42161, fromToken: NATIVE, toToken: NATIVE, amountRaw: "10000000000000000" }, user: USER, toAmountMinRaw: "9873720000000000", toAmountRaw: "9972750000000000" };
+const USDC_DEFAULTS = { ...{ fromChainId: 8453, toChainId: 42161, fromToken: USDC_BASE, toToken: USDC_ARB, amountRaw: "10000000" }, user: USER, toAmountMinRaw: "9800000", toAmountRaw: "9990000" };
+const idWord = (order: RelayOrder) => order.orderId.slice(2);
+const RELAY_NATIVE_DATA = "0x49290c1c000000000000000000000000000000000000000000000000000000000000dead" + idWord(orderFor(NATIVE_DEFAULTS));
 const RELAY_APPROVE_DATA = "0x095ea7b30000000000000000000000004cd00e387622c35bddb9b4c962c136462338bc310000000000000000000000000000000000000000000000000000000000989680";
 const RELAY_ERC20_DATA =
-  "0xe8017952000000000000000000000000000000000000000000000000000000000000dead000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda029130000000000000000000000000000000000000000000000000000000000989680a6697922e6b0855594fa40f147866248bbce8b7fd16a703bfec9f3297053e250";
+  "0xe8017952000000000000000000000000000000000000000000000000000000000000dead000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda029130000000000000000000000000000000000000000000000000000000000989680" + idWord(orderFor(USDC_DEFAULTS));
 
 const NOW = 1_800_000_000_000;
 const ctxFor = (request: GuardContext["request"], over: Partial<GuardContext> = {}): GuardContext => ({
@@ -78,19 +97,28 @@ function base(request: GuardContext["request"], over: Partial<PreparedBridge>): 
 }
 
 const lifiNative = (over: Partial<PreparedBridge> = {}) => base(NATIVE_REQ, { steps: [step("bridge", DIAMOND, LIFI_ETH_DATA, "10000000000000000")], ...over });
+/** Attaches the order Relay would commit to, and (unless the test brings its own steps) the matching deposit id. */
+function sealed(p: PreparedBridge, over: Partial<PreparedBridge>): PreparedBridge {
+  const order = orderFor(p);
+  const steps = over.steps ?? p.steps.map((s) => (s.id === "deposit" && s.tx ? { ...s, tx: { ...s.tx, data: s.tx.data.slice(0, -64) + idWord(order) } } : s));
+  return { ...p, relayOrder: over.relayOrder === undefined ? order : over.relayOrder, steps };
+}
 const relayNative = (over: Partial<PreparedBridge> = {}) =>
-  base(NATIVE_REQ, { provider: "relay", tool: "relay", includedSteps: null, includedFeesRaw: "0", steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000")], ...over });
+  sealed(base(NATIVE_REQ, { provider: "relay", tool: "relay", includedSteps: null, includedFeesRaw: "0", steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000")], ...over }), over);
 const relayUsdc = (over: Partial<PreparedBridge> = {}) =>
-  base(USDC_REQ, {
-    provider: "relay",
-    tool: "relay",
-    includedSteps: null,
-    includedFeesRaw: "0",
-    toAmountRaw: "9990000",
-    toAmountMinRaw: "9800000",
-    steps: [step("approve", USDC_BASE, RELAY_APPROVE_DATA), step("deposit", DEPOSITORY, RELAY_ERC20_DATA)],
-    ...over,
-  });
+  sealed(
+    base(USDC_REQ, {
+      provider: "relay",
+      tool: "relay",
+      includedSteps: null,
+      includedFeesRaw: "0",
+      toAmountRaw: "9990000",
+      toAmountMinRaw: "9800000",
+      steps: [step("approve", USDC_BASE, RELAY_APPROVE_DATA), step("deposit", DEPOSITORY, RELAY_ERC20_DATA)],
+      ...over,
+    }),
+    over,
+  );
 const lifiUsdc = (over: Partial<PreparedBridge> = {}) =>
   base(USDC_REQ, {
     tool: "polymerStandard",
@@ -256,4 +284,103 @@ describe("hostile transactions are all refused", () => {
     expect(checkPrepared({ ...relayNative(), provider: "other" as never }, ctxFor(NATIVE_REQ))).toEqual({ ok: false, reasons: ["provider_unknown"] });
     expect(checkPrepared({ ...relayNative(), steps: null as never }, ctxFor(NATIVE_REQ)).ok).toBe(false);
   });
+});
+
+describe("the order the deposit commits to (Relay)", () => {
+  const check = (p: PreparedBridge) => checkPrepared(p, ctxFor(NATIVE_REQ));
+  /** A hostile server keeps everything consistent: it tampers with the order AND puts the new hash in the deposit. */
+  const tampered = (change: (o: RelayOrder["orderData"]) => void): PreparedBridge => {
+    const p = relayNative();
+    const order = structuredClone(p.relayOrder!);
+    change(order.orderData);
+    order.orderId = relayOrderId(order.orderData) ?? "0x" + "ee".repeat(32);
+    return { ...p, relayOrder: order, steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA.slice(0, -64) + order.orderId.slice(2), "10000000000000000")] };
+  };
+  const refusedByOrder = (p: PreparedBridge) => expect(reasonsOf(check(p))).toContain("order");
+
+  it("the honest order is accepted", () => {
+    expect(check(relayNative()).ok).toBe(true);
+    expect(checkPrepared(relayUsdc(), ctxFor(USDC_REQ)).ok).toBe(true);
+  });
+
+  it("an order that names another recipient, a higher or lower minimum, another token or chain is refused", () => {
+    refusedByOrder(tampered((o) => { o.output.payments[0]!.recipient = "0x000000000000000000000000000000000000bEEF"; }));
+    refusedByOrder(tampered((o) => { o.output.payments[0]!.minimumAmount = "1"; }));
+    refusedByOrder(tampered((o) => { o.output.payments[0]!.minimumAmount = "9873720000000001"; }));
+    refusedByOrder(tampered((o) => { o.output.payments[0]!.expectedAmount = "9972750000000001"; }));
+    refusedByOrder(tampered((o) => { o.output.payments[0]!.currency = USDC_ARB; }));
+    refusedByOrder(tampered((o) => { o.output.chainId = "optimism"; }));
+    refusedByOrder(tampered((o) => { o.inputs[0]!.payment.amount = "10000000000000001"; }));
+    refusedByOrder(tampered((o) => { o.inputs[0]!.payment.currency = USDC_BASE; }));
+    refusedByOrder(tampered((o) => { o.inputs[0]!.payment.chainId = "ethereum"; }));
+  });
+
+  it("a call on the arrival chain, a fee line, a second payment or input, a refund elsewhere: refused", () => {
+    refusedByOrder(tampered((o) => { o.output.calls = ["0x1234"]; }));
+    refusedByOrder(tampered((o) => { o.fees = [{ recipientChainId: "base", recipient: "0x000000000000000000000000000000000000bEEF", currencyChainId: "base", currency: NATIVE, amount: "1" }]; }));
+    refusedByOrder(tampered((o) => { o.output.payments.push({ ...o.output.payments[0]! }); }));
+    refusedByOrder(tampered((o) => { o.inputs.push(structuredClone(o.inputs[0]!)); }));
+    refusedByOrder(tampered((o) => { o.inputs[0]!.refunds[0]!.recipient = "0x000000000000000000000000000000000000bEEF"; }));
+    refusedByOrder(tampered((o) => { o.inputs[0]!.refunds[0]!.chainId = "arbitrum"; }));
+    refusedByOrder(tampered((o) => { o.inputs[0]!.refunds = []; }));
+  });
+
+  it("an expired order, a chain or an address WCORE cannot read: refused", () => {
+    refusedByOrder(tampered((o) => { o.output.deadline = Math.floor(NOW / 1000) - 5; }));
+    refusedByOrder(tampered((o) => { o.output.chainId = "solana"; }));
+    refusedByOrder(tampered((o) => { o.output.payments[0]!.recipient = "bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqmql8k8"; }));
+    refusedByOrder(tampered((o) => { o.salt = "not a number"; }));
+  });
+
+  it("the deposit must commit to this very order", () => {
+    const p = relayNative();
+    // the right order, a deposit id of another order
+    refusedByOrder({ ...p, steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA.slice(0, -64) + "ab".repeat(32), "10000000000000000")] });
+    // an order id that is not the hash of its data (the data is honest, the claimed id is not)
+    refusedByOrder({ ...p, relayOrder: { ...p.relayOrder!, orderId: "0x" + "cd".repeat(32) } });
+    // a deposit id equal to the tampered claim but not to the real hash of the order
+    const other = tampered((o) => { o.output.payments[0]!.recipient = "0x000000000000000000000000000000000000bEEF"; });
+    refusedByOrder({ ...other, relayOrder: { ...other.relayOrder!, orderId: p.relayOrder!.orderId } });
+    // no order at all
+    refusedByOrder({ ...p, relayOrder: null });
+    refusedByOrder({ ...p, relayOrder: undefined });
+    refusedByOrder({ ...p, relayOrder: { orderId: p.relayOrder!.orderId, orderData: null as never } });
+  });
+
+  it("the minimum shown is the minimum the order enforces", () => {
+    // a server that shows a higher minimum than the order carries
+    refusedByOrder({ ...relayNative(), toAmountMinRaw: "9900000000000000" });
+  });
+});
+
+describe("relayOrderId follows the published SDK", () => {
+  // Vectors computed with @relay-protocol/settlement-sdk 0.0.164 (getOrderId) on this very order.
+  const order = (): RelayOrder["orderData"] => ({
+    version: "v1",
+    solverChainId: "base",
+    solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
+    salt: "0xfd839ebcf726a1569c120b0038f705432a151a7f586aefce852bb7b5428d057b",
+    inputs: [{ payment: { chainId: "ethereum", currency: NATIVE, amount: "100000000000000000", weight: "1" }, refunds: [{ chainId: "ethereum", recipient: "0xf3d63166F0Ca56C3c1A3508FcE03Ff0Cf3Fb691e", currency: NATIVE, minimumAmount: "100000000000000000", deadline: 1788888266, extraData: "0x" }] }],
+    output: { chainId: "base", payments: [{ recipient: "0xf3d63166F0Ca56C3c1A3508FcE03Ff0Cf3Fb691e", currency: NATIVE, minimumAmount: "97991321030687428", expectedAmount: "99991143908864722" }], calls: [], deadline: 1788888266, extraData: "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f" },
+    fees: [],
+  });
+  it("same hashes as the SDK, for the order and for each single change", () => {
+    expect(relayOrderId(order())).toBe("0x2151c5dfcdce70933505f620373ae773e6a296f38c40dc710c195b4c9b34865e");
+    const change = (f: (o: RelayOrder["orderData"]) => void) => { const o = order(); f(o); return relayOrderId(o); };
+    expect(change((o) => { o.output.payments[0]!.minimumAmount = "97991321030687429"; })).toBe("0x5db2c819d6745bd85ea5d51622902db0997602f5dec6869c910c03ff120accf0");
+    expect(change((o) => { o.output.payments[0]!.recipient = "0x000000000000000000000000000000000000bEEF"; })).toBe("0x225703402f0c589cb827a24fd0bde2271575ac0623b89599b538bad16d88f7c6");
+    expect(change((o) => { o.output.extraData = "0x"; })).toBe("0xb69c8a959ff41e3aa20419a3dac56580bddc13fe43df20592d11753887b25248");
+    expect(change((o) => { o.output.calls = ["0x1234"]; })).toBe("0xda2cd4103147d05817df0bd7ebc4290c452d23a17ccaa13fd231f707d59628e4");
+    expect(change((o) => { o.inputs[0]!.refunds.push({ ...o.inputs[0]!.refunds[0]!, chainId: "base" }); })).toBe("0xc6183945739218d15ce0198d821fd4bf61bd450179de55c92b99ffeb13cdb286");
+    expect(change((o) => { o.fees = [{ recipientChainId: "base", recipient: "0x000000000000000000000000000000000000bEEF", currencyChainId: "ethereum", currency: NATIVE, amount: "1" }]; })).toBe("0x52a436cb1046fdce84b91187d5948e5c69007cfc215013994a5db2543dc06009");
+  });
+  it("a salt in decimal gives the same hash; unreadable input gives null, never a throw", () => {
+    expect(change_salt()).toBe("0x2151c5dfcdce70933505f620373ae773e6a296f38c40dc710c195b4c9b34865e");
+    for (const bad of [null, undefined, 1, "x", [], {}, { ...order(), inputs: "no" }, { ...order(), salt: "-1" }]) expect(relayOrderId(bad)).toBeNull();
+  });
+  function change_salt() {
+    const o = order();
+    o.salt = BigInt(o.salt).toString();
+    return relayOrderId(o);
+  }
 });

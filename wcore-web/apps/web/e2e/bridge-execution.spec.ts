@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { relayOrderId } from "../../../packages/shared/src/bridge-relay-order";
+
 // Bridge lot 2, mocked end to end: a fake EIP-1193 wallet that records everything it is asked to send, and a mocked API.
 // The API address is baked into the Next.js build (see critical-flows.spec.ts).
 const API = process.env.E2E_API_URL ?? "http://127.0.0.1:4000";
@@ -11,12 +13,25 @@ const USDC_ARB = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
 // Relay's canonical depository on Base: it is on the frozen list (packages/shared/src/bridge-contracts.ts).
 const DEPOSITORY = "0x4cd00e387622c35bddb9b4c962c136462338bc31";
 const EVIL = "0x000000000000000000000000000000000000beef";
-const ORDER_ID = "3510d0e6ff1a735c61d17a13982817abfc8b45e4036f6c7302c6b19a9be53f67";
 const REQUEST_ID = "0x" + "12".repeat(32);
 
 const pad = (hex: string) => hex.replace(/^0x/, "").toLowerCase().padStart(64, "0");
-const depositNative = (depositor: string) => `0x49290c1c${pad(depositor)}${ORDER_ID}`;
-const depositErc20 = (depositor: string, token: string, amount: bigint) => `0xe8017952${pad(depositor)}${pad(token)}${pad(amount.toString(16))}${ORDER_ID}`;
+const depositNative = (depositor: string, id: string) => `0x49290c1c${pad(depositor)}${pad(id)}`;
+const depositErc20 = (depositor: string, token: string, amount: bigint, id: string) => `0xe8017952${pad(depositor)}${pad(token)}${pad(amount.toString(16))}${pad(id)}`;
+
+/** The order Relay would commit to for this route (its hash is pinned against Relay's SDK in packages/shared). */
+function orderFor(fromToken: string, toToken: string, amount: string) {
+  const orderData = {
+    version: "v1",
+    solverChainId: "base",
+    solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
+    salt: "0x" + "11".repeat(32),
+    inputs: [{ payment: { chainId: "base", currency: fromToken, amount, weight: "1" }, refunds: [{ chainId: "base", recipient: USER, currency: fromToken, minimumAmount: amount, deadline: 4102444800, extraData: "0x" }] }],
+    output: { chainId: "arbitrum", payments: [{ recipient: USER, currency: toToken, minimumAmount: "9800000", expectedAmount: "9990000" }], calls: [], deadline: 4102444800, extraData: "0x" },
+    fees: [],
+  };
+  return { orderId: relayOrderId(orderData)!, orderData };
+}
 const approve = (spender: string, amount: bigint) => `0x095ea7b3${pad(spender)}${pad(amount.toString(16))}`;
 
 interface SentRequest { method: string; params?: Array<Record<string, string>> }
@@ -121,10 +136,12 @@ function relayPrepared(over: Record<string, unknown> = {}, tx: { to?: string; da
   return (body: { fromToken: string; amountRaw: string }) => {
     const native = body.fromToken === NATIVE;
     const amount = BigInt(body.amountRaw);
+    const order = orderFor(body.fromToken, native ? NATIVE : USDC_ARB, body.amountRaw);
     const step = (id: string, to: string, data: string, value: string) => ({ id, kind: "transaction", items: 1, depositAddress: false, tx: { to, data, value, chainId: 8453 } });
     return {
       provider: "relay",
-      requestId: REQUEST_ID,
+      requestId: order.orderId,
+      relayOrder: order,
       tool: "relay",
       fromChainId: 8453,
       toChainId: 42161,
@@ -145,12 +162,22 @@ function relayPrepared(over: Record<string, unknown> = {}, tx: { to?: string; da
       approvalAddress: null,
       includedSteps: null,
       steps: native
-        ? [step("deposit", tx.to ?? DEPOSITORY, tx.data ?? depositNative(USER), tx.value ?? amount.toString())]
-        : [step("approve", body.fromToken, approve(DEPOSITORY, amount), "0"), step("deposit", tx.to ?? DEPOSITORY, tx.data ?? depositErc20(USER, body.fromToken, amount), tx.value ?? "0")],
+        ? [step("deposit", tx.to ?? DEPOSITORY, tx.data ?? depositNative(USER, order.orderId), tx.value ?? amount.toString())]
+        : [step("approve", body.fromToken, approve(DEPOSITORY, amount), "0"), step("deposit", tx.to ?? DEPOSITORY, tx.data ?? depositErc20(USER, body.fromToken, amount, order.orderId), tx.value ?? "0")],
       preparedAt: Date.now(),
       ...over,
     };
   };
+}
+
+type TamperableOrder = { output: { payments: Array<{ recipient: string; minimumAmount: string }> } };
+function withTamperedOrder(body: { fromToken: string; amountRaw: string }, change: (o: TamperableOrder) => void) {
+  const p = relayPrepared()(body) as { relayOrder: { orderId: string; orderData: TamperableOrder }; steps: Array<{ id: string; tx: { data: string } }> };
+  const order = structuredClone(p.relayOrder);
+  change(order.orderData);
+  order.orderId = relayOrderId(order.orderData as never)!;
+  const steps = p.steps.map((st) => (st.id === "deposit" ? { ...st, tx: { ...st.tx, data: st.tx.data.slice(0, -64) + pad(order.orderId) } } : st));
+  return { ...p, relayOrder: order, steps };
 }
 
 async function openRoute(page: Page, token: "ETH" | "USDC", amount: string) {
@@ -205,7 +232,7 @@ test.describe("bridge execution (mocked wallet and API)", () => {
     await expect(page.getByText("Sent. Tracking it below.")).toBeVisible();
     const txs = await sentTxs(page);
     expect(txs).toHaveLength(1);
-    expect(txs[0]).toEqual({ from: USER, to: DEPOSITORY, value: "0x" + (10n ** 16n).toString(16), data: depositNative(USER) });
+    expect(txs[0]).toEqual({ from: USER, to: DEPOSITORY, value: "0x" + (10n ** 16n).toString(16), data: depositNative(USER, orderFor(NATIVE, NATIVE, (10n ** 16n).toString()).orderId) });
     expect(Object.keys(txs[0]!).sort()).toEqual(["data", "from", "to", "value"]);
     await expect(page.getByText("In progress")).toBeVisible();
     // the provider confirms: only then "Completed"
@@ -226,15 +253,18 @@ test.describe("bridge execution (mocked wallet and API)", () => {
     const txs = await sentTxs(page);
     expect(txs.map((t) => [t?.to, t?.data])).toEqual([
       [USDC_BASE, approve(DEPOSITORY, 10_000_000n)],
-      [DEPOSITORY, depositErc20(USER, USDC_BASE, 10_000_000n)],
+      [DEPOSITORY, depositErc20(USER, USDC_BASE, 10_000_000n, orderFor(USDC_BASE, USDC_ARB, "10000000").orderId)],
     ]);
   });
 
   const hostile: Array<[string, NonNullable<Scenario["prepared"]>]> = [
     ["another contract", relayPrepared({}, { to: EVIL })],
-    ["another depositor", relayPrepared({}, { data: depositNative(EVIL) })],
+    ["another depositor", relayPrepared({}, { data: depositNative(EVIL, orderFor(NATIVE, NATIVE, (10n ** 16n).toString()).orderId) })],
     ["more native value than the amount", relayPrepared({}, { value: (2n * 10n ** 16n).toString() })],
     ["another recipient", relayPrepared({ recipient: EVIL })],
+    // the server tampers with the order AND puts its new hash in the deposit: only the check of the order itself catches it
+    ["an order that pays someone else", (body) => withTamperedOrder(body, (o) => { o.output.payments[0]!.recipient = EVIL; })],
+    ["an order with a lower guaranteed minimum than shown", (body) => withTamperedOrder(body, (o) => { o.output.payments[0]!.minimumAmount = "1"; })],
     ["one step too many", (body) => { const p = relayPrepared()(body) as { steps: unknown[] }; return { ...p, steps: [...p.steps, ...p.steps] }; }],
   ];
   for (const [name, prepared] of hostile) {

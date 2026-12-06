@@ -1,9 +1,10 @@
 import type { BridgeFee, BridgeProviderId, BridgeQuoteRequest } from "./bridge";
 import { RELAY_DEPOSITORIES } from "./bridge-contracts";
+import { checkRelayOrder, type RelayOrder } from "./bridge-relay-order";
 
 /**
  * Bridge lot 2: what the browser checks before it asks the wallet to sign anything from a bridge provider.
- * Pure and dependency free. The server prepares an executable quote, but only this check, run in the browser
+ * Pure (its only dependency is the hash function of viem). The server prepares an executable quote, but only this check, run in the browser
  * right before each send, decides whether a transaction is signed. Any doubt means "outbound link", never a signature.
  */
 
@@ -67,6 +68,8 @@ export interface PreparedBridge {
   /** LI.FI: the steps the route is made of. Anything but one fee collection and one bridge is refused. */
   includedSteps: IncludedStep[] | null;
   steps: PreparedStep[];
+  /** Relay: the protocol order and its id (`protocol.v2`), which the deposit's `id` must commit to. */
+  relayOrder?: RelayOrder | null;
   /** Server clock, ms. */
   preparedAt: number;
 }
@@ -120,6 +123,7 @@ export const GUARD_MESSAGES: Record<string, string> = {
   minimum: "The quote has no usable minimum received",
   link_only: "This provider is offered as links only: WCORE does not run it",
   disabled: "Execution is switched off right now",
+  order: "The order Relay committed to does not match what you chose",
 };
 
 /** Native coins WCORE knows by chain, with a price far above any plausible one: independent of the provider's answer. */
@@ -189,6 +193,8 @@ interface RelayDeposit {
   depositor: string;
   token: string | null;
   amountRaw: bigint | null;
+  /** The `bytes32 id` argument (last word), lowercase. */
+  id: string;
 }
 
 function parseRelayDeposit(data: string): RelayDeposit | null {
@@ -196,13 +202,13 @@ function parseRelayDeposit(data: string): RelayDeposit | null {
   if (!parsed) return null;
   if (parsed.selector === SEL_DEPOSIT_NATIVE && parsed.words.length === 2) {
     const depositor = wordAddress(parsed.words[0]);
-    return depositor ? { native: true, depositor, token: null, amountRaw: null } : null;
+    return depositor ? { native: true, depositor, token: null, amountRaw: null, id: `0x${lower(parsed.words[1]!)}` } : null;
   }
   if (parsed.selector === SEL_DEPOSIT_ERC20 && parsed.words.length === 4) {
     const depositor = wordAddress(parsed.words[0]);
     const token = wordAddress(parsed.words[1]);
     const amountRaw = wordUint(parsed.words[2]);
-    return depositor && token && amountRaw !== null ? { native: false, depositor, token, amountRaw } : null;
+    return depositor && token && amountRaw !== null ? { native: false, depositor, token, amountRaw, id: `0x${lower(parsed.words[3]!)}` } : null;
   }
   return null;
 }
@@ -325,6 +331,23 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
     if (deposit.token !== lower(request.fromToken)) refuse("asset");
     if (amount !== null && deposit.amountRaw !== amount) refuse("amount");
     if (value !== 0n) refuse("value");
+  }
+
+  // ---- the order: the id in the deposit must be the hash of an order that names this wallet, these tokens, this minimum.
+  if (deposit) {
+    const checked = checkRelayOrder(p.relayOrder, {
+      fromChainId: request.fromChainId,
+      toChainId: request.toChainId,
+      fromToken: request.fromToken,
+      toToken: request.toToken,
+      amountRaw: request.amountRaw,
+      user,
+      toAmountMinRaw: p.toAmountMinRaw,
+      toAmountRaw: p.toAmountRaw,
+      depositId: deposit.id,
+      now: ctx.now ?? Date.now(),
+    });
+    if (checked !== null) refuse("order");
   }
 
   if (reasons.size > 0) return fail();

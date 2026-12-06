@@ -7,6 +7,7 @@ export * from "./bridge";
 export * from "./bridge-links";
 export * from "./bridge-contracts";
 export * from "./bridge-exec";
+export * from "./bridge-relay-order";
 export * from "./build-info";
 export * from "./cache-key-registry";
 export * from "./cache-keys";

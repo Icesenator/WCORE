@@ -1,0 +1,256 @@
+import { hashStruct } from "viem";
+import { RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
+
+/**
+ * Relay's protocol order (`protocol.v2.orderData` of `POST /quote/v3` with `includeProtocolData`) and its identifier.
+ *
+ * The depositor's transaction carries only a `bytes32` order id. Relay documents (docs.relay.link, "Input Validation")
+ * that this id is the EIP-712 struct hash of the order, so the order can be recomputed locally: that is what binds
+ * the recipient, the guaranteed minimum, the currencies, the chains and the deadline to what is signed. The types and
+ * the normalisation below follow `getOrderId` of the published `@relay-protocol/settlement-sdk` (EVM chains only:
+ * an address is its 20 raw bytes), and the tests pin vectors produced by that very SDK.
+ */
+
+export interface RelayOrderData {
+  version: string;
+  solverChainId: string;
+  solver: string;
+  salt: string;
+  inputs: Array<{
+    payment: { chainId: string; currency: string; amount: string; weight: string };
+    refunds: Array<{ chainId: string; recipient: string; currency: string; minimumAmount: string; deadline: number; extraData: string }>;
+  }>;
+  output: {
+    chainId: string;
+    payments: Array<{ recipient: string; currency: string; minimumAmount: string; expectedAmount: string }>;
+    calls: string[];
+    deadline: number;
+    extraData: string;
+  };
+  fees: Array<{ recipientChainId: string; recipient: string; currencyChainId: string; currency: string; amount: string }>;
+}
+
+export interface RelayOrder {
+  orderId: string;
+  orderData: RelayOrderData;
+}
+
+const ORDER_TYPES = {
+  Order: [
+    { name: "version", type: "string" },
+    { name: "solverChainId", type: "string" },
+    { name: "solver", type: "address" },
+    { name: "salt", type: "uint256" },
+    { name: "inputs", type: "Input[]" },
+    { name: "output", type: "Output" },
+    { name: "fees", type: "Fee[]" },
+  ],
+  Input: [
+    { name: "payment", type: "InputPayment" },
+    { name: "refunds", type: "InputRefund[]" },
+  ],
+  InputPayment: [
+    { name: "chainId", type: "string" },
+    { name: "currency", type: "bytes" },
+    { name: "amount", type: "uint256" },
+    { name: "weight", type: "uint256" },
+  ],
+  InputRefund: [
+    { name: "chainId", type: "string" },
+    { name: "recipient", type: "bytes" },
+    { name: "currency", type: "bytes" },
+    { name: "minimumAmount", type: "uint256" },
+    { name: "deadline", type: "uint32" },
+    { name: "extraData", type: "bytes" },
+  ],
+  Output: [
+    { name: "chainId", type: "string" },
+    { name: "payments", type: "OutputPayment[]" },
+    { name: "deadline", type: "uint32" },
+    { name: "calls", type: "bytes[]" },
+    { name: "extraData", type: "bytes" },
+  ],
+  OutputPayment: [
+    { name: "recipient", type: "bytes" },
+    { name: "currency", type: "bytes" },
+    { name: "minimumAmount", type: "uint256" },
+    { name: "expectedAmount", type: "uint256" },
+  ],
+  Fee: [
+    { name: "recipientChainId", type: "string" },
+    { name: "recipient", type: "bytes" },
+    { name: "currencyChainId", type: "string" },
+    { name: "currency", type: "bytes" },
+    { name: "amount", type: "uint256" },
+  ],
+} as const;
+
+const KNOWN_SLUGS: ReadonlySet<string> = new Set(Object.values(RELAY_PROTOCOL_CHAINS));
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+const BYTES = /^0x(?:[0-9a-fA-F]{2})*$/;
+const DIGITS = /^\d{1,78}$/;
+const SALT = /^(?:\d{1,78}|0x[0-9a-fA-F]{1,64})$/;
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const str = (value: unknown): string => {
+  if (typeof value !== "string") throw new Error("not a string");
+  return value;
+};
+const slug = (value: unknown): string => {
+  const s = str(value);
+  if (!KNOWN_SLUGS.has(s)) throw new Error("chain not supported");
+  return s;
+};
+const address = (value: unknown): string => {
+  const s = str(value);
+  if (!ADDRESS.test(s)) throw new Error("not an address");
+  return s.toLowerCase();
+};
+const bytes = (value: unknown): string => {
+  const s = str(value);
+  if (!BYTES.test(s)) throw new Error("not bytes");
+  return s.toLowerCase();
+};
+const uint = (value: unknown): string => {
+  const s = str(value);
+  if (!DIGITS.test(s) || BigInt(s) >= 1n << 256n) throw new Error("not a uint256");
+  return s;
+};
+const uint32 = (value: unknown): number => {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 0xffffffff) throw new Error("not a uint32");
+  return value;
+};
+const list = (value: unknown): unknown[] => {
+  if (!Array.isArray(value)) throw new Error("not a list");
+  return value;
+};
+const obj = (value: unknown): Record<string, unknown> => {
+  if (!isObject(value)) throw new Error("not an object");
+  return value;
+};
+
+/**
+ * The order as it will be hashed, or null when anything is outside what WCORE can check (unknown chain, non-EVM
+ * address, malformed number). EVM chains only: every chain named by the order must be on the frozen list.
+ */
+export function normalizeRelayOrder(raw: unknown): RelayOrderData | null {
+  try {
+    const o = obj(raw);
+    const output = obj(o.output);
+    const salt = str(o.salt);
+    if (!SALT.test(salt)) return null;
+    return {
+      version: str(o.version),
+      solverChainId: slug(o.solverChainId),
+      solver: address(o.solver),
+      salt,
+      inputs: list(o.inputs).map((input) => {
+        const i = obj(input);
+        const payment = obj(i.payment);
+        return {
+          payment: { chainId: slug(payment.chainId), currency: address(payment.currency), amount: uint(payment.amount), weight: uint(payment.weight) },
+          refunds: list(i.refunds).map((refund) => {
+            const r = obj(refund);
+            return {
+              chainId: slug(r.chainId),
+              recipient: address(r.recipient),
+              currency: address(r.currency),
+              minimumAmount: uint(r.minimumAmount),
+              deadline: uint32(r.deadline),
+              extraData: bytes(r.extraData),
+            };
+          }),
+        };
+      }),
+      output: {
+        chainId: slug(output.chainId),
+        payments: list(output.payments).map((payment) => {
+          const p = obj(payment);
+          return { recipient: address(p.recipient), currency: address(p.currency), minimumAmount: uint(p.minimumAmount), expectedAmount: uint(p.expectedAmount) };
+        }),
+        calls: list(output.calls).map(bytes),
+        deadline: uint32(output.deadline),
+        extraData: bytes(output.extraData),
+      },
+      fees: list(o.fees).map((fee) => {
+        const f = obj(fee);
+        return {
+          recipientChainId: slug(f.recipientChainId),
+          recipient: address(f.recipient),
+          currencyChainId: slug(f.currencyChainId),
+          currency: address(f.currency),
+          amount: uint(f.amount),
+        };
+      }),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The order id (EIP-712 struct hash, lowercase) of an order WCORE can read, or null. */
+export function relayOrderId(raw: unknown): string | null {
+  const order = normalizeRelayOrder(raw);
+  if (!order) return null;
+  try {
+    return hashStruct({ types: ORDER_TYPES, primaryType: "Order", data: order as never }).toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export interface RelayOrderExpectation {
+  /** Protocol identifiers of the departure and arrival chains, from the frozen list. */
+  fromChainId: number;
+  toChainId: number;
+  fromToken: string;
+  toToken: string;
+  amountRaw: string;
+  /** The connected wallet: the only recipient and refund address allowed. */
+  user: string;
+  /** The minimum and the estimate shown to the user, raw units of the arrival token. */
+  toAmountMinRaw: string;
+  toAmountRaw: string;
+  /** The `id` argument of the deposit call that would be signed. */
+  depositId: string;
+  /** Ms. */
+  now: number;
+}
+
+/**
+ * Binds the order to what the user chose and to the deposit about to be signed. Returns null when everything holds,
+ * or a short label of the first thing that does not (never shown as such: the guard reports one reason).
+ */
+export function checkRelayOrder(order: RelayOrder | null | undefined, want: RelayOrderExpectation): string | null {
+  if (!order || typeof order.orderId !== "string") return "no order";
+  const data = normalizeRelayOrder(order.orderData);
+  if (!data) return "order unreadable";
+  const id = relayOrderId(order.orderData);
+  if (id === null || id !== order.orderId.toLowerCase()) return "order id does not match the order";
+  if (id !== want.depositId.toLowerCase()) return "deposit does not commit to the order";
+
+  const from = RELAY_PROTOCOL_CHAINS[want.fromChainId];
+  const to = RELAY_PROTOCOL_CHAINS[want.toChainId];
+  if (!from || !to) return "chain";
+  const user = want.user.toLowerCase();
+
+  if (data.inputs.length !== 1) return "inputs";
+  const input = data.inputs[0]!;
+  if (input.payment.chainId !== from || input.payment.currency !== want.fromToken.toLowerCase() || BigInt(input.payment.amount) !== BigInt(want.amountRaw)) return "input payment";
+  // A refund can only go back to the wallet that paid, on the departure chain.
+  if (input.refunds.length < 1 || input.refunds.some((r) => r.chainId !== from || r.recipient !== user)) return "refund";
+
+  const out = data.output;
+  if (out.chainId !== to) return "output chain";
+  if (out.payments.length !== 1) return "output payments";
+  const pay = out.payments[0]!;
+  if (pay.recipient !== user) return "output recipient";
+  if (pay.currency !== want.toToken.toLowerCase()) return "output currency";
+  if (BigInt(pay.minimumAmount) !== BigInt(want.toAmountMinRaw) || BigInt(pay.expectedAmount) !== BigInt(want.toAmountRaw)) return "output amount";
+  if (BigInt(pay.minimumAmount) <= 0n || BigInt(pay.minimumAmount) > BigInt(pay.expectedAmount)) return "output minimum";
+  // No call may run on the arrival chain, and no fee line may hide in the order.
+  if (out.calls.length !== 0) return "output calls";
+  if (data.fees.length !== 0) return "fees";
+  if (out.deadline * 1000 <= want.now) return "expired";
+  return null;
+}

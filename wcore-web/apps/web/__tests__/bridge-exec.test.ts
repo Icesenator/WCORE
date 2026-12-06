@@ -4,7 +4,7 @@ import { decodeFunctionData, encodeFunctionData, parseAbi, toFunctionSelector } 
 import { buildAllowanceData, buildApproveData, type PreparedBridge } from "@wcore/shared";
 
 import { describeReasons, executeBridge, type BridgeWalletPort, type ExecEvent } from "../lib/bridge-exec";
-import { DEPOSITORY, DIAMOND, lifiNative, NATIVE_REQ, NOW, relayNative, relayUsdc, RELAY_APPROVE_DATA, RELAY_ERC20_DATA, RELAY_NATIVE_DATA, USDC_BASE, USDC_REQ, USER } from "./fixtures/bridge-prepared";
+import { DEPOSITORY, NATIVE_REQ, NOW, relayNative, relayUsdc, RELAY_APPROVE_DATA, RELAY_ERC20_DATA, RELAY_NATIVE_DATA, USDC_BASE, USDC_REQ, USER } from "./fixtures/bridge-prepared";
 
 const EXECUTABLE = new Set([8453, 42161]);
 const word = (n: bigint) => "0x" + n.toString(16).padStart(64, "0");
@@ -111,7 +111,7 @@ test("no approval is sent when the allowance already covers the amount", async (
 test("a token that refuses a new allowance over an old one gets a reset first, and only then", async () => {
   const usdt = wallet({ allowance: 5n, estimateFails: (tx) => tx.data.startsWith("0x095ea7b3") && !tx.data.endsWith("0".repeat(64)) });
   assert.equal((await run(relayUsdc(), USDC_REQ, usdt.port)).ok, true);
-  assert.deepEqual(usdt.sent.map((s) => s.data.slice(0, 10) + "/" + s.data.slice(-8)), ["0x095ea7b3/00000000", "0x095ea7b3/00989680", "0xe8017952/7053e250"]);
+  assert.deepEqual(usdt.sent.map((s) => s.data.slice(0, 10) + "/" + s.data.slice(-8)), ["0x095ea7b3/00000000", "0x095ea7b3/00989680", `0xe8017952/${RELAY_ERC20_DATA.slice(-8)}`]);
   // a normal token with a lower allowance is simply raised
   const normal = wallet({ allowance: 5n });
   assert.equal((await run(relayUsdc(), USDC_REQ, normal.port)).ok, true);

@@ -9,6 +9,7 @@ import {
   type BridgeStatusResponse,
   type PreparedBridge,
   type PreparedStep,
+  type RelayOrder,
 } from "@wcore/shared";
 
 import { toBridgeTokens } from "./tokens.js";
@@ -83,6 +84,7 @@ interface RelayPrepared extends RelayQuote {
     currencyIn?: { amount?: unknown; currency?: { chainId?: unknown; address?: unknown } };
     currencyOut?: { currency?: { chainId?: unknown; address?: unknown } };
   } & NonNullable<RelayQuote["details"]>;
+  protocol?: { v2?: { orderId?: unknown; orderData?: unknown } };
   originGas?: { amountUsd?: unknown; amount?: unknown; currency?: { address?: unknown; decimals?: unknown } };
 }
 
@@ -126,11 +128,17 @@ export function toPrepared(body: RelayPrepared, req: PrepareRequest, now: number
   ) {
     return null;
   }
+  // The protocol order the deposit commits to: without it nothing ties the minimum and the recipient to the signature.
+  const orderId = body.protocol?.v2?.orderId;
+  const orderData = body.protocol?.v2?.orderData;
+  if (typeof orderId !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(orderId) || typeof orderData !== "object" || orderData === null) return null;
   const { price, decimals } = nativePrice(body.originGas);
   const app = usd(body.fees?.app?.usd);
   return {
     provider: "relay",
-    requestId: route.routeId,
+    // Tracking follows the order id the deposit commits to, never an id the provider hands out beside it.
+    requestId: orderId.toLowerCase(),
+    relayOrder: { orderId: orderId.toLowerCase(), orderData: orderData as RelayOrder["orderData"] },
     tool: "relay",
     fromChainId: req.fromChainId,
     toChainId: req.toChainId,
@@ -153,6 +161,17 @@ export function toPrepared(body: RelayPrepared, req: PrepareRequest, now: number
     steps: body.steps.map(toStep),
     preparedAt: now,
   };
+}
+
+/**
+ * `GET /requests/v2?orderId=` answer (documented layout, never seen live): the request created for that order id.
+ * Looked up by the order id the signed deposit committed to, so the status cannot be about another order.
+ */
+export function toOrderStatus(body: { requests?: unknown }): BridgeStatusResponse {
+  const request = Array.isArray(body.requests) ? (body.requests[0] as { status?: unknown; data?: { outTxs?: unknown } } | undefined) : undefined;
+  if (!request || typeof request !== "object") return { state: "unknown", destTxHash: null };
+  const out = Array.isArray(request.data?.outTxs) ? (request.data.outTxs as Array<{ txHash?: unknown }>) : [];
+  return toStatus({ status: request.status, txHashes: out.map((t) => t?.txHash) });
 }
 
 /** `GET /intents/status/v3` answer. `success` counts only with the destination transaction hash. */
@@ -254,6 +273,8 @@ export function createRelayAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdap
             tradeType: "EXACT_INPUT",
             // Explicit contract deposits only: they carry the depositor and the amount in decodable calldata.
             explicitDeposit: true,
+            // The full order, so that the order id in the deposit can be recomputed and compared.
+            includeProtocolData: true,
             ...(req.fee?.collector ? { appFees: [{ recipient: req.fee.collector, fee: String(req.fee.bps) }] } : {}),
           }),
           signal,
@@ -273,9 +294,10 @@ export function createRelayAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdap
     async status(req: StatusRequest, signal) {
       try {
         if (!req.requestId) return { state: "unknown", destTxHash: null };
-        const res = await fetch(`${API}/intents/status/v3?requestId=${encodeURIComponent(req.requestId)}`, { headers: auth, signal });
+        // `requestId` is the order id the deposit committed to (see `toPrepared`).
+        const res = await fetch(`${API}/requests/v2?orderId=${encodeURIComponent(req.requestId)}`, { headers: auth, signal });
         if (!res.ok) return { state: "unknown", destTxHash: null };
-        return toStatus((await res.json()) as { status?: unknown; txHashes?: unknown });
+        return toOrderStatus((await res.json()) as { requests?: unknown });
       } catch {
         return { state: "unknown", destTxHash: null };
       }

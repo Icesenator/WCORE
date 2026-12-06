@@ -99,7 +99,10 @@ test("relay prepares real quotes from the documented v3 layout", async () => {
   assert.equal(out.status, "ok");
   if (out.status !== "ok") return;
   assert.deepEqual(out.prepared.steps.map((s) => [s.id, s.items, s.depositAddress, s.tx?.chainId]), [["approve", 1, false, 8453], ["deposit", 1, false, 8453]]);
-  assert.equal(out.prepared.requestId, loadFx("relay-quote-v3.usdc.converted.json").requestId);
+  // tracking follows the order id the deposit commits to, not the id the provider returns beside it
+  assert.equal(out.prepared.requestId, loadFx("relay-quote-v3.usdc.converted.json").protocol.v2.orderId);
+  assert.notEqual(out.prepared.requestId, loadFx("relay-quote-v3.usdc.converted.json").requestId);
+  assert.equal(out.prepared.relayOrder?.orderId, out.prepared.requestId);
   assert.equal(out.prepared.wcoreFee, null);
   const sent = f.body();
   assert.equal(f.url(), "https://api.relay.link/quote/v3");
@@ -107,6 +110,7 @@ test("relay prepares real quotes from the documented v3 layout", async () => {
   assert.equal(sent.recipient, USER);
   assert.equal(sent.refundTo, USER);
   assert.equal(sent.explicitDeposit, true);
+  assert.equal(sent.includeProtocolData, true);
   assert.equal("indicativeQuote" in sent, false);
   assert.equal("appFees" in sent, false);
   assert.equal(f.headers()["x-api-key"], "k");
@@ -142,6 +146,14 @@ test("relay drops a quote made for another sender or recipient, and unreadable o
   delete noSteps.steps;
   assert.deepEqual(await prep(reply(200, noSteps), ethReq), { status: "unavailable" });
   assert.deepEqual(await prep(reply(200, "not json"), ethReq), { status: "unavailable" });
+});
+
+test("relay drops a quote that carries no protocol order (nothing would bind the minimum and the recipient)", async () => {
+  for (const change of [(q: any) => { delete q.protocol; }, (q: any) => { delete q.protocol.v2.orderData; }, (q: any) => { q.protocol.v2.orderId = "0x12"; }, (q: any) => { q.protocol.v2.orderData = "text"; }]) {
+    const bad = loadFx("relay-quote-v3.eth.converted.json");
+    change(bad);
+    assert.deepEqual(await prep(reply(200, bad), ethReq), { status: "unavailable" });
+  }
 });
 
 test("relay drops a quote whose chains, tokens or sent amount are not what was asked", async () => {
@@ -181,8 +193,17 @@ test("relay prepare statuses and error codes", async () => {
   assert.deepEqual(await prep(down("boom"), ethReq), { status: "unavailable" });
 });
 
-const relayStatus = (body: unknown, status = 200) =>
-  createRelayAdapter({ fetch: reply(status, body), apiKey: undefined }).status({ fromChainId: 8453, toChainId: 42161, requestId: "0x" + "12".repeat(32) }, new AbortController().signal);
+const ORDER_ID = "0x" + "12".repeat(32);
+/** `GET /requests/v2?orderId=` shaped like the documented answer: the request of that order, its status, its out transactions. */
+const relayStatus = (body: { status?: unknown; txHashes?: unknown[] }, status = 200, f = reply(status, body.status === undefined && !body.txHashes ? body : { requests: [{ status: body.status, data: { outTxs: (body.txHashes ?? []).map((txHash) => ({ txHash })) } }] })) =>
+  createRelayAdapter({ fetch: f, apiKey: "k" }).status({ fromChainId: 8453, toChainId: 42161, requestId: ORDER_ID }, new AbortController().signal);
+
+test("relay status is read by the order id the deposit committed to", async () => {
+  const f = reply(200, { requests: [] });
+  assert.equal((await relayStatus({}, 200, f)).state, "unknown");
+  assert.equal(f.url(), `https://api.relay.link/requests/v2?orderId=${ORDER_ID}`);
+  assert.equal(f.headers()["x-api-key"], "k");
+});
 
 test("relay status: success needs the destination hash", async () => {
   const dest = "0x" + "ef".repeat(32);

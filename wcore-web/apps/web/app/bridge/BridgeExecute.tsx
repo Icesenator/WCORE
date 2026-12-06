@@ -146,7 +146,12 @@ export function BridgeExecute(props: Props) {
       });
       if (mine !== current.current) return;
       if (out.ok) {
-        setPhase({ kind: "sent", txHash: out.txHash, confirmed: out.confirmed });
+        setPhase({ kind: "sent", txHash: out.txHash, confirmed: true });
+        return;
+      }
+      // Sent, receipt unreadable: never a success screen, but not a refusal either (the transaction exists and is tracked).
+      if (out.stage === "confirm" && out.reasons.length === 1 && out.reasons[0] === "receipt_unreadable" && out.txHash) {
+        setPhase({ kind: "sent", txHash: out.txHash, confirmed: false });
         return;
       }
       if (out.reasons.includes("stale") && attempt === 0) {

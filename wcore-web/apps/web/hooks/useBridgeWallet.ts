@@ -62,7 +62,14 @@ export function useBridgeWallet() {
         },
         switchChain: (id) => switchChainAny(senders, id),
         // Only to, value and data: the wallet estimates the gas itself.
-        send: (tx) => sendTransactionAny(senders, tx),
+        // The wallet is read again right before the request: what WCORE checked (account, chain) must still be what is connected.
+        async send(tx) {
+          const drift = (reason: string) => Object.assign(new Error("wallet drift"), { code: "WALLET_DRIFT", reason });
+          const account = await this.readAccount();
+          if (!account || account.toLowerCase() !== tx.from.toLowerCase()) throw drift("wallet_account");
+          if ((await this.readChainId()) !== tx.chainId) throw drift("wallet_chain");
+          return sendTransactionAny(senders, { to: tx.to, value: tx.value, data: tx.data });
+        },
         async call(tx) {
           if (raw) return (await raw.request({ method: "eth_call", params: [{ to: tx.to, data: tx.data }, "latest"] })) as string;
           const result = await publicClient()?.call({ to: tx.to as `0x${string}`, data: tx.data as `0x${string}` });

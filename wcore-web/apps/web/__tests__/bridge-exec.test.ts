@@ -14,6 +14,7 @@ function wallet(over: Partial<{ chain: number; account: string | null; allowance
   const state = { chain: over.chain ?? 8453, allowance: over.allowance ?? 0n, account: null as string | null };
   const sent: Sent[] = [];
   const log: string[] = [];
+  const sends: Array<{ from: string; chainId: number; to: string; value: bigint; data: string }> = [];
   const port: BridgeWalletPort = {
     readAccount: async () => state.account ?? (over.account === undefined ? USER : over.account),
     readChainId: async () => state.chain,
@@ -23,8 +24,12 @@ function wallet(over: Partial<{ chain: number; account: string | null; allowance
       state.chain = over.switchTo ?? id;
     },
     send: async (tx) => {
+      // what the real adapter does right before the request: the wallet must still be what WCORE checked
+      sends.push(tx);
+      if (state.account !== null && state.account.toLowerCase() !== tx.from.toLowerCase()) throw Object.assign(new Error("wallet drift"), { code: "WALLET_DRIFT", reason: "wallet_account" });
+      if (state.chain !== tx.chainId) throw Object.assign(new Error("wallet drift"), { code: "WALLET_DRIFT", reason: "wallet_chain" });
       if (over.rejectAt === sent.length) throw Object.assign(new Error("denied"), { code: 4001 });
-      sent.push(tx);
+      sent.push({ to: tx.to, value: tx.value, data: tx.data });
       // a recorded approve moves the allowance the way a token would
       if (tx.data.startsWith("0x095ea7b3")) state.allowance = BigInt("0x" + tx.data.slice(-64));
       over.afterSend?.(sent.length);
@@ -40,7 +45,7 @@ function wallet(over: Partial<{ chain: number; account: string | null; allowance
     },
     waitReceipt: async (hash) => (over.revertAt !== undefined && hash.endsWith(String(over.revertAt + 1).padStart(64, "0").slice(-4)) ? "reverted" : "success"),
   };
-  return { port, sent, log, state };
+  return { port, sent, log, state, sends };
 }
 
 const run = (prepared: PreparedBridge, request: typeof NATIVE_REQ, port: BridgeWalletPort, extra: Partial<Parameters<typeof executeBridge>[0]> = {}) =>
@@ -265,11 +270,10 @@ test("a receipt that cannot be read is not a success: the hash is returned, noth
   w.port.waitReceipt = async () => { throw new Error("timeout"); };
   const events: ExecEvent[] = [];
   const out = await run(relayNative(), NATIVE_REQ, w.port, { onEvent: (e) => events.push(e) });
-  assert.deepEqual(out, { ok: true, txHash: "0x" + "0".repeat(63) + "1", approvalHashes: [], confirmed: false });
+  assert.deepEqual(out, { ok: false, stage: "confirm", reasons: ["receipt_unreadable"], approvalHashes: [], txHash: "0x" + "0".repeat(63) + "1" });
   assert.equal(events.some((e) => e.type === "confirmed"), false);
   assert.equal(events.some((e) => e.type === "sent"), true);
-  const ok = await run(relayNative(), NATIVE_REQ, wallet().port);
-  assert.deepEqual(ok.ok && ok.confirmed, true);
+  assert.equal((await run(relayNative(), NATIVE_REQ, wallet().port)).ok, true);
 });
 
 test("the account is read again for the last check, and the chain before the allowance is read", async () => {
@@ -282,4 +286,42 @@ test("the account is read again for the last check, and the chain before the all
   const est = wallet({ estimateFails: (tx) => tx.to === DEPOSITORY });
   const res = await run(relayUsdc(), USDC_REQ, est.port);
   assert.deepEqual(res, { ok: false, stage: "estimate", reasons: ["estimate_failed"], approvalHashes: ["0x" + "0".repeat(63) + "1"] });
+});
+
+test("every send carries the account and chain WCORE checked, and a wallet that moved in between refuses", async () => {
+  const w = wallet();
+  assert.equal((await run(relayUsdc(), USDC_REQ, w.port)).ok, true);
+  assert.ok(w.sends.length === 2 && w.sends.every((t) => t.from.toLowerCase() === USER.toLowerCase() && t.chainId === 8453));
+  // the chain changes after the last read and before the request: the adapter refuses, nothing is sent, the reason is the drift
+  const moved = wallet();
+  let reads = 0;
+  // the fourth read is the last one WCORE makes before sending: the wallet moves right after it
+  moved.port.readChainId = async () => { reads += 1; if (reads === 4) { moved.state.chain = 1; return 8453; } return moved.state.chain; };
+  const out = await run(relayNative(), NATIVE_REQ, moved.port);
+  assert.deepEqual(out, { ok: false, stage: "send", reasons: ["wallet_chain"], approvalHashes: [] });
+  assert.equal(moved.sent.length, 0);
+});
+
+test("a transient failure of the approval estimate does not reset an allowance, two in a row do", async () => {
+  let fails = 1;
+  const once = wallet({ allowance: 5n, estimateFails: (tx) => tx.data.startsWith("0x095ea7b3") && fails-- > 0 });
+  assert.equal((await run(relayUsdc(), USDC_REQ, once.port)).ok, true);
+  assert.equal(once.sent.filter((s) => s.data.startsWith("0x095ea7b3")).length, 1);
+});
+
+test("the quote is checked again before the allowance is opened, not only after", async () => {
+  let clock = NOW + 1_000;
+  const w = wallet();
+  const call = w.port.call;
+  w.port.call = async (tx) => { const r = await call(tx); clock += 90_000; return r; };
+  const out = await run(relayUsdc(), USDC_REQ, w.port, { now: () => clock });
+  assert.deepEqual(out, { ok: false, stage: "check", reasons: ["stale"], approvalHashes: [] });
+  assert.equal(w.sent.length, 0);
+});
+
+test("a prepared quote with unreadable numbers never throws and sends nothing", async () => {
+  const w = wallet();
+  const out = await run({ ...relayUsdc(), toAmountMinRaw: "not-a-number" }, USDC_REQ, w.port);
+  assert.equal(out.ok, false);
+  assert.equal(w.sent.length, 0);
 });

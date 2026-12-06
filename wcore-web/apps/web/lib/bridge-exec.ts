@@ -20,8 +20,12 @@ export interface BridgeWalletPort {
   /** Chain the wallet reports now (`eth_chainId`). */
   readChainId(): Promise<number | null>;
   switchChain(chainId: number): Promise<void>;
-  /** Sends one transaction. Only `to`, `value` and `data` exist: nothing else can be forwarded. */
-  send(tx: { to: string; value: bigint; data: string }): Promise<string>;
+  /**
+   * Sends one transaction. `from` and `chainId` are what WCORE checked: the adapter reads the wallet again right before
+   * sending and refuses (error code "WALLET_DRIFT", `reason` "wallet_account" or "wallet_chain") when either differs.
+   * No gas field exists: the wallet estimates it.
+   */
+  send(tx: { from: string; chainId: number; to: string; value: bigint; data: string }): Promise<string>;
   /** `eth_call` on the departure chain. */
   call(tx: { to: string; data: string }): Promise<string>;
   /** Rejects when the node would revert the transaction. */
@@ -33,7 +37,8 @@ export type ExecStage = "check" | "switch" | "approve" | "estimate" | "send" | "
 export type ExecEvent = { type: "switching" | "approving" | "approved" | "sending" | "sent" | "confirmed"; hash?: string };
 
 export type ExecuteResult =
-  | { ok: true; txHash: string; approvalHashes: string[]; /** false: sent, but the receipt could not be read (timeout, node error): not a success yet. */ confirmed: boolean }
+  /** Only a receipt read as successful is `ok: true`. A sent transaction whose receipt could not be read is `ok: false`, stage "confirm", reason "receipt_unreadable", with its hash. */
+  | { ok: true; txHash: string; approvalHashes: string[] }
   | { ok: false; stage: ExecStage; reasons: string[]; approvalHashes: string[]; txHash?: string };
 
 export interface ExecuteArgs {
@@ -59,6 +64,7 @@ const MESSAGES: Record<string, string> = {
   estimate_failed: "Your wallet could not estimate this transaction, it would probably fail",
   rejected: "Cancelled in your wallet",
   reverted: "The transaction failed on the chain",
+  receipt_unreadable: "The transaction was sent but its confirmation could not be read: check it on the explorer",
   wallet_error: "Your wallet refused or could not send the transaction",
 };
 
@@ -73,10 +79,23 @@ const isRejection = (error: unknown): boolean => {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const WORD = /^0x[0-9a-fA-F]{64}$/;
+const POSITIVE = /^[1-9][0-9]*$/;
+const positive = (v: unknown): bigint | null => (typeof v === "string" && POSITIVE.test(v) ? BigInt(v) : null);
 
 export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
-  const { prepared, request, port } = a;
   const approvalHashes: string[] = [];
+  try {
+    return await execute(a, approvalHashes);
+  } catch {
+    // Nothing here is meant to throw; if something does, no transaction is sent after it.
+    return { ok: false, stage: "check", reasons: ["wallet_error"], approvalHashes };
+  }
+}
+
+async function execute(a: ExecuteArgs, approvalHashes: string[]): Promise<ExecuteResult> {
+  const { prepared, request, port } = a;
+  // The confirmation is validated before it goes anywhere (a plain decimal above zero, nothing else).
+  const confirmedMin = positive(a.confirmedMinRaw);
   const fail = (stage: ExecStage, reasons: string[], txHash?: string): ExecuteResult => ({ ok: false, stage, reasons, approvalHashes, ...(txHash ? { txHash } : {}) });
   const emit = (event: ExecEvent) => a.onEvent?.(event);
   const sleep = a.sleep ?? defaultSleep;
@@ -85,7 +104,7 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
     walletChainId,
     executableChainIds: a.executableChainIds,
     request,
-    confirmedMinRaw: a.confirmedMinRaw ?? null,
+    confirmedMinRaw: confirmedMin === null ? null : confirmedMin.toString(),
     now: a.now?.(),
   });
 
@@ -101,9 +120,9 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
   const { plan } = first;
   if (plan.minLowered) return fail("check", ["min_lowered"]);
   // WCORE could not bound this minimum itself: it signs only what the user confirmed in clear (the summary shows it).
-  // Only a plain decimal above zero counts as a confirmation ("0", "-5", "1e3", "" and non-strings are not).
-  const confirmedMin = typeof a.confirmedMinRaw === "string" && /^[1-9][0-9]*$/.test(a.confirmedMinRaw) ? BigInt(a.confirmedMinRaw) : null;
-  if (!plan.minVerified && (confirmedMin === null || BigInt(prepared.toAmountMinRaw) < confirmedMin)) return fail("check", ["min_unconfirmed"]);
+  const shownMin = positive(prepared.toAmountMinRaw);
+  if (shownMin === null) return fail("check", ["minimum"]);
+  if (!plan.minVerified && (confirmedMin === null || shownMin < confirmedMin)) return fail("check", ["min_unconfirmed"]);
 
   // 2. The wallet on the departure chain, read back from the wallet itself.
   const onChain = async () => checkWalletChain(await port.readChainId().catch(() => null), request.fromChainId);
@@ -136,8 +155,10 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
     emit({ type: hook });
     let hash: string;
     try {
-      hash = await port.send(tx);
+      hash = await port.send({ from: account, chainId: request.fromChainId, ...tx });
     } catch (error) {
+      const e = error as { code?: unknown; reason?: unknown } | null;
+      if (e?.code === "WALLET_DRIFT") return { error: fail(stage, [e.reason === "wallet_account" ? "wallet_account" : "wallet_chain"]) };
       return { error: fail(stage, [isRejection(error) ? "rejected" : "wallet_error"]) };
     }
     emit({ type: hook === "approving" ? "approved" : "sent", hash });
@@ -147,7 +168,8 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
   // 3. WCORE's own approval: the listed contract, the exact amount, nothing already in place is repeated.
   if (plan.approve) {
     const { token, spender, amountRaw } = plan.approve;
-    const amount = BigInt(amountRaw);
+    const amount = positive(amountRaw);
+    if (amount === null) return fail("check", ["amount"]);
     const readAllowance = async (): Promise<bigint | null> => {
       try {
         const word = await port.call({ to: token, data: buildAllowanceData(account, spender) });
@@ -162,14 +184,26 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
     if (allowance === null) return fail("approve", ["allowance"]);
     if (allowance < amount) {
       // Some tokens (USDT) refuse a new non-zero allowance over a non-zero one: reset first, only in that case.
+      // A single failed estimate can be a network hiccup: the reset (an extra transaction) needs the failure twice.
       let reset = false;
       if (allowance > 0n) {
+        const estimateApprove = () => port.estimate({ from: account, to: token, value: 0n, data: buildApproveData(spender, amount) });
         try {
-          await port.estimate({ from: account, to: token, value: 0n, data: buildApproveData(spender, amount) });
+          await estimateApprove();
         } catch {
-          reset = true;
+          await sleep(500);
+          try {
+            await estimateApprove();
+          } catch {
+            reset = true;
+          }
         }
       }
+      // Everything that can be checked without the allowance is checked before it is opened: the bridge transaction
+      // cannot be estimated until the approval exists, so the check below is repeated, not skipped.
+      if (!(await flagOn())) return fail("check", ["disabled"]);
+      const pre = checkPrepared(prepared, context(account, await port.readChainId().catch(() => null)));
+      if (!pre.ok) return fail("check", pre.reasons);
       for (const value of reset ? [0n, amount] : [amount]) {
         const sent = await sendAndWait("approve", { to: token, value: 0n, data: buildApproveData(spender, value) }, "approving");
         if ("error" in sent) return sent.error;
@@ -183,7 +217,9 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
   }
 
   // 4. The transaction. The wallet's node must accept it; the check runs once more with the chain read just now.
-  const bridge = { to: plan.bridge.to, value: BigInt(plan.bridge.value), data: plan.bridge.data };
+  const bridgeValue = /^[0-9]+$/.test(plan.bridge.value) ? BigInt(plan.bridge.value) : null;
+  if (bridgeValue === null) return fail("check", ["calldata"]);
+  const bridge = { to: plan.bridge.to, value: bridgeValue, data: plan.bridge.data };
   const movedBefore = await drift();
   if (movedBefore) return fail("check", [movedBefore]);
   try {
@@ -201,7 +237,7 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
   // A receipt that cannot be read (timeout, node error) is not a success: the transaction was sent, so it is reported as such.
   const receipt = await port.waitReceipt(sent.hash).catch(() => null);
   if (receipt === "reverted") return fail("confirm", ["reverted"], sent.hash);
-  if (receipt !== "success") return { ok: true, txHash: sent.hash, approvalHashes, confirmed: false };
+  if (receipt !== "success") return fail("confirm", ["receipt_unreadable"], sent.hash);
   emit({ type: "confirmed", hash: sent.hash });
-  return { ok: true, txHash: sent.hash, approvalHashes, confirmed: true };
+  return { ok: true, txHash: sent.hash, approvalHashes };
 }

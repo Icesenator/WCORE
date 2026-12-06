@@ -325,3 +325,10 @@ test("a prepared quote with unreadable numbers never throws and sends nothing", 
   assert.equal(out.ok, false);
   assert.equal(w.sent.length, 0);
 });
+
+test("a listener that throws after the broadcast does not turn the sent transaction into a refusal", async () => {
+  const w = wallet();
+  const out = await run(relayNative(), NATIVE_REQ, w.port, { onEvent: (e) => { if (e.type === "sent") throw new Error("storage refused"); } });
+  assert.equal(out.ok, true);
+  assert.equal(w.sent.length, 1);
+});

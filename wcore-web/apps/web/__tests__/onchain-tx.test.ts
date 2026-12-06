@@ -203,6 +203,18 @@ describe("sendTransactionAny", () => {
     assert.equal(hash, "0xwagmihash");
   });
 
+  test("names the chain in the request itself when one is given (raw and wagmi), and not otherwise", async () => {
+    const { provider, calls } = mockProvider({ eth_sendTransaction: () => "0xrawhash" });
+    const raw = { wagmiConnected: false, wagmiSend: async () => "no", rawProvider: provider, from: "0xWALLET" };
+    await sendTransactionAny(raw, { ...txParams, chainId: 8453 });
+    assert.equal((calls[0]?.params as Array<Record<string, unknown>>)[0]?.chainId, "0x2105");
+    await sendTransactionAny(raw, txParams);
+    assert.equal("chainId" in (calls[1]?.params as Array<Record<string, unknown>>)[0]!, false);
+    let seen: unknown;
+    await sendTransactionAny({ wagmiConnected: true, wagmiSend: async (p) => { seen = p; return "0xh"; }, rawProvider: undefined, from: "0xw" }, { ...txParams, chainId: 8453 });
+    assert.equal((seen as { chainId?: number }).chainId, 8453);
+  });
+
   test("falls back to raw eth_sendTransaction with hex-encoded value", async () => {
     const { provider, calls } = mockProvider({
       eth_sendTransaction: () => "0xrawhash",

@@ -32,8 +32,8 @@ export function useBridgeWallet() {
       const raw = rawProvider as RawProvider | null;
       const senders = {
         wagmiConnected: isConnected,
-        wagmiSend: (p: { to: string; value: bigint; data: string }) =>
-          sendTransactionAsync({ to: p.to as `0x${string}`, value: p.value, data: p.data as `0x${string}` }),
+        wagmiSend: (p: { to: string; value: bigint; data: string; chainId?: number }) =>
+          sendTransactionAsync({ to: p.to as `0x${string}`, value: p.value, data: p.data as `0x${string}`, ...(p.chainId === undefined ? {} : { chainId: p.chainId }) }),
         wagmiSwitch: (id: number) => safeSwitchChain(id),
         rawProvider: raw ?? undefined,
         from: address,
@@ -68,7 +68,7 @@ export function useBridgeWallet() {
           const account = await this.readAccount();
           if (!account || account.toLowerCase() !== tx.from.toLowerCase()) throw drift("wallet_account");
           if ((await this.readChainId()) !== tx.chainId) throw drift("wallet_chain");
-          return sendTransactionAny(senders, { to: tx.to, value: tx.value, data: tx.data });
+          return sendTransactionAny(senders, { to: tx.to, value: tx.value, data: tx.data, chainId: tx.chainId });
         },
         async call(tx) {
           if (raw) return (await raw.request({ method: "eth_call", params: [{ to: tx.to, data: tx.data }, "latest"] })) as string;

@@ -23,6 +23,8 @@ export interface SendTxParams {
   to: string;
   value: bigint;
   data: string;
+  /** When given, the request itself names the chain (raw: `chainId` of the transaction object; wagmi: its `chainId` option), so a wallet on another chain refuses it. */
+  chainId?: number;
 }
 
 export interface OnChainSenders {
@@ -143,6 +145,7 @@ export async function sendTransactionAny(
           to: params.to,
           value: "0x" + params.value.toString(16),
           data: params.data,
+          ...(params.chainId === undefined ? {} : { chainId: "0x" + params.chainId.toString(16) }),
         },
       ],
     });

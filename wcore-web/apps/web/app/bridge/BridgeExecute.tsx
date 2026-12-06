@@ -140,7 +140,11 @@ export function BridgeExecute(props: Props) {
               label: `${amountText} ${fromToken.symbol}`.slice(0, 80),
               at: Date.now(),
             };
-            onTracked(addPending(window.localStorage, entry));
+            try {
+              onTracked(addPending(window.localStorage, entry));
+            } catch {
+              // storage refused (private mode, quota): the transaction is sent all the same, only its local tracking is lost
+            }
           }
         },
       });

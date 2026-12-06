@@ -97,7 +97,14 @@ async function execute(a: ExecuteArgs, approvalHashes: string[]): Promise<Execut
   // The confirmation is validated before it goes anywhere (a plain decimal above zero, nothing else).
   const confirmedMin = positive(a.confirmedMinRaw);
   const fail = (stage: ExecStage, reasons: string[], txHash?: string): ExecuteResult => ({ ok: false, stage, reasons, approvalHashes, ...(txHash ? { txHash } : {}) });
-  const emit = (event: ExecEvent) => a.onEvent?.(event);
+  // A failing listener (display, storage) must never turn a sent transaction into a refusal without its hash.
+  const emit = (event: ExecEvent) => {
+    try {
+      a.onEvent?.(event);
+    } catch {
+      // ignored on purpose
+    }
+  };
   const sleep = a.sleep ?? defaultSleep;
   const context = (account: string, walletChainId: number | null) => ({
     walletAddress: account,

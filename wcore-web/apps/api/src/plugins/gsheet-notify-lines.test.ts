@@ -129,3 +129,62 @@ test("the route is appended after the lines; absent route changes nothing", () =
   assert.match(withLines, /Vendre depuis : CEX - OKX\. Marche : vendre\.$/);
   assert.equal(composeNotifyText({ ...BASE_BODY } as never), base);
 });
+
+test("the message is the whole body: filtered like the route, 300 characters, glued amounts refused", () => {
+  const ok = (message: unknown) => notifyBodySchema.safeParse({ ...BASE_BODY, message }).success;
+  assert.equal(ok("WCORE rééquilibrage Crypto à faire : échanger AAVE contre CRO sur Jumper".replace(" :", "")), true);
+  assert.equal(ok("abcd ".repeat(60)), true, "exactly 300");
+  assert.equal(ok("abcd ".repeat(60) + "a"), false, "301");
+  assert.equal(ok(""), false, "empty");
+  assert.equal(ok("voir https://jumper.exchange"), false, "link");
+  assert.equal(ok("ligne\nsuivante"), false, "line break");
+  assert.equal(ok("aller sur jumper.exchange"), false, "bare domain");
+  assert.equal(ok("envoyer vers 0x17cc5a2b9d4e1f"), false, "address");
+  assert.equal(ok("envoyer vers 192.0.2.1"), false, "IPv4");
+  assert.equal(ok("echanger 12 EUR sur Relay"), false, "isolated amount");
+  assert.equal(ok("echanger 12EUR sur Relay"), false, "glued amount");
+  assert.equal(ok("echanger (12EUR) sur Relay"), false, "glued amount in parentheses");
+  assert.equal(ok("echanger 5ETH sur Jumper"), false, "glued ticker");
+  assert.equal(ok("echanger 12eur sur Relay"), false, "glued lowercase currency");
+  assert.equal(ok("echanger 12-EUR sur Relay"), false, "dash then currency leaves an isolated number");
+  assert.equal(ok("utiliser 1inch puis Layer3 sur 0G"), true, "digits inside a name stay");
+  assert.equal(ok("echanger 10keur sur Relay"), false, "magnitude and currency");
+  assert.equal(ok("echanger 10e3 sur Relay"), false, "scientific notation");
+  assert.equal(ok("echanger ADA10 sur Relay"), false, "any ticker before the number");
+  assert.equal(ok("echanger ¹⁰ sur Relay"), false, "superscript digits");
+  assert.equal(ok("echanger ① sur Relay"), false, "circled digits");
+  assert.equal(ok("echanger ½ sur Relay"), false, "fraction");
+  assert.equal(ok("etape 2 puis etape 3"), false, "a bare step number is a digit too");
+  assert.equal(ok("passer par B2 puis L2"), true, "known names with a digit stay");
+  assert.equal(ok("echanger 5cro sur Relay"), false, "glued ticker in lowercase");
+  assert.equal(ok("echanger EUR12 sur Relay"), false, "currency before the number");
+  assert.equal(ok("echanger 12 euros sur Relay"), false, "isolated number before a plural currency");
+  assert.equal(ok("echanger 12euros sur Relay"), false, "glued plural currency");
+  assert.equal(ok("echanger 12k sur Relay"), false, "glued magnitude");
+  assert.equal(ok("echanger ١٢ sur Relay"), false, "non-ASCII digits are numbers too");
+  assert.equal(ok("vendre AAVE puis acheter CRO sur Jumper"), true, "plain tickers without a number stay");
+  assert.equal(ok(["a"]), false, "not a string");
+  assert.equal(notifyBodySchema.safeParse({ ...BASE_BODY, route: ["echanger 12EUR"] }).success, false, "route gets the glued rule too");
+});
+
+test("a message replaces the composed text; absent message changes nothing", () => {
+  const base = composeNotifyText(BASE_BODY as never);
+  assert.equal(composeNotifyText({ ...BASE_BODY, message: "Reequilibrage Crypto : echanger AAVE contre CRO".replace(":", "-") } as never), "Reequilibrage Crypto - echanger AAVE contre CRO");
+  assert.equal(composeNotifyText({ ...BASE_BODY, message: "Texte du classeur", route: ["vendre"], sellLines: ["CEX - OKX"] } as never), "Texte du classeur");
+  assert.equal(composeNotifyText({ ...BASE_BODY } as never), base);
+});
+
+test("a message is sent as the body; title, priority and the Trade fait button are unchanged", async () => {
+  const calls: Array<{ body: unknown; headers: Record<string, string> }> = [];
+  const fetchImpl = (async (_u: unknown, init: { body: unknown; headers: Record<string, string> }) => { calls.push({ body: init.body, headers: init.headers }); return new Response("ok", { status: 200 }); }) as unknown as typeof fetch;
+  const admit = async () => ({ admission: "ok" as const, markSent: async () => {} });
+  const res = await handleNotify({ ...BASE_BODY, message: "Texte du classeur" }, { topic: TOPIC, admit, fetchImpl, ackBaseUrl: "https://api.example.test" });
+  assert.equal(res.status, 200);
+  assert.equal(calls[0]?.body, "Texte du classeur");
+  assert.equal(calls[0]?.headers.Title, "WCORE");
+  assert.equal(calls[0]?.headers.Priority, "high");
+  assert.match(calls[0]?.headers.Actions ?? "", /Trade fait/i);
+  const bad = await handleNotify({ ...BASE_BODY, message: "voir https://x.test" }, { topic: TOPIC, admit, fetchImpl });
+  assert.equal(bad.status, 400);
+  assert.equal(calls.length, 1, "a refused message sends nothing");
+});

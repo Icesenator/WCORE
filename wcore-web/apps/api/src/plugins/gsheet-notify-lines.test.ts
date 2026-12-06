@@ -93,3 +93,31 @@ test("one trade amount only: the smaller side, whichever side it is, or the only
   assert.match(text({ symbol: "AAVE", eur: 1234567 }, { symbol: "CRO", eur: 2345678 }), /: trade de 1 234 567 €\.$/, "large amounts keep the thousands spacing");
   assert.ok(!/ de \d[\d ]* € .*de \d/.test(text({ symbol: "AAVE", eur: 21 }, { symbol: "CRO", eur: 1235 })), "never two amounts");
 });
+
+test("the route is a closed shape: 1 to 3 plain steps, accents allowed, no link or address", () => {
+  const ok = (route: unknown) => notifyBodySchema.safeParse({ ...BASE_BODY, route }).success;
+  assert.equal(ok(["échanger ETH contre XMR sur Jumper (depuis Katana)"]), true);
+  assert.equal(ok(["vendre AAVE sur CEX - OKX", "bridge via Relay (Base)", "acheter CRO"]), true);
+  assert.equal(ok([]), false, "empty list");
+  assert.equal(ok(["a", "b", "c", "d"]), false, "more than three");
+  assert.equal(ok(["abcd ".repeat(28) + "a"]), false, "too long");
+  assert.equal(ok(["abcd ".repeat(28)]), true, "exactly 140");
+  assert.equal(ok(["https://jumper.exchange"]), false, "link");
+  assert.equal(ok(["aller sur jumper.exchange"]), false, "bare domain");
+  assert.equal(ok(["envoyer vers 0x17cc5a2b9d4e1f"]), false, "address");
+  assert.equal(ok(["identifiant " + "a".repeat(25)]), false, "long identifier");
+  assert.equal(ok(["ligne\nsuivante"]), false, "control character");
+  assert.equal(ok(["<b>x</b>"]), false, "markup");
+  assert.equal(ok([" leading"]), false, "leading space");
+  assert.equal(ok("échanger"), false, "not an array");
+  assert.equal(notifyBodySchema.safeParse({ ...BASE_BODY, routes: ["x"] }).success, false, "unknown field still refused");
+});
+
+test("the route is appended after the lines; absent route changes nothing", () => {
+  const base = composeNotifyText(BASE_BODY as never);
+  assert.equal(composeNotifyText({ ...BASE_BODY, route: ["échanger AAVE contre CRO sur Jumper (depuis Base)", "envoyer vers Cronos"] } as never),
+    base + " Marche : échanger AAVE contre CRO sur Jumper (depuis Base) · envoyer vers Cronos.");
+  const withLines = composeNotifyText({ ...BASE_BODY, sellLines: ["CEX - OKX"], route: ["vendre"] } as never);
+  assert.match(withLines, /Vendre depuis : CEX - OKX\. Marche : vendre\.$/);
+  assert.equal(composeNotifyText({ ...BASE_BODY } as never), base);
+});

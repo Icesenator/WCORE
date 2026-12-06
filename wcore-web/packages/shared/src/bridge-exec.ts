@@ -1,5 +1,5 @@
 import type { BridgeFee, BridgeProviderId, BridgeQuoteRequest } from "./bridge";
-import { LIFI_DIAMONDS, RELAY_DEPOSITORIES } from "./bridge-contracts";
+import { RELAY_DEPOSITORIES } from "./bridge-contracts";
 
 /**
  * Bridge lot 2: what the browser checks before it asks the wallet to sign anything from a bridge provider.
@@ -10,8 +10,6 @@ import { LIFI_DIAMONDS, RELAY_DEPOSITORIES } from "./bridge-contracts";
 export const NATIVE_ADDRESS = "0x0000000000000000000000000000000000000000";
 /** A native supplement above this many dollars is never signed (decision of Florian, design §5.3). */
 export const NATIVE_SUPPLEMENT_CAP_USD = 20;
-/** Fees taken out of the sent amount by the aggregator itself never exceed this share (basis points). */
-export const MAX_INCLUDED_FEE_BPS = 300;
 /** A prepared quote older than this is asked again. */
 export const PREPARED_MAX_AGE_MS = 60_000;
 
@@ -85,9 +83,6 @@ export interface GuardContext {
   /** Minimum the user last confirmed, if any: a lower one needs a new confirmation. */
   confirmedMinRaw?: string | null;
   now?: number;
-  /** Symbol and decimals of the two tokens the user picked (the token lists, not the quote). */
-  fromTokenMeta?: { symbol: string; decimals: number } | null;
-  toTokenMeta?: { symbol: string; decimals: number } | null;
 }
 
 export interface ExecutionPlan {
@@ -123,7 +118,7 @@ export const GUARD_MESSAGES: Record<string, string> = {
   amount: "The amount in the transaction is not the one you entered",
   fees: "The fees taken from the sent amount are too high",
   minimum: "The quote has no usable minimum received",
-  minimum_unbound: "The minimum received cannot be tied to the transaction for this pair of assets",
+  link_only: "This provider is offered as links only: WCORE does not run it",
   disabled: "Execution is switched off right now",
 };
 
@@ -212,138 +207,9 @@ function parseRelayDeposit(data: string): RelayDeposit | null {
   return null;
 }
 
-export interface LifiBridgeData {
-  sendingAssetId: string;
-  receiver: string;
-  minAmount: bigint;
-  destinationChainId: bigint;
-  hasSourceSwaps: boolean;
-  hasDestinationCall: boolean;
-}
-
-/**
- * Bridge facets WCORE decodes completely (selector -> bridge tool). Any other selector is never signed. Only forms that
- * were seen in real quotes and whose every word can be tied to the user's choice are listed; extending it needs a new
- * fixture and its adversarial tests.
- */
-const LIFI_FACETS: Record<string, { tool: string; facet: (facet: bigint[], user: bigint) => boolean }> = {
-  // Facet data seen in a real quote: four fee words, one small number, the receiver, the offset of an empty bytes field.
-  "17917a4e": {
-    tool: "polymerStandard",
-    facet: (f, user) => f.length === 8 && f.slice(0, 5).every((v) => v < SMALL) && f[5] === user && f[6] === 224n && f[7] === 0n,
-  },
-};
-/** The fee collector the diamond may call for its own fee, per departure chain (seen in real quotes). */
-const LIFI_FEE_COLLECTORS: Record<number, string> = { 8453: "0xde2b920506ee931a6a2abdf566526220214fbbae" };
-const LIFI_FEE_RECIPIENT = "0xc06ebbefd94032b85424d51906e2a335efae264b";
-const FEE_SELECTOR_NATIVE = "e8ae67f0";
-const FEE_SELECTOR_TOKEN = "332d746b";
-const SMALL = 1n << 64n;
-
-export interface LifiEnv {
-  chainId: number;
-  amount: bigint;
-  native: boolean;
-  token: string;
-  user: string;
-  tool: string;
-}
-
-/**
- * Strict reading of the whole LI.FI call, `swapAndStartBridgeTokensVia<facet>(BridgeData, SwapData[], facetData)`:
- * exact layout (no byte before, between or after the three parts), the single swap is the fee collection (pinned
- * collector, exact amount, bounded fee words), the facet data holds only small numbers and the user's own address.
- * Returns the decoded BridgeData, or null for any form that is not entirely controlled.
- */
-export function checkLifiCalldata(data: string, env: LifiEnv): LifiBridgeData | null {
-  const parsed = words(data);
-  const known = parsed ? LIFI_FACETS[parsed.selector] : undefined;
-  if (!parsed || !known || known.tool !== env.tool) return null;
-  const w = parsed.words;
-  const num = (i: number): bigint | null => (i >= 0 && i < w.length ? wordUint(w[i]) : null);
-  const at = (i: number): number | null => {
-    const v = num(i);
-    return v !== null && v % 32n === 0n && v < BigInt(w.length) * 32n ? Number(v / 32n) : null;
-  };
-  const padded = (first: number, length: number): boolean => {
-    const rest = w.slice(first, first + Math.ceil(length / 32)).join("").slice(length * 2);
-    return /^0*$/.test(rest);
-  };
-  const bridge = parseLifiBridgeData(data);
-  if (!bridge || num(0) !== 96n || num(3 + 3) !== 0n) return null;
-  // BridgeData: ten head words, then its two strings (bridge name = the quote's tool, integrator tag).
-  const swapAt = at(1);
-  const facetAt = at(2);
-  const s1 = at(4);
-  const s2 = at(5);
-  if (swapAt === null || facetAt === null || s1 !== 10 || s2 === null) return null;
-  const len1 = Number(num(3 + s1) ?? 9999n);
-  const len2Index = 3 + s2;
-  const len2 = Number(num(len2Index) ?? 9999n);
-  if (len1 > 64 || len2 > 64 || s2 !== s1 + 1 + Math.ceil(len1 / 32)) return null;
-  const name = Buffer.from(w.slice(3 + s1 + 1, 3 + s1 + 1 + Math.ceil(len1 / 32)).join("").slice(0, len1 * 2), "hex").toString("latin1");
-  if (name !== env.tool || !padded(3 + s1 + 1, len1) || !padded(len2Index + 1, len2)) return null;
-  const bridgeEnd = len2Index + 1 + Math.ceil(len2 / 32);
-  if (swapAt !== bridgeEnd || !bridge.hasSourceSwaps || bridge.hasDestinationCall) return null;
-  // SwapData[]: exactly one entry, the fee collection.
-  const s = swapAt + 2;
-  if (num(swapAt) !== 1n || num(swapAt + 1) !== 32n || num(s + 5) !== 224n || num(s + 6) !== 1n) return null;
-  const collector = LIFI_FEE_COLLECTORS[env.chainId];
-  const wanted = env.native ? NATIVE_ADDRESS : lower(env.token);
-  if (!collector || wordAddress(w[s]) !== collector || wordAddress(w[s + 1]) !== collector) return null;
-  if (wordAddress(w[s + 2]) !== wanted || wordAddress(w[s + 3]) !== wanted || num(s + 4) !== env.amount) return null;
-  const cdLen = Number(num(s + 7) ?? 9999n);
-  const cdStart = s + 8;
-  if (cdLen > 512 || facetAt !== cdStart + Math.ceil(cdLen / 32) || !padded(cdStart, cdLen)) return null;
-  const call = w.slice(cdStart, cdStart + Math.ceil(cdLen / 32)).join("").slice(0, cdLen * 2);
-  const expectSelector = env.native ? FEE_SELECTOR_NATIVE : FEE_SELECTOR_TOKEN;
-  const expectArgs = env.native ? 4 : 5;
-  if (call.slice(0, 8) !== expectSelector || cdLen !== 4 + expectArgs * 32) return null;
-  const cap = (env.amount * BigInt(MAX_INCLUDED_FEE_BPS)) / 10_000n;
-  let feeWords = 0n;
-  for (let i = 8; i < call.length; i += 64) {
-    const word = call.slice(i, i + 64);
-    const value = BigInt(`0x${word}`);
-    if (value < SMALL) feeWords += value;
-    else if (wordAddress(word) !== LIFI_FEE_RECIPIENT && !(!env.native && wordAddress(word) === wanted)) return null;
-  }
-  if (feeWords > cap) return null;
-  // Facet data: exactly the recorded template (small numbers, the user's own address). Any other word count or value is refused.
-  const facet = w.slice(facetAt).map((word) => wordUint(word));
-  if (facet.some((v) => v === null) || !known.facet(facet as bigint[], BigInt(env.user))) return null;
-  if (num(3 + 3) !== 0n) return null;
-  return bridge;
-}
-
-/**
- * Every bridge function of the LI.FI diamond takes `ILiFi.BridgeData` as its first argument: a dynamic tuple
- * (transactionId, bridge, integrator, referrer, sendingAssetId, receiver, minAmount, destinationChainId,
- * hasSourceSwaps, hasDestinationCall). The selector is free, the first argument is read and strictly shaped.
- * `minAmount` is the amount entering the bridge after the aggregator's own fee, NOT the amount received on arrival.
- */
-export function parseLifiBridgeData(data: string): LifiBridgeData | null {
-  const parsed = words(data);
-  if (!parsed) return null;
-  const first = wordUint(parsed.words[0]);
-  if (first === null || first % 32n !== 0n || first < 32n || first > BigInt(parsed.words.length) * 32n) return null;
-  const at = Number(first / 32n);
-  const head = parsed.words.slice(at, at + 10);
-  if (head.length < 10) return null;
-  const sendingAssetId = wordAddress(head[4]);
-  const receiver = wordAddress(head[5]);
-  const minAmount = wordUint(head[6]);
-  const destinationChainId = wordUint(head[7]);
-  const hasSourceSwaps = wordUint(head[8]);
-  const hasDestinationCall = wordUint(head[9]);
-  if (!sendingAssetId || !receiver || minAmount === null || destinationChainId === null) return null;
-  if ((hasSourceSwaps !== 0n && hasSourceSwaps !== 1n) || (hasDestinationCall !== 0n && hasDestinationCall !== 1n)) return null;
-  return { sendingAssetId, receiver, minAmount, destinationChainId, hasSourceSwaps: hasSourceSwaps === 1n, hasDestinationCall: hasDestinationCall === 1n };
-}
-
 /** The contract a provider's transaction may call on this chain, from the frozen list. */
 export function pinnedContract(provider: BridgeProviderId, chainId: number): string | null {
-  const table = provider === "lifi" ? LIFI_DIAMONDS : provider === "relay" ? RELAY_DEPOSITORIES : undefined;
-  return table?.[chainId] ?? null;
+  return provider === "relay" ? (RELAY_DEPOSITORIES[chainId] ?? null) : null;
 }
 
 const toBig = (value: string): bigint | null => (DIGITS.test(value) ? BigInt(value) : null);
@@ -369,7 +235,10 @@ export function checkPrepared(prepared: PreparedBridge, ctx: GuardContext): Guar
 
 function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => void, reasons: Set<string>): GuardResult {
   const fail = (): GuardResult => ({ ok: false, reasons: [...reasons] });
-  if (p.provider !== "lifi" && p.provider !== "relay") return { ok: false, reasons: ["provider_unknown"] };
+  // LI.FI calls cannot be tied to what the user chose (the minimum received and the whole call are not provable from
+  // the data): LI.FI is served as outbound links only. Only Relay's explicit deposit can be signed from WCORE.
+  if (p.provider === "lifi") return { ok: false, reasons: ["link_only"] };
+  if (p.provider !== "relay") return { ok: false, reasons: ["provider_unknown"] };
   const { request } = ctx;
   const user = lower(ctx.walletAddress);
   const native = isNativeToken(request.fromToken);
@@ -411,13 +280,6 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
     return fail();
   }
   const tx = bridgeStep.tx;
-  if (p.provider === "lifi" && p.steps.length !== 1) refuse("steps_shape");
-  if (p.provider === "lifi") {
-    const inc = p.includedSteps;
-    const fee = inc?.filter((s) => s.type === "protocol" && s.tool === "feeCollection").length ?? 0;
-    const cross = inc?.filter((s) => s.type === "cross").length ?? 0;
-    if (!inc || inc.length !== fee + cross || cross !== 1 || fee > 1) refuse("steps_shape");
-  }
 
   if (tx.chainId !== request.fromChainId) refuse("tx_chain");
   if (!contract || !isAddress(tx.to) || lower(tx.to) !== contract) refuse("contract_not_listed");
@@ -445,9 +307,7 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
   let approve: ExecutionPlan["approve"] = null;
   if (!native) {
     if (!contract) refuse("approval");
-    else if (p.provider === "lifi") {
-      if (!p.approvalAddress || lower(p.approvalAddress) !== contract) refuse("approval");
-    } else if (approveStep?.tx) {
+    else if (approveStep?.tx) {
       const given = parseApprove(approveStep.tx.data);
       if (!given || given.spender !== contract || lower(approveStep.tx.to) !== lower(request.fromToken) || approveStep.tx.chainId !== request.fromChainId) refuse("approval");
     }
@@ -457,36 +317,14 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
   }
 
   // ---- the transaction data.
-  if (p.provider === "relay") {
-    const deposit = parseRelayDeposit(tx.data);
-    if (!deposit || deposit.depositor !== user || deposit.native !== native) refuse("calldata");
-    else if (native) {
-      if (amount !== null && value !== amount) refuse("amount");
-    } else {
-      if (deposit.token !== lower(request.fromToken)) refuse("asset");
-      if (amount !== null && deposit.amountRaw !== amount) refuse("amount");
-      if (value !== 0n) refuse("value");
-    }
+  const deposit = parseRelayDeposit(tx.data);
+  if (!deposit || deposit.depositor !== user || deposit.native !== native) refuse("calldata");
+  else if (native) {
+    if (amount !== null && value !== amount) refuse("amount");
   } else {
-    const data = amount === null ? null : checkLifiCalldata(tx.data, { chainId: request.fromChainId, amount, native, token: request.fromToken, user, tool: p.tool });
-    if (!data) refuse("calldata");
-    else {
-      // The minimum shown can only be tied to the call when both assets are the same asset: it can never exceed
-      // what enters the bridge. Any other pair has no binding, so no signature (outbound link).
-      const from = ctx.fromTokenMeta;
-      const to = ctx.toTokenMeta;
-      if (!from || !to || from.decimals !== to.decimals || lower(from.symbol) !== lower(to.symbol)) refuse("minimum_unbound");
-      else if (min !== null && min > data.minAmount) refuse("minimum");
-      if (data.receiver !== user) refuse("receiver");
-      if (data.destinationChainId !== BigInt(request.toChainId)) refuse("destination_chain");
-      if (data.sendingAssetId !== lower(request.fromToken)) refuse("asset");
-      if (data.hasDestinationCall) refuse("destination_call");
-      const included = toBig(p.includedFeesRaw);
-      if (amount !== null && included !== null) {
-        if (data.minAmount > amount || data.minAmount < amount - included) refuse("amount");
-        if (amount - data.minAmount > (amount * BigInt(MAX_INCLUDED_FEE_BPS)) / 10_000n) refuse("fees");
-      } else refuse("amount");
-    }
+    if (deposit.token !== lower(request.fromToken)) refuse("asset");
+    if (amount !== null && deposit.amountRaw !== amount) refuse("amount");
+    if (value !== 0n) refuse("value");
   }
 
   if (reasons.size > 0) return fail();

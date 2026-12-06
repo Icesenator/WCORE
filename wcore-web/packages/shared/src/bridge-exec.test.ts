@@ -7,7 +7,7 @@ import {
   checkPrepared,
   checkWalletChain,
   parseApprove,
-  parseLifiBridgeData,
+  pinnedContract,
   type GuardContext,
   type PreparedBridge,
   type PreparedStep,
@@ -36,8 +36,6 @@ const ctxFor = (request: GuardContext["request"], over: Partial<GuardContext> = 
   walletChainId: 8453,
   executableChainIds: new Set([8453, 42161, 1]),
   request,
-  fromTokenMeta: { symbol: "USDC", decimals: 6 },
-  toTokenMeta: { symbol: "USDC", decimals: 6 },
   now: NOW + 1_000,
   ...over,
 });
@@ -79,7 +77,7 @@ function base(request: GuardContext["request"], over: Partial<PreparedBridge>): 
   };
 }
 
-const lifiNative = (over: Partial<PreparedBridge> = {}) => base(NATIVE_REQ, { steps: [step("bridge", DIAMOND, LIFI_ETH_DATA, "10000000000000000")], ...over });
+const lifiNative = (over: Partial<PreparedBridge> = {}) => base(NATIVE_REQ, { steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000")], ...over });
 const relayNative = (over: Partial<PreparedBridge> = {}) =>
   base(NATIVE_REQ, { provider: "relay", tool: "relay", includedSteps: null, includedFeesRaw: "0", steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000")], ...over });
 const relayUsdc = (over: Partial<PreparedBridge> = {}) =>
@@ -118,16 +116,6 @@ const W = { sending: 7, receiver: 8, min: 9, dest: 10, swaps: 11, destCall: 12 }
 const reasonsOf = (result: ReturnType<typeof checkPrepared>) => (result.ok ? [] : result.reasons);
 
 describe("recorded calldata decodes as expected", () => {
-  it("reads the LI.FI BridgeData of a real route", () => {
-    expect(parseLifiBridgeData(LIFI_ETH_DATA)).toEqual({
-      sendingAssetId: NATIVE,
-      receiver: USER.toLowerCase(),
-      minAmount: 9975000000000000n,
-      destinationChainId: 42161n,
-      hasSourceSwaps: true,
-      hasDestinationCall: false,
-    });
-  });
   it("reads approve calldata and builds its own", () => {
     expect(parseApprove(RELAY_APPROVE_DATA)).toEqual({ spender: DEPOSITORY, amountRaw: 10_000_000n });
     expect(buildApproveData(DEPOSITORY, 10_000_000n)).toBe(RELAY_APPROVE_DATA);
@@ -136,13 +124,6 @@ describe("recorded calldata decodes as expected", () => {
 });
 
 describe("checkPrepared accepts the real shapes", () => {
-  it("LI.FI native route recorded with a facet WCORE cannot decode completely is refused (outbound link)", () => {
-    expect(reasonsOf(checkPrepared(lifiNative(), ctxFor(NATIVE_REQ)))).toEqual(["calldata"]);
-  });
-  it("LI.FI token route: WCORE builds the exact approval itself", () => {
-    const result = checkPrepared(lifiUsdc(), ctxFor(USDC_REQ));
-    expect(result).toMatchObject({ ok: true, plan: { approve: { token: USDC_BASE, spender: DIAMOND, amountRaw: "10000000" } } });
-  });
   it("Relay native and token routes", () => {
     expect(checkPrepared(relayNative(), ctxFor(NATIVE_REQ)).ok).toBe(true);
     const token = checkPrepared(relayUsdc(), ctxFor(USDC_REQ));
@@ -161,17 +142,17 @@ describe("hostile transactions are all refused", () => {
   const evil = "0x000000000000000000000000000000000000bEEF";
 
   it("wrong contract", () => {
-    expect(reasonsOf(checkPrepared(lifiNative({ steps: [step("bridge", evil, LIFI_ETH_DATA, "10000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("contract_not_listed");
+    expect(reasonsOf(checkPrepared(relayNative({ steps: [step("bridge", evil, RELAY_NATIVE_DATA, "10000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("contract_not_listed");
     expect(reasonsOf(checkPrepared(relayNative({ steps: [step("deposit", evil, RELAY_NATIVE_DATA, "10000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("contract_not_listed");
     // a listed contract of another chain or another provider is no better
-    expect(reasonsOf(checkPrepared(lifiNative({ steps: [step("bridge", DEPOSITORY, LIFI_ETH_DATA, "10000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("contract_not_listed");
+    expect(reasonsOf(checkPrepared(relayNative({ steps: [step("deposit", DIAMOND, RELAY_NATIVE_DATA, "10000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("contract_not_listed");
   });
 
   it("wrong chain, in the transaction or in the wallet", () => {
-    const wrongTx = lifiNative({ steps: [{ ...step("bridge", DIAMOND, LIFI_ETH_DATA, "10000000000000000"), tx: { to: DIAMOND, data: LIFI_ETH_DATA, value: "10000000000000000", chainId: 1 } }] });
+    const wrongTx = relayNative({ steps: [{ ...step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000"), tx: { to: DIAMOND, data: RELAY_NATIVE_DATA, value: "10000000000000000", chainId: 1 } }] });
     expect(reasonsOf(checkPrepared(wrongTx, ctxFor(NATIVE_REQ)))).toContain("tx_chain");
-    expect(reasonsOf(checkPrepared(lifiNative(), ctxFor(NATIVE_REQ, { walletChainId: 1 })))).toContain("wallet_chain");
-    expect(reasonsOf(checkPrepared(lifiNative(), ctxFor(NATIVE_REQ, { executableChainIds: new Set([1]) })))).toContain("disabled_chain");
+    expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { walletChainId: 1 })))).toContain("wallet_chain");
+    expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { executableChainIds: new Set([1]) })))).toContain("disabled_chain");
     expect(checkWalletChain(null, 8453)).toBe(false);
     expect(checkWalletChain(10, 8453)).toBe(false);
     expect(checkWalletChain(8453, 8453)).toBe(true);
@@ -180,8 +161,6 @@ describe("hostile transactions are all refused", () => {
   it("an authorization to another contract, or one the provider asks for beyond its listed contract", () => {
     const badSpender = RELAY_APPROVE_DATA.replace("4cd00e387622c35bddb9b4c962c136462338bc31", "000000000000000000000000000000000000beef");
     expect(reasonsOf(checkPrepared(relayUsdc({ steps: [step("approve", USDC_BASE, badSpender), step("deposit", DEPOSITORY, RELAY_ERC20_DATA)] }), ctxFor(USDC_REQ)))).toContain("approval");
-    expect(reasonsOf(checkPrepared(lifiUsdc({ approvalAddress: evil }), ctxFor(USDC_REQ)))).toContain("approval");
-    expect(reasonsOf(checkPrepared(lifiUsdc({ approvalAddress: null }), ctxFor(USDC_REQ)))).toContain("approval");
     // an approval step on a native send makes no sense
     expect(reasonsOf(checkPrepared(relayNative({ steps: [step("approve", USDC_BASE, RELAY_APPROVE_DATA), step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("steps_shape");
   });
@@ -195,9 +174,9 @@ describe("hostile transactions are all refused", () => {
 
   it("native value above the announced fees or 20 dollars, or an unknown price", () => {
     const over = "20000000000000000"; // 0.01 ETH above the amount
-    const lifiOver = (extra: Partial<PreparedBridge>) => lifiNative({ steps: [step("bridge", DIAMOND, LIFI_ETH_DATA, over)], ...extra });
+    const lifiOver = (extra: Partial<PreparedBridge>) => relayNative({ steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, over)], ...extra });
     const small = "12000000000000000"; // 0.002 ETH above the amount: 20 dollars at the 10 000 ceiling
-    const lifiSmall = (extra: Partial<PreparedBridge>) => lifiNative({ steps: [step("bridge", DIAMOND, LIFI_ETH_DATA, small)], ...extra });
+    const lifiSmall = (extra: Partial<PreparedBridge>) => relayNative({ steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, small)], ...extra });
     expect(reasonsOf(checkPrepared(lifiOver({}), ctxFor(NATIVE_REQ)))).toContain("value");
     expect(reasonsOf(checkPrepared(lifiSmall({ announcedNativeFeeRaw: "2000000000000000" }), ctxFor(NATIVE_REQ)))).not.toContain("value");
     // announced but above the cap at the independent ceiling: refused
@@ -207,30 +186,13 @@ describe("hostile transactions are all refused", () => {
     expect(reasonsOf(checkPrepared(lifiOver({ announcedNativeFeeRaw: "10000000000000000", nativePriceUsd: null }), ctxFor(NATIVE_REQ)))).toContain("value");
     // a departure chain WCORE has no coin entry for: no supplement at all
     const robinhood = { ...NATIVE_REQ, fromChainId: 4663 };
-    expect(reasonsOf(checkPrepared(lifiNative({ fromChainId: 4663, steps: [{ ...step("bridge", DIAMOND, LIFI_ETH_DATA, small), tx: { to: DIAMOND, data: LIFI_ETH_DATA, value: small, chainId: 4663 } }], announcedNativeFeeRaw: small }), ctxFor(robinhood, { executableChainIds: new Set([4663]), walletChainId: 4663 })))).toContain("price_unknown");
+    expect(reasonsOf(checkPrepared(relayNative({ fromChainId: 4663, steps: [{ ...step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, small), tx: { to: DIAMOND, data: RELAY_NATIVE_DATA, value: small, chainId: 4663 } }], announcedNativeFeeRaw: small }), ctxFor(robinhood, { executableChainIds: new Set([4663]), walletChainId: 4663 })))).toContain("price_unknown");
     // value lower than the amount of a native send
-    expect(reasonsOf(checkPrepared(lifiNative({ steps: [step("bridge", DIAMOND, LIFI_ETH_DATA, "9000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("amount");
+    expect(reasonsOf(checkPrepared(relayNative({ steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "9000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("amount");
     // Relay never accepts any supplement
     expect(reasonsOf(checkPrepared(relayNative({ steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, over)], announcedNativeFeeRaw: "99999999999999999999" }), ctxFor(NATIVE_REQ)))).toContain("amount");
     // a token send carrying native value that nobody announced
     expect(reasonsOf(checkPrepared(relayUsdc({ steps: [step("deposit", DEPOSITORY, RELAY_ERC20_DATA, "1")] }), ctxFor(USDC_REQ)))).toEqual(expect.arrayContaining(["value"]));
-  });
-
-  it("LI.FI data that goes to another receiver, chain or asset, or calls on arrival", () => {
-    const route = (data: string) => lifiUsdc({ steps: [step("bridge", DIAMOND, data)] });
-    expect(reasonsOf(checkPrepared(route(setWord(LIFI_USDC_DATA, W.receiver, addrWord(evil))), ctxFor(USDC_REQ)))).toContain("receiver");
-    expect(reasonsOf(checkPrepared(route(setWord(LIFI_USDC_DATA, W.dest, uintWord(137n))), ctxFor(USDC_REQ)))).toContain("destination_chain");
-    expect(reasonsOf(checkPrepared(route(setWord(LIFI_USDC_DATA, W.sending, addrWord(NATIVE))), ctxFor(USDC_REQ)))).toEqual(expect.arrayContaining(["asset"]));
-    // a destination call, or a swap flag turned off, is a different shape: refused as unreadable
-    expect(checkPrepared(route(setWord(LIFI_USDC_DATA, W.destCall, uintWord(1n))), ctxFor(USDC_REQ)).ok).toBe(false);
-  });
-
-  it("LI.FI data that sends less than the amount minus the announced fees", () => {
-    const route = (data: string, extra: Partial<PreparedBridge> = {}) => lifiUsdc({ steps: [step("bridge", DIAMOND, data)], ...extra });
-    expect(reasonsOf(checkPrepared(route(setWord(LIFI_USDC_DATA, W.min, uintWord(9_000_000n))), ctxFor(USDC_REQ)))).toEqual(expect.arrayContaining(["amount", "fees"]));
-    expect(reasonsOf(checkPrepared(route(setWord(LIFI_USDC_DATA, W.min, uintWord(10_000_001n))), ctxFor(USDC_REQ)))).toContain("amount");
-    // announced fees cannot be used to hide a large cut either
-    expect(reasonsOf(checkPrepared(route(setWord(LIFI_USDC_DATA, W.min, uintWord(9_000_000n)), { includedFeesRaw: "1000000" }), ctxFor(USDC_REQ)))).toContain("fees");
   });
 
   it("Relay data for another depositor, token or amount", () => {
@@ -252,93 +214,55 @@ describe("hostile transactions are all refused", () => {
     expect(reasonsOf(checkPrepared(relayNative({ steps: [{ ...deposit, depositAddress: true }] }), ctxFor(NATIVE_REQ)))).toContain("steps_shape");
     expect(reasonsOf(checkPrepared(relayNative({ steps: [{ ...deposit, items: 2 }] }), ctxFor(NATIVE_REQ)))).toContain("steps_shape");
     expect(reasonsOf(checkPrepared(relayNative({ steps: [] }), ctxFor(NATIVE_REQ)))).toContain("steps_shape");
-    // LI.FI: a source swap, a second bridge, an unknown protocol step, or no included steps at all
-    for (const includedSteps of [
-      [{ type: "swap", tool: "uniswap" }, { type: "cross", tool: "layerswap" }],
-      [{ type: "cross", tool: "a" }, { type: "cross", tool: "b" }],
-      [{ type: "protocol", tool: "somethingElse" }, { type: "cross", tool: "layerswap" }],
-      [{ type: "protocol", tool: "feeCollection" }],
-      null,
-    ]) {
-      expect(reasonsOf(checkPrepared(lifiNative({ includedSteps }), ctxFor(NATIVE_REQ)))).toContain("steps_shape");
-    }
-    // LI.FI with two transactions
-    expect(reasonsOf(checkPrepared(lifiNative({ steps: [step("approve", USDC_BASE, RELAY_APPROVE_DATA), step("bridge", DIAMOND, LIFI_ETH_DATA, "10000000000000000")] }), ctxFor(NATIVE_REQ)))).toContain("steps_shape");
   });
 
   it("a quote that is not for what the user chose, or for this wallet", () => {
-    expect(reasonsOf(checkPrepared(lifiNative({ toChainId: 137 }), ctxFor(NATIVE_REQ)))).toContain("request_mismatch");
-    expect(reasonsOf(checkPrepared(lifiNative({ amountRaw: "20000000000000000" }), ctxFor(NATIVE_REQ)))).toContain("request_mismatch");
-    expect(reasonsOf(checkPrepared(lifiNative({ fromToken: USDC_BASE }), ctxFor(NATIVE_REQ)))).toContain("request_mismatch");
-    expect(reasonsOf(checkPrepared(lifiNative({ recipient: evil }), ctxFor(NATIVE_REQ)))).toContain("recipient_mismatch");
-    expect(reasonsOf(checkPrepared(lifiNative({ user: evil }), ctxFor(NATIVE_REQ)))).toContain("wallet_mismatch");
-    expect(reasonsOf(checkPrepared(lifiNative(), ctxFor(NATIVE_REQ, { walletAddress: evil })))).toContain("wallet_mismatch");
-    expect(reasonsOf(checkPrepared(lifiNative(), ctxFor(NATIVE_REQ, { now: NOW + 61_000 })))).toContain("stale");
-    expect(reasonsOf(checkPrepared(lifiNative({ toAmountMinRaw: "0" }), ctxFor(NATIVE_REQ)))).toContain("minimum");
-    expect(reasonsOf(checkPrepared(lifiNative({ toAmountMinRaw: "9999999999999999999999" }), ctxFor(NATIVE_REQ)))).toContain("minimum");
+    expect(reasonsOf(checkPrepared(relayNative({ toChainId: 137 }), ctxFor(NATIVE_REQ)))).toContain("request_mismatch");
+    expect(reasonsOf(checkPrepared(relayNative({ amountRaw: "20000000000000000" }), ctxFor(NATIVE_REQ)))).toContain("request_mismatch");
+    expect(reasonsOf(checkPrepared(relayNative({ fromToken: USDC_BASE }), ctxFor(NATIVE_REQ)))).toContain("request_mismatch");
+    expect(reasonsOf(checkPrepared(relayNative({ recipient: evil }), ctxFor(NATIVE_REQ)))).toContain("recipient_mismatch");
+    expect(reasonsOf(checkPrepared(relayNative({ user: evil }), ctxFor(NATIVE_REQ)))).toContain("wallet_mismatch");
+    expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { walletAddress: evil })))).toContain("wallet_mismatch");
+    expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { now: NOW + 61_000 })))).toContain("stale");
+    expect(reasonsOf(checkPrepared(relayNative({ toAmountMinRaw: "0" }), ctxFor(NATIVE_REQ)))).toContain("minimum");
+    expect(reasonsOf(checkPrepared(relayNative({ toAmountMinRaw: "9999999999999999999999" }), ctxFor(NATIVE_REQ)))).toContain("minimum");
   });
 
-  describe("LI.FI call that is not entirely controlled (review of 2026-12-06)", () => {
-    // an address with 160 significant bits (a vanity or random one), not a number that happens to look like one
-    const stranger = "0xabcdef0123456789abcdef0123456789abcdef01";
+  describe("LI.FI is served as links only (review of 2026-12-06)", () => {
     const route = (data: string, extra: Partial<PreparedBridge> = {}) => lifiUsdc({ steps: [step("bridge", DIAMOND, data)], ...extra });
-    const refused = (data: string) => expect(reasonsOf(checkPrepared(route(data), ctxFor(USDC_REQ)))).toContain("calldata");
-    // word indexes of the recorded polymer call: swap data starts at word 17 (count, offset, then the struct)
-    const SWAP = { callTo: 19, approveTo: 20, sending: 21, receiving: 22, fromAmount: 23, requiresDeposit: 25, feeToken: 28 };
-    it("the unchanged recorded call is accepted", () => {
-      expect(checkPrepared(route(LIFI_USDC_DATA), ctxFor(USDC_REQ)).ok).toBe(true);
+    const linkOnly = (prepared: PreparedBridge, request = USDC_REQ) => expect(checkPrepared(prepared, ctxFor(request))).toEqual({ ok: false, reasons: ["link_only"] });
+    const setWord = (data: string, index: number, word: string) => data.slice(0, 10 + index * 64) + word + data.slice(10 + index * 64 + 64);
+    const stranger = "abcdef0123456789abcdef0123456789abcdef01";
+    it("the recorded calls are not signed, whatever they hold", () => {
+      linkOnly(lifiUsdc());
+      linkOnly(lifiNative(), NATIVE_REQ);
     });
-    it("another swap target, approval target, amount or asset in the swap data", () => {
-      refused(setWord(LIFI_USDC_DATA, SWAP.callTo, addrWord(evil)));
-      refused(setWord(LIFI_USDC_DATA, SWAP.approveTo, addrWord(evil)));
-      refused(setWord(LIFI_USDC_DATA, SWAP.fromAmount, uintWord(10_000_001n)));
-      refused(setWord(LIFI_USDC_DATA, SWAP.fromAmount, uintWord(1n)));
-      refused(setWord(LIFI_USDC_DATA, SWAP.sending, addrWord(evil)));
-      refused(setWord(LIFI_USDC_DATA, SWAP.receiving, addrWord(evil)));
+    it("a raised minimum, another arrival token, other fee parameters: still no signature", () => {
+      // minimum shown higher than anything the call can promise (the call does not carry it)
+      linkOnly(route(LIFI_USDC_DATA, { toAmountRaw: "9990000", toAmountMinRaw: "9980000" }));
+      // another contract with the same symbol and decimals as the arrival token
+      linkOnly(lifiUsdc({ toToken: "0x000000000000000000000000000000000000bEEF" }), { ...USDC_REQ, toToken: "0x000000000000000000000000000000000000bEEF" });
+      // fee recipient replaced by the token contract, a fee word raised to 2^64-1, a facet word replaced
+      linkOnly(route(LIFI_USDC_DATA.replace("c06ebbefd94032b85424d51906e2a335efae264b", USDC_BASE.slice(2))));
+      linkOnly(route(LIFI_USDC_DATA.replace(/0{60}61a8/, "0".repeat(48) + "ffffffffffffffff")));
+      linkOnly(route(setWord(LIFI_USDC_DATA, 33, "0".repeat(48) + "ffffffffffffffff")));
+      linkOnly(route(setWord(LIFI_USDC_DATA, 33 + 5, "0".repeat(24) + stranger)));
     });
-    it("a fee call that takes more than the announced share, or pays someone else", () => {
-      refused(LIFI_USDC_DATA.replace(/0{60}61a8/, "0".repeat(48) + "ffffffffffffffff"));
-      refused(LIFI_USDC_DATA.replace("c06ebbefd94032b85424d51906e2a335efae264b", stranger.slice(2)));
+    it("a transaction aimed at the LI.FI contract is never part of a plan", () => {
+      for (const data of [LIFI_USDC_DATA, LIFI_USDC_DATA.slice(0, -64), LIFI_USDC_DATA + "00".repeat(32), "0xdeadbeef" + LIFI_USDC_DATA.slice(10)]) linkOnly(route(data));
     });
-    it("truncated, extended, or unknown selector", () => {
-      refused(LIFI_USDC_DATA.slice(0, -64));
-      refused(LIFI_USDC_DATA.slice(0, -128));
-      refused(LIFI_USDC_DATA + "00".repeat(32));
-      refused(LIFI_USDC_DATA + "00");
-      refused("0xdeadbeef" + LIFI_USDC_DATA.slice(10));
-      refused("0x" + "00".repeat(4) + LIFI_USDC_DATA.slice(10));
-      refused(LIFI_USDC_DATA.slice(0, 10 + 3 * 64 + 10 * 64));
-    });
-    it("a facet that carries a foreign address, a big value or a signature", () => {
-      const facetWord = (index: number) => setWord(LIFI_USDC_DATA, 33 + index, addrWord(stranger));
-      for (const i of [0, 1, 2, 3, 4, 5, 6, 7]) refused(facetWord(i));
-      refused(setWord(LIFI_USDC_DATA, 36, "f".repeat(64)));
-    });
-    it("a recorded call of a facet that is not on the closed list (Layerswap)", () => {
-      expect(reasonsOf(checkPrepared(lifiNative({ tool: "layerswap" }), ctxFor(NATIVE_REQ)))).toContain("calldata");
-      // the tool announced by the quote must be the one named inside the call
-      expect(reasonsOf(checkPrepared(route(LIFI_USDC_DATA, { tool: "across" }), ctxFor(USDC_REQ)))).toContain("calldata");
-    });
-    it("a collector of another chain, or a chain without a pinned collector", () => {
-      const other = { ...USDC_REQ, fromChainId: 42161, toChainId: 8453, fromToken: USDC_ARB, toToken: USDC_BASE };
-      const arb = LIFI_DIAMONDS[42161]!;
-      expect(reasonsOf(checkPrepared(lifiUsdc({ fromChainId: 42161, toChainId: 8453, fromToken: USDC_ARB, toToken: USDC_BASE, approvalAddress: arb, steps: [{ ...step("bridge", arb, LIFI_USDC_DATA), tx: { to: arb, data: LIFI_USDC_DATA, value: "0", chainId: 42161 } }] }), ctxFor(other, { walletChainId: 42161 })))).toContain("calldata");
-    });
-    it("the minimum shown cannot be higher than what enters the bridge, nor tied to a different asset", () => {
-      expect(reasonsOf(checkPrepared(route(LIFI_USDC_DATA, { toAmountRaw: "9990000", toAmountMinRaw: "9980000" }), ctxFor(USDC_REQ)))).toContain("minimum");
-      expect(reasonsOf(checkPrepared(lifiUsdc(), ctxFor(USDC_REQ, { toTokenMeta: { symbol: "WETH", decimals: 18 } })))).toContain("minimum_unbound");
-      expect(reasonsOf(checkPrepared(lifiUsdc(), ctxFor(USDC_REQ, { toTokenMeta: { symbol: "USDC", decimals: 18 } })))).toContain("minimum_unbound");
-      expect(reasonsOf(checkPrepared(lifiUsdc(), ctxFor(USDC_REQ, { fromTokenMeta: null })))).toContain("minimum_unbound");
-      expect(reasonsOf(checkPrepared(lifiUsdc(), ctxFor(USDC_REQ, { toTokenMeta: undefined })))).toContain("minimum_unbound");
+    it("no contract is pinned for LI.FI", () => {
+      expect(pinnedContract("lifi", 8453)).toBeNull();
+      expect(pinnedContract("relay", 8453)).toBe(DEPOSITORY);
     });
   });
 
   it("garbage data, truncated data, and an unknown provider", () => {
-    for (const data of ["0x", "0x1234", "0xzz", "0x4c279d6b", "0x4c279d6b" + "00".repeat(33), LIFI_ETH_DATA.slice(0, 400), setWord(LIFI_ETH_DATA, 0, uintWord(7n)), setWord(LIFI_ETH_DATA, 0, uintWord(2n ** 200n))]) {
-      expect(checkPrepared(lifiNative({ steps: [step("bridge", DIAMOND, data, "10000000000000000")] }), ctxFor(NATIVE_REQ)).ok).toBe(false);
+    for (const data of ["0x", "0x1234", "0xzz", "0x4c279d6b", "0x4c279d6b" + "00".repeat(33), RELAY_NATIVE_DATA.slice(0, 400), setWord(RELAY_NATIVE_DATA, 0, uintWord(7n)), setWord(RELAY_NATIVE_DATA, 0, uintWord(2n ** 200n))]) {
+      expect(checkPrepared(relayNative({ steps: [step("bridge", DIAMOND, data, "10000000000000000")] }), ctxFor(NATIVE_REQ)).ok).toBe(false);
     }
     expect(checkPrepared(relayNative({ steps: [step("deposit", DEPOSITORY, "0xdeadbeef", "10000000000000000")] }), ctxFor(NATIVE_REQ)).ok).toBe(false);
-    expect(checkPrepared({ ...lifiNative(), provider: "other" as never }, ctxFor(NATIVE_REQ))).toEqual({ ok: false, reasons: ["provider_unknown"] });
-    expect(checkPrepared({ ...lifiNative(), steps: null as never }, ctxFor(NATIVE_REQ)).ok).toBe(false);
+    expect(checkPrepared({ ...relayNative(), provider: "other" as never }, ctxFor(NATIVE_REQ))).toEqual({ ok: false, reasons: ["provider_unknown"] });
+    expect(checkPrepared({ ...relayNative(), steps: null as never }, ctxFor(NATIVE_REQ)).ok).toBe(false);
   });
 });

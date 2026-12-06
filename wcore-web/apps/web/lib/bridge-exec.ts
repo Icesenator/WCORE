@@ -43,9 +43,6 @@ export interface ExecuteArgs {
   executableChainIds: ReadonlySet<number>;
   /** Minimum received the user last confirmed: a lower one needs a new confirmation. */
   confirmedMinRaw?: string | null;
-  /** Symbol and decimals of the two tokens the user picked (token lists). */
-  fromTokenMeta?: { symbol: string; decimals: number } | null;
-  toTokenMeta?: { symbol: string; decimals: number } | null;
   /** Reads the execution flag from the API right now. A failed read counts as "off". */
   readFlag: () => Promise<boolean>;
   onEvent?: (event: ExecEvent) => void;
@@ -88,8 +85,6 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
     executableChainIds: a.executableChainIds,
     request,
     confirmedMinRaw: a.confirmedMinRaw ?? null,
-    fromTokenMeta: a.fromTokenMeta ?? null,
-    toTokenMeta: a.toTokenMeta ?? null,
     now: a.now?.(),
   });
 

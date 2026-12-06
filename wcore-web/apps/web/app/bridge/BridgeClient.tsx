@@ -149,7 +149,7 @@ function Results({ results, token, exec }: { results: BridgeProviderResult[]; to
                   ))}
                 </ul>
               )}
-              {exec && (
+              {exec && r.provider === "relay" && (
                 <BridgeExecute
                   provider={r.provider}
                   tool={route.tool}

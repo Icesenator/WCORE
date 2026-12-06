@@ -85,51 +85,50 @@ test("the switch is reported by the API, no-store", async () => {
   assert.equal(res.headers["cache-control"], "no-store");
 });
 
-test("a recorded LI.FI quote goes out as a prepared quote that the shared check accepts", async () => {
+const relayBody = { ...body, provider: "relay", fromToken: ZERO, toToken: ZERO, amountRaw: "10000000000000000" };
+const relayAdapter = (quote: unknown, seen: string[] = []) => ({
+  ...createRelayAdapter({ fetch: providerFetch(quote, seen), apiKey: "test-key" }),
+  listChains: async () => new Map([[8453, "base"], [42161, "arbitrum"]]),
+});
+
+test("LI.FI is links only: prepare answers unsupported and the provider is never asked", async () => {
+  let asked = 0;
+  const lifi = stub("lifi", { prepare: async () => { asked += 1; return { status: "unavailable" as const }; } });
+  const app = await make([lifi], { executionEnabled: true });
+  assert.deepEqual((await prepare(app)).json(), { status: "unsupported" });
+  assert.equal(asked, 0);
+});
+
+test("a recorded Relay quote goes out as a prepared quote that the shared check accepts", async () => {
   const seen: string[] = [];
-  const app = await make([createLifiAdapter({ fetch: providerFetch(fx("lifi-quote-usdc.json"), seen), apiKey: undefined })], { executionEnabled: true });
-  const res = await prepare(app);
+  const app = await make([relayAdapter(fx("relay-quote-v3.eth.converted.json"), seen)], { executionEnabled: true });
+  const res = await prepare(app, relayBody);
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers["cache-control"], "no-store");
   const out = res.json() as { status: string; prepared: PreparedBridge };
   assert.equal(out.status, "ok");
-  const { user: _u, provider: _p, ...request } = body;
-  const meta = { symbol: "USDC", decimals: 6 };
-  const checked = checkPrepared(out.prepared, { walletAddress: USER, walletChainId: 8453, executableChainIds: new Set([8453]), request, fromTokenMeta: meta, toTokenMeta: meta, now: out.prepared.preparedAt + 1000 });
+  const { user: _u, provider: _p, ...request } = relayBody;
+  const checked = checkPrepared(out.prepared, { walletAddress: USER, walletChainId: 8453, executableChainIds: new Set([8453]), request, now: out.prepared.preparedAt + 1000 });
   assert.equal(checked.ok, true);
-  assert.ok(seen.some((s) => s.includes("/quote?") && s.includes("fromAddress=")));
 });
 
-test("a hostile provider answer is refused on the server and its transaction never leaves", async () => {
-  const hostile = fx("lifi-quote-usdc.json");
-  // receiver word replaced by another address
-  hostile.transactionRequest.data = setWord(hostile.transactionRequest.data, 8, "000000000000000000000000000000000000000000000000000000000000beef");
-  assert.notEqual(hostile.transactionRequest.data, fx("lifi-quote-usdc.json").transactionRequest.data);
-  const res = await prepare(await make([createLifiAdapter({ fetch: providerFetch(hostile), apiKey: undefined })], { executionEnabled: true }));
-  const out = res.json();
-  assert.equal(out.status, "refused");
-  assert.ok(out.reasons.some((r: { code: string }) => r.code === "receiver"));
-  assert.equal("prepared" in out, false);
-  assert.equal(JSON.stringify(out).includes(hostile.transactionRequest.data), false);
-  // another contract
-  const other = fx("lifi-quote-usdc.json");
-  other.transactionRequest.to = "0x000000000000000000000000000000000000bEEF";
-  const out2 = (await prepare(await make([createLifiAdapter({ fetch: providerFetch(other), apiKey: undefined })], { executionEnabled: true }))).json();
-  assert.equal(out2.status, "refused");
-  assert.ok(out2.reasons.some((r: { code: string }) => r.code === "contract_not_listed"));
-});
-
-test("a call WCORE cannot decode completely, or a minimum tied to another asset, is refused on the server", async () => {
-  // truncated by one word after the facet data: not an exact layout
-  const cut = fx("lifi-quote-usdc.json");
-  cut.transactionRequest.data = cut.transactionRequest.data.slice(0, -64);
-  const out = (await prepare(await make([createLifiAdapter({ fetch: providerFetch(cut), apiKey: undefined })], { executionEnabled: true }))).json();
+test("a hostile Relay answer is refused on the server and its transaction never leaves", async () => {
+  const hostile = fx("relay-quote-v3.eth.converted.json");
+  const data: string = hostile.steps[0].data.data;
+  // depositor word replaced by another address
+  hostile.steps[0].data.data = data.slice(0, 10) + "000000000000000000000000000000000000000000000000000000000000beef" + data.slice(74);
+  assert.notEqual(hostile.steps[0].data.data, data);
+  const out = (await prepare(await make([relayAdapter(hostile)], { executionEnabled: true }), relayBody)).json();
   assert.equal(out.status, "refused");
   assert.ok(out.reasons.some((r: { code: string }) => r.code === "calldata"));
-  // the arrival token is another asset in the token list: no minimum can be tied to the call
-  const unbound = (await prepare(await make([createLifiAdapter({ fetch: providerFetch(fx("lifi-quote-usdc.json"), [], "WETH"), apiKey: undefined })], { executionEnabled: true }))).json();
-  assert.equal(unbound.status, "refused");
-  assert.ok(unbound.reasons.some((r: { code: string }) => r.code === "minimum_unbound"));
+  assert.equal("prepared" in out, false);
+  assert.equal(JSON.stringify(out).includes(hostile.steps[0].data.data), false);
+  // another contract
+  const other = fx("relay-quote-v3.eth.converted.json");
+  other.steps[0].data.to = "0x000000000000000000000000000000000000bEEF";
+  const out2 = (await prepare(await make([relayAdapter(other)], { executionEnabled: true }), relayBody)).json();
+  assert.equal(out2.status, "refused");
+  assert.ok(out2.reasons.some((r: { code: string }) => r.code === "contract_not_listed"));
 });
 
 test("bad requests are 400 before any provider call", async () => {
@@ -145,13 +144,13 @@ test("unsupported, disabled, rate limit and provider budget", async () => {
   assert.deepEqual((await prepare(await make([lacks], { executionEnabled: true }))).json(), { status: "unsupported" });
   const off = stub("relay", { enabled: false });
   assert.deepEqual((await prepare(await make([off], { executionEnabled: true }), { provider: "relay" })).json(), { status: "disabled" });
-  const ok = stub("lifi", { prepare: async () => ({ status: "quota" as const }) });
+  const ok = stub("relay", { prepare: async () => ({ status: "quota" as const }) });
   const limited = await make([ok], { executionEnabled: true, prepareLimit: { limit: 2, windowMs: 60_000 } });
-  assert.equal((await prepare(limited)).statusCode, 200);
-  assert.equal((await prepare(limited)).statusCode, 200);
-  assert.equal((await prepare(limited)).statusCode, 429);
-  const spent = await make([stub("lifi")], { executionEnabled: true, limits: { lifi: { limit: 0, windowMs: 1000 } } });
-  assert.deepEqual((await prepare(spent)).json(), { status: "quota" });
+  assert.equal((await prepare(limited, relayBody)).statusCode, 200);
+  assert.equal((await prepare(limited, relayBody)).statusCode, 200);
+  assert.equal((await prepare(limited, relayBody)).statusCode, 429);
+  const spent = await make([stub("relay")], { executionEnabled: true, limits: { relay: { limit: 0, windowMs: 1000 } } });
+  assert.deepEqual((await prepare(spent, relayBody)).json(), { status: "quota" });
 });
 
 test("fees are passed to the provider only when configured", async () => {

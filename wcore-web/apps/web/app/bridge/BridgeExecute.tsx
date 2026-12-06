@@ -120,8 +120,6 @@ export function BridgeExecute(props: Props) {
         port,
         executableChainIds: wallet.executableChainIds,
         confirmedMinRaw: shown.toAmountMinRaw,
-        fromTokenMeta: { symbol: fromToken.symbol, decimals: fromToken.decimals },
-        toTokenMeta: { symbol: toToken.symbol, decimals: toToken.decimals },
         readFlag: readExecutionFlag,
         onEvent: (event) => {
           if (mine !== current.current) return;

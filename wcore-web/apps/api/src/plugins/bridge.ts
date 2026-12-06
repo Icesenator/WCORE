@@ -171,26 +171,22 @@ export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps)
     if (!adapter || !from || !to) return reply.code(400).send({ error: "unsupported_chain" });
     if (!stale.includes(provider) && !(lists(from, provider) && lists(to, provider))) return { status: "unsupported" };
     if (!adapter.enabled) return { status: "disabled" };
+    // LI.FI is served as outbound links only: its calls cannot be tied to what the user chose. Nothing is asked of it.
+    if (provider === "lifi") return { status: "unsupported" };
     if (!prepareVisitors.tryTake(req.ip)) return reply.code(429).send({ error: "rate_limited" });
     if (!providerBudgets[provider].tryTake()) return { status: "quota" };
-    const fee = provider === "lifi" ? deps.fees?.lifi : deps.fees?.relay;
+    const fee = deps.fees?.relay;
     const outcome = await adapter.prepare(
-      { ...request, user, tool, fee: fee ?? null, integrator: deps.fees?.lifiIntegrator },
+      { ...request, user, tool, fee: fee ?? null },
       AbortSignal.timeout(deps.timeoutMs ?? 10_000),
     );
     if (outcome.status !== "ok") return { status: outcome.status };
     // The same pure check the browser runs before signing, so a hostile or odd answer never leaves the server.
-    const meta = async (chainId: number, address: string) => {
-      const found = (await loadTokens(adapter, chainId))?.find((t) => t.address.toLowerCase() === address.toLowerCase());
-      return found ? { symbol: found.symbol, decimals: found.decimals } : null;
-    };
     const checked = checkPrepared(outcome.prepared, {
       walletAddress: user,
       walletChainId: null,
       executableChainIds: new Set([request.fromChainId]),
       request,
-      fromTokenMeta: await meta(request.fromChainId, request.fromToken),
-      toTokenMeta: await meta(request.toChainId, request.toToken),
     });
     if (!checked.ok) return { status: "refused", reasons: checked.reasons.map((code) => ({ code, message: GUARD_MESSAGES[code] ?? code })) };
     return { status: "ok", prepared: outcome.prepared };

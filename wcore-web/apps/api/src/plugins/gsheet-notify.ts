@@ -39,7 +39,8 @@ const lineName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,59}$/);
 // (depuis Katana)"): plain text, accents allowed, up to 140 characters. Never a link, an address, an identifier or an
 // amount: no ":" or "/", no "0x…", no IPv4, no domain-like word ("name.tld"), no run of 25+ letters, digits, "_" or "-",
 // no number of 3+ digits, no decimal number and no number standing alone ("12 EUR"); digits inside a name ("1inch",
-// "Layer3") stay. The amount to trade is already in the main text.
+// "Layer3") stay. Best-effort guard against an accidental leak from the workbook, not proof: a number glued to a
+// ticker ("12EUR") is not caught. The amount to trade is already in the main text.
 const routeStep = z.string()
   .regex(/^[\p{L}\p{N}][\p{L}\p{N} ._()&+,'-]{0,139}$/u)
   .refine((s) => !/0x[0-9a-f]{6,}/i.test(s), "address")

@@ -53,6 +53,7 @@ export interface ExecuteArgs {
 const MESSAGES: Record<string, string> = {
   ...GUARD_MESSAGES,
   wallet_account: "Your wallet account changed: reconnect and start again",
+  min_unconfirmed: "The minimum you receive was not confirmed: WCORE cannot check it on its own for this route",
   min_lowered: "The minimum you receive went down: check the new summary",
   allowance: "The authorization could not be read or did not take effect",
   estimate_failed: "Your wallet could not estimate this transaction, it would probably fail",
@@ -99,6 +100,8 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
   if (!first.ok) return fail("check", first.reasons);
   const { plan } = first;
   if (plan.minLowered) return fail("check", ["min_lowered"]);
+  // WCORE could not bound this minimum itself: it signs only what the user confirmed in clear (the summary shows it).
+  if (!plan.minVerified && (!a.confirmedMinRaw || BigInt(prepared.toAmountMinRaw) < BigInt(a.confirmedMinRaw))) return fail("check", ["min_unconfirmed"]);
 
   // 2. The wallet on the departure chain, read back from the wallet itself.
   const onChain = async () => checkWalletChain(await port.readChainId().catch(() => null), request.fromChainId);

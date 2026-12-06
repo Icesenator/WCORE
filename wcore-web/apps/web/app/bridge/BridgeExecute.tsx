@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { pinnedContract, type BridgeProviderId, type BridgeQuoteRequest, type BridgeStatusResponse, type BridgeToken, type OutboundLink, type PreparedBridge } from "@wcore/shared";
+import { pinnedContract, sameNativeAsset, type BridgeProviderId, type BridgeQuoteRequest, type BridgeStatusResponse, type BridgeToken, type OutboundLink, type PreparedBridge } from "@wcore/shared";
 
 import { getApiUrl } from "../../lib/api";
 import { explorerAddressUrl, explorerTxUrl, formatReceived, isFinalState, minutesLabel, shortAddress, stateLabel, statusQuery } from "../../lib/bridge";
@@ -218,7 +218,14 @@ export function BridgeExecute(props: Props) {
         <dt className="text-muted">You receive about</dt>
         <dd>{formatReceived(p.toAmountRaw, toToken.decimals)} {toToken.symbol} on chain {p.toChainId}</dd>
         <dt className="text-muted">Minimum received</dt>
-        <dd className="font-semibold">{formatReceived(p.toAmountMinRaw, toToken.decimals)} {toToken.symbol}</dd>
+        <dd className="font-semibold">
+          {formatReceived(p.toAmountMinRaw, toToken.decimals)} {toToken.symbol}
+          {!sameNativeAsset(request) && (
+            <span className="mt-1 block text-xs font-normal" data-testid="min-unverified">
+              This minimum is Relay's own figure: WCORE cannot check it independently for this route. Sign only if you accept receiving at least this much.
+            </span>
+          )}
+        </dd>
         <dt className="text-muted">Recipient</dt>
         <dd>{shortAddress(p.recipient)} (your wallet)</dd>
         <dt className="text-muted">Contract called</dt>

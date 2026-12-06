@@ -33,7 +33,7 @@ function orderFor(fromToken: string, toToken: string, amount: string) {
     solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
     salt: "0x" + "11".repeat(32),
     inputs: [{ payment: { chainId: "base", currency: fromToken, amount, weight: "1" }, refunds: [{ chainId: "base", recipient: USER, currency: fromToken, minimumAmount: "0", deadline: dl, extraData: FILL }, { chainId: "arbitrum", recipient: USER, currency: toToken, minimumAmount: "0", deadline: dl, extraData: FILL }] }],
-    output: { chainId: "arbitrum", payments: [{ recipient: USER, currency: toToken, minimumAmount: "9800000", expectedAmount: "9990000" }], calls: [], deadline: dl, extraData: FILL },
+    output: { chainId: "arbitrum", payments: [{ recipient: USER, currency: toToken, minimumAmount: fromToken === NATIVE ? "9873720000000000" : "9800000", expectedAmount: fromToken === NATIVE ? "9972750000000000" : "9990000" }], calls: [], deadline: dl, extraData: FILL },
     fees: [],
   };
   return { orderId: relayOrderId(orderData)!, orderData };
@@ -156,8 +156,8 @@ function relayPrepared(over: Record<string, unknown> = {}, tx: { to?: string; da
       amountRaw: body.amountRaw,
       user: USER,
       recipient: USER,
-      toAmountRaw: "9990000",
-      toAmountMinRaw: "9800000",
+      toAmountRaw: native ? "9972750000000000" : "9990000",
+      toAmountMinRaw: native ? "9873720000000000" : "9800000",
       etaSec: 5,
       fees: [],
       wcoreFee: null,

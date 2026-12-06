@@ -44,7 +44,7 @@ function wallet(over: Partial<{ chain: number; account: string | null; allowance
 }
 
 const run = (prepared: PreparedBridge, request: typeof NATIVE_REQ, port: BridgeWalletPort, extra: Partial<Parameters<typeof executeBridge>[0]> = {}) =>
-  executeBridge({ prepared, request, port, executableChainIds: EXECUTABLE, now: () => NOW + 1000, sleep: async () => {}, readFlag: async () => true, ...extra });
+  executeBridge({ prepared, request, port, executableChainIds: EXECUTABLE, confirmedMinRaw: prepared.toAmountMinRaw, now: () => NOW + 1000, sleep: async () => {}, readFlag: async () => true, ...extra });
 
 test("selectors and calldata agree with viem", () => {
   assert.equal(toFunctionSelector("approve(address,uint256)"), "0x095ea7b3");
@@ -210,4 +210,42 @@ test("the flag is read again before the first wallet request and before each sen
   const res = await run(relayUsdc(), USDC_REQ, mid.port, { readFlag: async () => ++n < 3 });
   assert.equal(res.ok, false);
   assert.equal(mid.sent.filter((s) => !s.data.startsWith("0x095ea7b3")).length, 0);
+});
+
+test("a minimum WCORE cannot bound itself is signed only after the user confirmed it in clear", async () => {
+  // a token route: no confirmation passed in, nothing is asked of the wallet
+  const w = wallet();
+  const none = await run(relayUsdc(), USDC_REQ, w.port, { confirmedMinRaw: null });
+  assert.deepEqual(none, { ok: false, stage: "check", reasons: ["min_unconfirmed"], approvalHashes: [] });
+  assert.equal(w.log.length, 0);
+  // a lower minimum than the one confirmed: asked again
+  assert.deepEqual((await run(relayUsdc(), USDC_REQ, wallet().port, { confirmedMinRaw: "9900000" })).ok, false);
+  // the same native coin is bounded by WCORE itself: no confirmation needed
+  assert.equal((await run(relayNative(), NATIVE_REQ, wallet().port, { confirmedMinRaw: null })).ok, true);
+  // a native 1 wei minimum never goes out, confirmed or not
+  const wei = wallet();
+  const out = await run(relayNative({ toAmountMinRaw: "1", toAmountRaw: "1" }), NATIVE_REQ, wei.port);
+  assert.deepEqual(out, { ok: false, stage: "check", reasons: ["minimum_floor"], approvalHashes: [] });
+  assert.equal(wei.sent.length, 0);
+});
+
+test("the provider's own approval transaction is never sent, whatever it contains", async () => {
+  const evil = "0x000000000000000000000000000000000000bEEF";
+  const own = relayUsdc();
+  const approve = own.steps[0]!;
+  const variants = [
+    { ...approve, tx: { ...approve.tx!, to: evil } },
+    { ...approve, tx: { ...approve.tx!, data: RELAY_APPROVE_DATA.replace(DEPOSITORY.slice(2), evil.slice(2).toLowerCase()) } },
+  ];
+  for (const v of variants) {
+    const w = wallet();
+    const out = await run({ ...own, steps: [v, own.steps[1]!] }, USDC_REQ, w.port);
+    assert.equal(out.ok, false);
+    assert.equal(w.sent.length, 0);
+  }
+  // an honest one is replaced by WCORE's own (already covered above): what is sent never equals the provider's bytes
+  const w2 = wallet();
+  const marked = { ...approve, tx: { ...approve.tx!, data: RELAY_APPROVE_DATA.slice(0, -64) + "f".repeat(64) } };
+  await run({ ...own, steps: [marked, own.steps[1]!] }, USDC_REQ, w2.port);
+  assert.ok(w2.sent.every((x) => x.data !== marked.tx!.data));
 });

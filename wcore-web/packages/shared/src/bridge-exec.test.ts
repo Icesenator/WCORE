@@ -4,6 +4,7 @@ import { LIFI_DIAMONDS, RELAY_DEPOSITORIES, RELAY_PROTOCOL_CHAINS } from "./brid
 import { readFileSync } from "node:fs";
 
 import { RELAY_FILL_CHAINS, RELAY_FILL_CODE_SHA256, RELAY_FILL_CONTRACT } from "./bridge-contracts";
+import { sameNativeAsset, SAME_ASSET_MIN_PERCENT } from "./bridge-exec";
 import { checkRelayOrder, MIN_OUTPUT_PERCENT, RELAY_SOLVER, ORDER_MAX_LIFETIME_SEC, ORDER_MIN_REMAINING_SEC, REFUND_MAX_EXTRA_SEC, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
 import {
   buildAllowanceData,
@@ -674,5 +675,38 @@ describe("the settlement contract is identified, not just present", () => {
     const known = new Set(Object.values(RELAY_PROTOCOL_CHAINS));
     for (const c of RELAY_FILL_CHAINS) expect(known.has(c)).toBe(true);
     for (const c of ["cronos", "metis", "mantle", "linea", "worldchain"]) expect(RELAY_FILL_CHAINS).not.toContain(c);
+  });
+});
+
+describe("an independent floor for the minimum, and the leftovers of the 9th review", () => {
+  const amount = 10_000_000_000_000_000n;
+  it("a minimum of 1 wei with an order that agrees on it is refused for the same native coin", () => {
+    const r = checkPrepared(relayNative({ toAmountMinRaw: "1", toAmountRaw: "1" }), ctxFor(NATIVE_REQ));
+    expect(r.ok).toBe(false);
+    expect(reasonsOf(r)).toContain("minimum_floor");
+  });
+  it("the floor is ${SAME_ASSET_MIN_PERCENT} percent of the amount sent: just under is refused, the edge is signed", () => {
+    const edge = (amount * SAME_ASSET_MIN_PERCENT) / 100n;
+    expect(reasonsOf(checkPrepared(relayNative({ toAmountMinRaw: String(edge - 1n), toAmountRaw: String(edge + 1000n) }), ctxFor(NATIVE_REQ)))).toContain("minimum_floor");
+    const ok = checkPrepared(relayNative({ toAmountMinRaw: String(edge), toAmountRaw: String(amount) }), ctxFor(NATIVE_REQ));
+    expect(ok).toMatchObject({ ok: true, plan: { minVerified: true } });
+  });
+  it("another asset or a token cannot be bounded: the plan says so, and the caller needs a confirmation", () => {
+    expect(sameNativeAsset(NATIVE_REQ)).toBe(true);
+    expect(sameNativeAsset(USDC_REQ)).toBe(false);
+    expect(sameNativeAsset({ ...NATIVE_REQ, toChainId: 137 })).toBe(false);
+    expect(sameNativeAsset({ ...NATIVE_REQ, toChainId: 999999 })).toBe(false);
+    expect(checkPrepared(relayUsdc(), ctxFor(USDC_REQ))).toMatchObject({ ok: true, plan: { minVerified: false } });
+  });
+  it("a missing, NaN or infinite timestamp is stale, and a zero amount is refused", () => {
+    for (const preparedAt of [Number.NaN, Number.POSITIVE_INFINITY, undefined as unknown as number]) {
+      expect(reasonsOf(checkPrepared(relayNative({ preparedAt }), ctxFor(NATIVE_REQ)))).toContain("stale");
+    }
+    expect(reasonsOf(checkPrepared(relayNative({ amountRaw: "0" }), ctxFor({ ...NATIVE_REQ, amountRaw: "0" })))).toContain("amount");
+  });
+  it("a chain whose settlement contract is not verified is not served, even when its deposit contract is listed", () => {
+    for (const toChainId of [59144, 25, 1088]) {
+      expect(reasonsOf(checkPrepared(relayNative({ toChainId }), ctxFor({ ...NATIVE_REQ, toChainId })))).toContain("chain_not_served");
+    }
   });
 });

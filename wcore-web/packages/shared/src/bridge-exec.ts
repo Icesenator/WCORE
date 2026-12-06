@@ -1,5 +1,5 @@
 import type { BridgeFee, BridgeProviderId, BridgeQuoteRequest } from "./bridge";
-import { RELAY_DEPOSITORIES } from "./bridge-contracts";
+import { RELAY_DEPOSITORIES, RELAY_FILL_CHAINS, RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
 import { checkRelayOrder, type RelayOrder } from "./bridge-relay-order";
 
 /**
@@ -15,6 +15,11 @@ export const NATIVE_SUPPLEMENT_CAP_USD = 20;
 export const PREPARED_MAX_AGE_MS = 60_000;
 /** A quote stamped in the future (clock skew tolerated) is as suspect as an old one. */
 export const PREPARED_MAX_FUTURE_MS = 5_000;
+/**
+ * Independent floor for the minimum received when the same asset leaves and arrives (a native coin to the same native coin):
+ * at least this percent of the amount sent, fees and slippage included. A quote below it is not signed from WCORE.
+ */
+export const SAME_ASSET_MIN_PERCENT = 95n;
 
 export interface PreparedTx {
   to: string;
@@ -95,6 +100,11 @@ export interface ExecutionPlan {
   approve: { token: string; spender: string; amountRaw: string } | null;
   bridge: PreparedTx;
   minLowered: boolean;
+  /**
+   * true when WCORE itself bounded the minimum received (same asset in and out). false: the minimum is the provider's word,
+   * so the caller must have it confirmed explicitly by the user, shown in clear (`confirmedMinRaw`), before signing.
+   */
+  minVerified: boolean;
   /** Native value above the sent amount, wei (shown in the summary). */
   nativeSupplementRaw: string;
 }
@@ -123,6 +133,8 @@ export const GUARD_MESSAGES: Record<string, string> = {
   amount: "The amount in the transaction is not the one you entered",
   fees: "The fees taken from the sent amount are too high",
   minimum: "The quote has no usable minimum received",
+  minimum_floor: "The minimum received is far below what you send: WCORE will not sign it",
+  chain_not_served: "This route uses a chain Relay settlement is not verified on: use the links",
   link_only: "This provider is offered as links only: WCORE does not run it",
   disabled: "Execution is switched off right now",
   order: "The order Relay committed to does not match what you chose",
@@ -223,6 +235,13 @@ export function pinnedContract(provider: BridgeProviderId, chainId: number): str
 const toBig = (value: string): bigint | null => (DIGITS.test(value) ? BigInt(value) : null);
 
 /** The wallet must be on the departure chain right before each send (the bridge re-reads `eth_chainId` each time). */
+/** Native coin to the same native coin: the only case where WCORE can bound the minimum without an oracle. */
+export function sameNativeAsset(request: BridgeQuoteRequest): boolean {
+  const from = NATIVE_COINS[request.fromChainId];
+  const to = NATIVE_COINS[request.toChainId];
+  return !!from && !!to && isNativeToken(request.fromToken) && isNativeToken(request.toToken) && from.symbol === to.symbol && from.decimals === to.decimals;
+}
+
 export function checkWalletChain(walletChainId: number | null, fromChainId: number): boolean {
   return walletChainId !== null && walletChainId === fromChainId;
 }
@@ -254,7 +273,11 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
 
   if (!ctx.executableChainIds.has(request.fromChainId)) refuse("disabled_chain");
   const age = (ctx.now ?? Date.now()) - p.preparedAt;
-  if (age > PREPARED_MAX_AGE_MS || age < -PREPARED_MAX_FUTURE_MS) refuse("stale");
+  if (!Number.isFinite(age) || age > PREPARED_MAX_AGE_MS || age < -PREPARED_MAX_FUTURE_MS) refuse("stale");
+  if (amount !== null && amount <= 0n) refuse("amount");
+  const fromSlug = RELAY_PROTOCOL_CHAINS[request.fromChainId];
+  const toSlug = RELAY_PROTOCOL_CHAINS[request.toChainId];
+  if (!fromSlug || !toSlug || !RELAY_FILL_CHAINS.includes(fromSlug) || !RELAY_FILL_CHAINS.includes(toSlug)) refuse("chain_not_served");
   if (
     p.fromChainId !== request.fromChainId ||
     p.toChainId !== request.toChainId ||
@@ -272,6 +295,8 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
   const min = toBig(p.toAmountMinRaw);
   const out = toBig(p.toAmountRaw);
   if (min === null || min <= 0n || out === null || min > out) refuse("minimum");
+  const minVerified = sameNativeAsset(request);
+  if (minVerified && min !== null && amount !== null && min * 100n < amount * SAME_ASSET_MIN_PERCENT) refuse("minimum_floor");
 
   const contract = pinnedContract(p.provider, request.fromChainId);
   const bridgeStep = p.steps[p.steps.length - 1];
@@ -360,6 +385,7 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
     plan: {
       approve,
       bridge: { to: lower(tx.to), data: tx.data, value: value.toString(), chainId: tx.chainId },
+      minVerified,
       minLowered: confirmed !== null && min !== null && min < confirmed,
       nativeSupplementRaw: supplement.toString(),
     },

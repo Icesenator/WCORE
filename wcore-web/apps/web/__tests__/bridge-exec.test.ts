@@ -44,7 +44,7 @@ function wallet(over: Partial<{ chain: number; account: string | null; allowance
 }
 
 const run = (prepared: PreparedBridge, request: typeof NATIVE_REQ, port: BridgeWalletPort, extra: Partial<Parameters<typeof executeBridge>[0]> = {}) =>
-  executeBridge({ prepared, request, port, executableChainIds: EXECUTABLE, now: () => NOW + 1000, sleep: async () => {}, ...extra });
+  executeBridge({ prepared, request, port, executableChainIds: EXECUTABLE, now: () => NOW + 1000, sleep: async () => {}, readFlag: async () => true, ...extra });
 
 test("selectors and calldata agree with viem", () => {
   assert.equal(toFunctionSelector("approve(address,uint256)"), "0x095ea7b3");
@@ -65,28 +65,28 @@ test("selectors and calldata agree with viem", () => {
 test("a native route sends only the provider transaction, without any gas field", async () => {
   const w = wallet();
   const events: ExecEvent[] = [];
-  const out = await run(lifiNative(), NATIVE_REQ, w.port, { onEvent: (e) => events.push(e) });
+  const out = await run(relayNative(), NATIVE_REQ, w.port, { onEvent: (e) => events.push(e) });
   assert.equal(out.ok, true);
   assert.equal(w.sent.length, 1);
   assert.deepEqual(Object.keys(w.sent[0]!).sort(), ["data", "to", "value"]);
-  assert.equal(w.sent[0]!.to, DIAMOND);
+  assert.equal(w.sent[0]!.to, DEPOSITORY);
   assert.equal(w.sent[0]!.value, 10_000_000_000_000_000n);
   assert.deepEqual(events.map((e) => e.type), ["sending", "sent", "confirmed"]);
 });
 
 test("the wallet is switched to the departure chain and read back before sending", async () => {
   const w = wallet({ chain: 1 });
-  const out = await run(lifiNative(), NATIVE_REQ, w.port);
+  const out = await run(relayNative(), NATIVE_REQ, w.port);
   assert.equal(out.ok, true);
   assert.deepEqual(w.log.filter((l) => l.startsWith("switch")), ["switch 8453"]);
   // a wallet that ignores the switch: nothing is sent
   const stuck = wallet({ chain: 1, switchTo: 1 });
-  const refused = await run(lifiNative(), NATIVE_REQ, stuck.port);
+  const refused = await run(relayNative(), NATIVE_REQ, stuck.port);
   assert.deepEqual(refused, { ok: false, stage: "switch", reasons: ["wallet_chain"], approvalHashes: [] });
   assert.equal(stuck.sent.length, 0);
   // a user who refuses the switch
   const no = wallet({ chain: 1, switchTo: null });
-  assert.deepEqual(await run(lifiNative(), NATIVE_REQ, no.port), { ok: false, stage: "switch", reasons: ["rejected"], approvalHashes: [] });
+  assert.deepEqual(await run(relayNative(), NATIVE_REQ, no.port), { ok: false, stage: "switch", reasons: ["rejected"], approvalHashes: [] });
 });
 
 test("a token route gives WCORE's own exact approval, never the provider's, then the deposit", async () => {
@@ -121,8 +121,8 @@ test("a token that refuses a new allowance over an old one gets a reset first, a
 test("hostile transactions never reach the wallet", async () => {
   const evil = "0x000000000000000000000000000000000000bEEF";
   const hostile = [
-    lifiNative({ steps: [{ ...lifiNative().steps[0]!, tx: { ...lifiNative().steps[0]!.tx!, to: evil } }] }),
-    lifiNative({ steps: [{ ...lifiNative().steps[0]!, tx: { ...lifiNative().steps[0]!.tx!, value: "99999999999999999999" } }] }),
+    relayNative({ steps: [{ ...relayNative().steps[0]!, tx: { ...relayNative().steps[0]!.tx!, to: evil } }] }),
+    relayNative({ steps: [{ ...relayNative().steps[0]!, tx: { ...relayNative().steps[0]!.tx!, value: "99999999999999999999" } }] }),
     relayNative({ recipient: evil }),
     relayUsdc({ steps: [relayUsdc().steps[0]!, { ...relayUsdc().steps[1]!, tx: { ...relayUsdc().steps[1]!.tx!, data: RELAY_ERC20_DATA.replace("0989680", "0989681") } }] }),
   ];
@@ -156,14 +156,14 @@ test("an approval the user refuses or that reverts stops everything", async () =
 });
 
 test("a transaction the wallet's node would revert is not sent (outbound link instead)", async () => {
-  const w = wallet({ estimateFails: (tx) => tx.to === DIAMOND });
-  assert.deepEqual(await run(lifiNative(), NATIVE_REQ, w.port), { ok: false, stage: "estimate", reasons: ["estimate_failed"], approvalHashes: [] });
+  const w = wallet({ estimateFails: (tx) => tx.to === DEPOSITORY });
+  assert.deepEqual(await run(relayNative(), NATIVE_REQ, w.port), { ok: false, stage: "estimate", reasons: ["estimate_failed"], approvalHashes: [] });
   assert.equal(w.sent.length, 0);
 });
 
 test("a user who refuses the bridge transaction, and one whose transaction fails on chain", async () => {
-  assert.deepEqual(await run(lifiNative(), NATIVE_REQ, wallet({ rejectAt: 0 }).port), { ok: false, stage: "send", reasons: ["rejected"], approvalHashes: [] });
-  const out = await run(lifiNative(), NATIVE_REQ, wallet({ revertAt: 0 }).port);
+  assert.deepEqual(await run(relayNative(), NATIVE_REQ, wallet({ rejectAt: 0 }).port), { ok: false, stage: "send", reasons: ["rejected"], approvalHashes: [] });
+  const out = await run(relayNative(), NATIVE_REQ, wallet({ revertAt: 0 }).port);
   assert.equal(out.ok, false);
   assert.equal(!out.ok && out.stage, "confirm");
   assert.ok(!out.ok && out.txHash);
@@ -171,10 +171,10 @@ test("a user who refuses the bridge transaction, and one whose transaction fails
 
 test("a lower minimum than the confirmed one needs a new confirmation; an old quote is asked again", async () => {
   const w = wallet();
-  const low = await run(lifiNative(), NATIVE_REQ, w.port, { confirmedMinRaw: "9900000000000000" });
+  const low = await run(relayNative(), NATIVE_REQ, w.port, { confirmedMinRaw: "9900000000000000" });
   assert.deepEqual(low, { ok: false, stage: "check", reasons: ["min_lowered"], approvalHashes: [] });
   assert.equal(w.sent.length, 0);
-  const old = await run(lifiNative(), NATIVE_REQ, wallet().port, { now: () => NOW + 120_000 });
+  const old = await run(relayNative(), NATIVE_REQ, wallet().port, { now: () => NOW + 120_000 });
   assert.deepEqual(old, { ok: false, stage: "check", reasons: ["stale"], approvalHashes: [] });
   // the quote ages while the user approves: the approval stays done and is reported
   let clock = NOW + 1_000;
@@ -187,4 +187,27 @@ test("a lower minimum than the confirmed one needs a new confirmation; an old qu
 
 test("reasons are readable", () => {
   assert.deepEqual(describeReasons(["rejected", "contract_not_listed", "something_new"]), ["Cancelled in your wallet", "The contract to call is not on the list WCORE trusts", "something_new"]);
+});
+
+test("the flag is read again before the first wallet request and before each send", async () => {
+  // off from the start: nothing is asked of the wallet
+  const off = wallet();
+  assert.deepEqual(await run(relayNative(), NATIVE_REQ, off.port, { readFlag: async () => false }), { ok: false, stage: "check", reasons: ["disabled"], approvalHashes: [] });
+  assert.equal(off.log.length, 0);
+  // an unreadable flag counts as off
+  const broken = wallet();
+  assert.equal((await run(relayNative(), NATIVE_REQ, broken.port, { readFlag: async () => { throw new Error("down"); } })).ok, false);
+  assert.equal(broken.sent.length, 0);
+  // switched off after the summary and the first read: the send is blocked
+  let reads = 0;
+  const late = wallet();
+  const out = await run(relayNative(), NATIVE_REQ, late.port, { readFlag: async () => ++reads < 2 });
+  assert.deepEqual(out, { ok: false, stage: "send", reasons: ["disabled"], approvalHashes: [] });
+  assert.equal(late.sent.length, 0);
+  // switched off between the approval and the bridge transaction: the approval went, the bridge does not
+  let n = 0;
+  const mid = wallet();
+  const res = await run(relayUsdc(), USDC_REQ, mid.port, { readFlag: async () => ++n < 3 });
+  assert.equal(res.ok, false);
+  assert.equal(mid.sent.filter((s) => !s.data.startsWith("0x095ea7b3")).length, 0);
 });

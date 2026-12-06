@@ -144,6 +144,25 @@ test("relay drops a quote made for another sender or recipient, and unreadable o
   assert.deepEqual(await prep(reply(200, "not json"), ethReq), { status: "unavailable" });
 });
 
+test("relay drops a quote whose chains, tokens or sent amount are not what was asked", async () => {
+  const mutate = (change: (d: any) => void) => {
+    const bad = loadFx("relay-quote-v3.eth.converted.json");
+    change(bad.details);
+    return bad;
+  };
+  const cases: Array<(d: any) => void> = [
+    (d) => { d.currencyOut.currency.chainId = 137; },
+    (d) => { d.currencyOut.currency.address = "0x000000000000000000000000000000000000bEEF"; },
+    (d) => { d.currencyIn.currency.chainId = 1; },
+    (d) => { d.currencyIn.currency.address = "0x000000000000000000000000000000000000bEEF"; },
+    (d) => { d.currencyIn.amount = "1"; },
+    (d) => { delete d.currencyOut; },
+  ];
+  for (const change of cases) assert.deepEqual(await prep(reply(200, mutate(change)), ethReq), { status: "unavailable" });
+  // the unchanged answer is still accepted
+  assert.equal((await prep(reply(200, loadFx("relay-quote-v3.eth.converted.json")), ethReq)).status, "ok");
+});
+
 test("relay keeps a deposit address and a two-item step visible so the check can refuse them", async () => {
   const quote = loadFx("relay-quote-v3.eth.converted.json");
   quote.steps[0].depositAddress = { address: "0x000000000000000000000000000000000000beef" };

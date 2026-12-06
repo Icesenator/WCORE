@@ -180,11 +180,17 @@ export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps)
     );
     if (outcome.status !== "ok") return { status: outcome.status };
     // The same pure check the browser runs before signing, so a hostile or odd answer never leaves the server.
+    const meta = async (chainId: number, address: string) => {
+      const found = (await loadTokens(adapter, chainId))?.find((t) => t.address.toLowerCase() === address.toLowerCase());
+      return found ? { symbol: found.symbol, decimals: found.decimals } : null;
+    };
     const checked = checkPrepared(outcome.prepared, {
       walletAddress: user,
       walletChainId: null,
       executableChainIds: new Set([request.fromChainId]),
       request,
+      fromTokenMeta: await meta(request.fromChainId, request.fromToken),
+      toTokenMeta: await meta(request.toChainId, request.toToken),
     });
     if (!checked.ok) return { status: "refused", reasons: checked.reasons.map((code) => ({ code, message: GUARD_MESSAGES[code] ?? code })) };
     return { status: "ok", prepared: outcome.prepared };

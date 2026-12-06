@@ -77,7 +77,12 @@ interface RelayStep {
 }
 interface RelayPrepared extends RelayQuote {
   steps?: RelayStep[];
-  details?: RelayQuote["details"] & { sender?: unknown; recipient?: unknown };
+  details?: {
+    sender?: unknown;
+    recipient?: unknown;
+    currencyIn?: { amount?: unknown; currency?: { chainId?: unknown; address?: unknown } };
+    currencyOut?: { currency?: { chainId?: unknown; address?: unknown } };
+  } & NonNullable<RelayQuote["details"]>;
   originGas?: { amountUsd?: unknown; amount?: unknown; currency?: { address?: unknown; decimals?: unknown } };
 }
 
@@ -109,6 +114,18 @@ export function toPrepared(body: RelayPrepared, req: PrepareRequest, now: number
   const route = toRoute(body);
   // The provider must have quoted this wallet as sender and recipient.
   if (!route || !Array.isArray(body.steps) || lower(String(body.details?.sender ?? "")) !== lower(req.user) || lower(String(body.details?.recipient ?? "")) !== lower(req.user)) return null;
+  // The answer must describe exactly what was asked: same chains, same tokens, same sent amount.
+  const cin = body.details?.currencyIn?.currency;
+  const cout = body.details?.currencyOut?.currency;
+  if (
+    Number(cin?.chainId) !== req.fromChainId ||
+    lower(String(cin?.address ?? "")) !== lower(req.fromToken) ||
+    String(body.details?.currencyIn?.amount ?? "") !== req.amountRaw ||
+    Number(cout?.chainId) !== req.toChainId ||
+    lower(String(cout?.address ?? "")) !== lower(req.toToken)
+  ) {
+    return null;
+  }
   const { price, decimals } = nativePrice(body.originGas);
   const app = usd(body.fees?.app?.usd);
   return {

@@ -85,6 +85,9 @@ export interface GuardContext {
   /** Minimum the user last confirmed, if any: a lower one needs a new confirmation. */
   confirmedMinRaw?: string | null;
   now?: number;
+  /** Symbol and decimals of the two tokens the user picked (the token lists, not the quote). */
+  fromTokenMeta?: { symbol: string; decimals: number } | null;
+  toTokenMeta?: { symbol: string; decimals: number } | null;
 }
 
 export interface ExecutionPlan {
@@ -120,7 +123,20 @@ export const GUARD_MESSAGES: Record<string, string> = {
   amount: "The amount in the transaction is not the one you entered",
   fees: "The fees taken from the sent amount are too high",
   minimum: "The quote has no usable minimum received",
+  minimum_unbound: "The minimum received cannot be tied to the transaction for this pair of assets",
+  disabled: "Execution is switched off right now",
 };
+
+/** Native coins WCORE knows by chain, with a price far above any plausible one: independent of the provider's answer. */
+const NATIVE_COINS: Record<number, { symbol: string; decimals: number }> = {
+  1: { symbol: "ETH", decimals: 18 }, 10: { symbol: "ETH", decimals: 18 }, 8453: { symbol: "ETH", decimals: 18 }, 42161: { symbol: "ETH", decimals: 18 },
+  59144: { symbol: "ETH", decimals: 18 }, 534352: { symbol: "ETH", decimals: 18 }, 81457: { symbol: "ETH", decimals: 18 }, 324: { symbol: "ETH", decimals: 18 },
+  34443: { symbol: "ETH", decimals: 18 }, 7777777: { symbol: "ETH", decimals: 18 }, 480: { symbol: "ETH", decimals: 18 }, 130: { symbol: "ETH", decimals: 18 },
+  57073: { symbol: "ETH", decimals: 18 }, 2741: { symbol: "ETH", decimals: 18 },
+  56: { symbol: "BNB", decimals: 18 }, 137: { symbol: "POL", decimals: 18 }, 43114: { symbol: "AVAX", decimals: 18 }, 100: { symbol: "XDAI", decimals: 18 },
+  42220: { symbol: "CELO", decimals: 18 }, 146: { symbol: "S", decimals: 18 }, 5000: { symbol: "MNT", decimals: 18 }, 80094: { symbol: "BERA", decimals: 18 },
+};
+const NATIVE_PRICE_CEILING_USD: Record<string, number> = { ETH: 10_000, BNB: 2_000, POL: 10, AVAX: 200, XDAI: 2, CELO: 5, S: 5, MNT: 10, BERA: 50 };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const HEX = /^0x(?:[0-9a-fA-F]{2})*$/;
@@ -203,6 +219,100 @@ export interface LifiBridgeData {
   destinationChainId: bigint;
   hasSourceSwaps: boolean;
   hasDestinationCall: boolean;
+}
+
+/**
+ * Bridge facets WCORE decodes completely (selector -> bridge tool). Any other selector is never signed. Only forms that
+ * were seen in real quotes and whose every word can be tied to the user's choice are listed; extending it needs a new
+ * fixture and its adversarial tests.
+ */
+const LIFI_FACETS: Record<string, { tool: string; facet: (facet: bigint[], user: bigint) => boolean }> = {
+  // Facet data seen in a real quote: four fee words, one small number, the receiver, the offset of an empty bytes field.
+  "17917a4e": {
+    tool: "polymerStandard",
+    facet: (f, user) => f.length === 8 && f.slice(0, 5).every((v) => v < SMALL) && f[5] === user && f[6] === 224n && f[7] === 0n,
+  },
+};
+/** The fee collector the diamond may call for its own fee, per departure chain (seen in real quotes). */
+const LIFI_FEE_COLLECTORS: Record<number, string> = { 8453: "0xde2b920506ee931a6a2abdf566526220214fbbae" };
+const LIFI_FEE_RECIPIENT = "0xc06ebbefd94032b85424d51906e2a335efae264b";
+const FEE_SELECTOR_NATIVE = "e8ae67f0";
+const FEE_SELECTOR_TOKEN = "332d746b";
+const SMALL = 1n << 64n;
+
+export interface LifiEnv {
+  chainId: number;
+  amount: bigint;
+  native: boolean;
+  token: string;
+  user: string;
+  tool: string;
+}
+
+/**
+ * Strict reading of the whole LI.FI call, `swapAndStartBridgeTokensVia<facet>(BridgeData, SwapData[], facetData)`:
+ * exact layout (no byte before, between or after the three parts), the single swap is the fee collection (pinned
+ * collector, exact amount, bounded fee words), the facet data holds only small numbers and the user's own address.
+ * Returns the decoded BridgeData, or null for any form that is not entirely controlled.
+ */
+export function checkLifiCalldata(data: string, env: LifiEnv): LifiBridgeData | null {
+  const parsed = words(data);
+  const known = parsed ? LIFI_FACETS[parsed.selector] : undefined;
+  if (!parsed || !known || known.tool !== env.tool) return null;
+  const w = parsed.words;
+  const num = (i: number): bigint | null => (i >= 0 && i < w.length ? wordUint(w[i]) : null);
+  const at = (i: number): number | null => {
+    const v = num(i);
+    return v !== null && v % 32n === 0n && v < BigInt(w.length) * 32n ? Number(v / 32n) : null;
+  };
+  const padded = (first: number, length: number): boolean => {
+    const rest = w.slice(first, first + Math.ceil(length / 32)).join("").slice(length * 2);
+    return /^0*$/.test(rest);
+  };
+  const bridge = parseLifiBridgeData(data);
+  if (!bridge || num(0) !== 96n || num(3 + 3) !== 0n) return null;
+  // BridgeData: ten head words, then its two strings (bridge name = the quote's tool, integrator tag).
+  const swapAt = at(1);
+  const facetAt = at(2);
+  const s1 = at(4);
+  const s2 = at(5);
+  if (swapAt === null || facetAt === null || s1 !== 10 || s2 === null) return null;
+  const len1 = Number(num(3 + s1) ?? 9999n);
+  const len2Index = 3 + s2;
+  const len2 = Number(num(len2Index) ?? 9999n);
+  if (len1 > 64 || len2 > 64 || s2 !== s1 + 1 + Math.ceil(len1 / 32)) return null;
+  const name = Buffer.from(w.slice(3 + s1 + 1, 3 + s1 + 1 + Math.ceil(len1 / 32)).join("").slice(0, len1 * 2), "hex").toString("latin1");
+  if (name !== env.tool || !padded(3 + s1 + 1, len1) || !padded(len2Index + 1, len2)) return null;
+  const bridgeEnd = len2Index + 1 + Math.ceil(len2 / 32);
+  if (swapAt !== bridgeEnd || !bridge.hasSourceSwaps || bridge.hasDestinationCall) return null;
+  // SwapData[]: exactly one entry, the fee collection.
+  const s = swapAt + 2;
+  if (num(swapAt) !== 1n || num(swapAt + 1) !== 32n || num(s + 5) !== 224n || num(s + 6) !== 1n) return null;
+  const collector = LIFI_FEE_COLLECTORS[env.chainId];
+  const wanted = env.native ? NATIVE_ADDRESS : lower(env.token);
+  if (!collector || wordAddress(w[s]) !== collector || wordAddress(w[s + 1]) !== collector) return null;
+  if (wordAddress(w[s + 2]) !== wanted || wordAddress(w[s + 3]) !== wanted || num(s + 4) !== env.amount) return null;
+  const cdLen = Number(num(s + 7) ?? 9999n);
+  const cdStart = s + 8;
+  if (cdLen > 512 || facetAt !== cdStart + Math.ceil(cdLen / 32) || !padded(cdStart, cdLen)) return null;
+  const call = w.slice(cdStart, cdStart + Math.ceil(cdLen / 32)).join("").slice(0, cdLen * 2);
+  const expectSelector = env.native ? FEE_SELECTOR_NATIVE : FEE_SELECTOR_TOKEN;
+  const expectArgs = env.native ? 4 : 5;
+  if (call.slice(0, 8) !== expectSelector || cdLen !== 4 + expectArgs * 32) return null;
+  const cap = (env.amount * BigInt(MAX_INCLUDED_FEE_BPS)) / 10_000n;
+  let feeWords = 0n;
+  for (let i = 8; i < call.length; i += 64) {
+    const word = call.slice(i, i + 64);
+    const value = BigInt(`0x${word}`);
+    if (value < SMALL) feeWords += value;
+    else if (wordAddress(word) !== LIFI_FEE_RECIPIENT && !(!env.native && wordAddress(word) === wanted)) return null;
+  }
+  if (feeWords > cap) return null;
+  // Facet data: exactly the recorded template (small numbers, the user's own address). Any other word count or value is refused.
+  const facet = w.slice(facetAt).map((word) => wordUint(word));
+  if (facet.some((v) => v === null) || !known.facet(facet as bigint[], BigInt(env.user))) return null;
+  if (num(3 + 3) !== 0n) return null;
+  return bridge;
 }
 
 /**
@@ -324,8 +434,11 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
   else if (supplement > 0n) {
     const announced = toBig(p.announcedNativeFeeRaw) ?? 0n;
     if (supplement > announced) refuse("value");
-    if (p.nativePriceUsd === null || !Number.isFinite(p.nativePriceUsd) || p.nativePriceUsd <= 0) refuse("price_unknown");
-    else if (Number(supplement) / 10 ** p.nativeDecimals * p.nativePriceUsd > NATIVE_SUPPLEMENT_CAP_USD) refuse("value");
+    // Decimals and a price ceiling come from WCORE's own table, never from the provider's answer.
+    const coin = NATIVE_COINS[request.fromChainId];
+    const ceiling = coin ? NATIVE_PRICE_CEILING_USD[coin.symbol] : undefined;
+    if (!coin || ceiling === undefined) refuse("price_unknown");
+    else if (supplement * BigInt(ceiling) > BigInt(NATIVE_SUPPLEMENT_CAP_USD) * 10n ** BigInt(coin.decimals)) refuse("value");
   }
 
   // ---- the approval: WCORE's own, to the listed contract, for the exact amount.
@@ -355,9 +468,15 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
       if (value !== 0n) refuse("value");
     }
   } else {
-    const data = parseLifiBridgeData(tx.data);
+    const data = amount === null ? null : checkLifiCalldata(tx.data, { chainId: request.fromChainId, amount, native, token: request.fromToken, user, tool: p.tool });
     if (!data) refuse("calldata");
     else {
+      // The minimum shown can only be tied to the call when both assets are the same asset: it can never exceed
+      // what enters the bridge. Any other pair has no binding, so no signature (outbound link).
+      const from = ctx.fromTokenMeta;
+      const to = ctx.toTokenMeta;
+      if (!from || !to || from.decimals !== to.decimals || lower(from.symbol) !== lower(to.symbol)) refuse("minimum_unbound");
+      else if (min !== null && min > data.minAmount) refuse("minimum");
       if (data.receiver !== user) refuse("receiver");
       if (data.destinationChainId !== BigInt(request.toChainId)) refuse("destination_chain");
       if (data.sendingAssetId !== lower(request.fromToken)) refuse("asset");

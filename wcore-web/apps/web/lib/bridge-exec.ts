@@ -43,6 +43,11 @@ export interface ExecuteArgs {
   executableChainIds: ReadonlySet<number>;
   /** Minimum received the user last confirmed: a lower one needs a new confirmation. */
   confirmedMinRaw?: string | null;
+  /** Symbol and decimals of the two tokens the user picked (token lists). */
+  fromTokenMeta?: { symbol: string; decimals: number } | null;
+  toTokenMeta?: { symbol: string; decimals: number } | null;
+  /** Reads the execution flag from the API right now. A failed read counts as "off". */
+  readFlag: () => Promise<boolean>;
   onEvent?: (event: ExecEvent) => void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -83,9 +88,14 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
     executableChainIds: a.executableChainIds,
     request,
     confirmedMinRaw: a.confirmedMinRaw ?? null,
+    fromTokenMeta: a.fromTokenMeta ?? null,
+    toTokenMeta: a.toTokenMeta ?? null,
     now: a.now?.(),
   });
 
+  /** The kill switch is read again before the first wallet request and before every send. */
+  const flagOn = async (): Promise<boolean> => (await a.readFlag().catch(() => false)) === true;
+  if (!(await flagOn())) return fail("check", ["disabled"]);
   const account = await port.readAccount().catch(() => null);
   if (!account || lower(account) !== lower(prepared.user)) return fail("check", ["wallet_account"]);
 
@@ -119,6 +129,7 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
   };
 
   const sendAndWait = async (stage: ExecStage, tx: { to: string; value: bigint; data: string }, hook: "approving" | "sending"): Promise<{ hash: string } | { error: ExecuteResult }> => {
+    if (!(await flagOn())) return { error: fail(stage, ["disabled"]) };
     if (!(await stillThere())) return { error: fail(stage, ["wallet_chain"]) };
     emit({ type: hook });
     let hash: string;

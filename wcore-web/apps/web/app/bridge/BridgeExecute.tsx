@@ -19,6 +19,13 @@ const CANNOT: Record<string, string> = {
   quota: "Quote limit reached, try again later",
 };
 
+/** The kill switch, read from the API each time a signature is about to be asked. Unreadable means off. */
+async function readExecutionFlag(): Promise<boolean> {
+  const res = await fetch(`${getApiUrl()}/api/bridge/config`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+  if (!res.ok) return false;
+  return ((await res.json()) as { executionEnabled?: unknown }).executionEnabled === true;
+}
+
 type Phase =
   | { kind: "idle" }
   | { kind: "preparing" }
@@ -113,6 +120,9 @@ export function BridgeExecute(props: Props) {
         port,
         executableChainIds: wallet.executableChainIds,
         confirmedMinRaw: shown.toAmountMinRaw,
+        fromTokenMeta: { symbol: fromToken.symbol, decimals: fromToken.decimals },
+        toTokenMeta: { symbol: toToken.symbol, decimals: toToken.decimals },
+        readFlag: readExecutionFlag,
         onEvent: (event) => {
           if (mine !== current.current) return;
           if (event.type === "switching") setPhase({ kind: "running", text: "Switch to the departure chain in your wallet…" });

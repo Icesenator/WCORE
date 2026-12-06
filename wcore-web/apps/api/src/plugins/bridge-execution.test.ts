@@ -18,13 +18,20 @@ const registry = [
   { key: "BASE", chainId: 8453, name: "Base" },
   { key: "ARB", chainId: 42161, name: "Arbitrum" },
 ];
-const body = { provider: "lifi", fromChainId: 8453, toChainId: 42161, fromToken: ZERO, toToken: ZERO, amountRaw: "10000000000000000", user: USER };
+const USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const USDC_ARB = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
+const body = { provider: "lifi", fromChainId: 8453, toChainId: 42161, fromToken: USDC_BASE, toToken: USDC_ARB, amountRaw: "10000000", user: USER };
+const setWord = (data: string, index: number, word: string) => data.slice(0, 10 + index * 64) + word + data.slice(10 + index * 64 + 64);
 
 /** A provider-like fetch: chain lists and the recorded quote, nothing else. */
-function providerFetch(quote: unknown, seen: string[] = []) {
+function providerFetch(quote: unknown, seen: string[] = [], toSymbol = "USDC") {
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     seen.push(`${init?.method ?? "GET"} ${url}`);
+    if (url.includes("/tokens")) {
+      const token = (address: string, symbol: string) => ({ address, symbol, decimals: 6, name: symbol });
+      return new Response(JSON.stringify({ tokens: { "8453": [token(USDC_BASE, "USDC")], "42161": [token(USDC_ARB, toSymbol)] } }));
+    }
     if (url.includes("/chains")) return new Response(JSON.stringify({ chains: [{ id: 8453, key: "bas", name: "base" }, { id: 42161, key: "arb", name: "arbitrum" }] }));
     return new Response(JSON.stringify(quote));
   }) as typeof fetch;
@@ -80,23 +87,24 @@ test("the switch is reported by the API, no-store", async () => {
 
 test("a recorded LI.FI quote goes out as a prepared quote that the shared check accepts", async () => {
   const seen: string[] = [];
-  const app = await make([createLifiAdapter({ fetch: providerFetch(fx("lifi-quote-eth.json"), seen), apiKey: undefined })], { executionEnabled: true });
+  const app = await make([createLifiAdapter({ fetch: providerFetch(fx("lifi-quote-usdc.json"), seen), apiKey: undefined })], { executionEnabled: true });
   const res = await prepare(app);
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers["cache-control"], "no-store");
   const out = res.json() as { status: string; prepared: PreparedBridge };
   assert.equal(out.status, "ok");
   const { user: _u, provider: _p, ...request } = body;
-  const checked = checkPrepared(out.prepared, { walletAddress: USER, walletChainId: 8453, executableChainIds: new Set([8453]), request, now: out.prepared.preparedAt + 1000 });
+  const meta = { symbol: "USDC", decimals: 6 };
+  const checked = checkPrepared(out.prepared, { walletAddress: USER, walletChainId: 8453, executableChainIds: new Set([8453]), request, fromTokenMeta: meta, toTokenMeta: meta, now: out.prepared.preparedAt + 1000 });
   assert.equal(checked.ok, true);
   assert.ok(seen.some((s) => s.includes("/quote?") && s.includes("fromAddress=")));
 });
 
 test("a hostile provider answer is refused on the server and its transaction never leaves", async () => {
-  const hostile = fx("lifi-quote-eth.json");
+  const hostile = fx("lifi-quote-usdc.json");
   // receiver word replaced by another address
-  hostile.transactionRequest.data = hostile.transactionRequest.data.replace("000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000237035", "000000000000000000000000000000000000000000000000000000000000beef00000000000000000000000000000000000000000000000000237035");
-  assert.notEqual(hostile.transactionRequest.data, fx("lifi-quote-eth.json").transactionRequest.data);
+  hostile.transactionRequest.data = setWord(hostile.transactionRequest.data, 8, "000000000000000000000000000000000000000000000000000000000000beef");
+  assert.notEqual(hostile.transactionRequest.data, fx("lifi-quote-usdc.json").transactionRequest.data);
   const res = await prepare(await make([createLifiAdapter({ fetch: providerFetch(hostile), apiKey: undefined })], { executionEnabled: true }));
   const out = res.json();
   assert.equal(out.status, "refused");
@@ -104,11 +112,24 @@ test("a hostile provider answer is refused on the server and its transaction nev
   assert.equal("prepared" in out, false);
   assert.equal(JSON.stringify(out).includes(hostile.transactionRequest.data), false);
   // another contract
-  const other = fx("lifi-quote-eth.json");
+  const other = fx("lifi-quote-usdc.json");
   other.transactionRequest.to = "0x000000000000000000000000000000000000bEEF";
   const out2 = (await prepare(await make([createLifiAdapter({ fetch: providerFetch(other), apiKey: undefined })], { executionEnabled: true }))).json();
   assert.equal(out2.status, "refused");
   assert.ok(out2.reasons.some((r: { code: string }) => r.code === "contract_not_listed"));
+});
+
+test("a call WCORE cannot decode completely, or a minimum tied to another asset, is refused on the server", async () => {
+  // truncated by one word after the facet data: not an exact layout
+  const cut = fx("lifi-quote-usdc.json");
+  cut.transactionRequest.data = cut.transactionRequest.data.slice(0, -64);
+  const out = (await prepare(await make([createLifiAdapter({ fetch: providerFetch(cut), apiKey: undefined })], { executionEnabled: true }))).json();
+  assert.equal(out.status, "refused");
+  assert.ok(out.reasons.some((r: { code: string }) => r.code === "calldata"));
+  // the arrival token is another asset in the token list: no minimum can be tied to the call
+  const unbound = (await prepare(await make([createLifiAdapter({ fetch: providerFetch(fx("lifi-quote-usdc.json"), [], "WETH"), apiKey: undefined })], { executionEnabled: true }))).json();
+  assert.equal(unbound.status, "refused");
+  assert.ok(unbound.reasons.some((r: { code: string }) => r.code === "minimum_unbound"));
 });
 
 test("bad requests are 400 before any provider call", async () => {

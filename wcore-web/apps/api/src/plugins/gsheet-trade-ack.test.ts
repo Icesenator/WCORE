@@ -117,6 +117,9 @@ test("the tap URL query never reaches the logs", () => {
   assert.equal(maskAckUrl("/api/search?q=1"), "/api/search?q=1");
   assert.equal(maskAckUrl("http://localhost/api/search?q=1"), "http://localhost/api/search?q=1");
   assert.equal(maskAckUrl(undefined), "");
+  assert.equal(maskAckUrl("/api/bridge/status?provider=lifi&txHash=0x" + "a".repeat(64) + "&fromChain=8453"), "[masked]");
+  assert.equal(maskAckUrl("/api/bridge/status%3Fuser=0xabc"), "[masked]");
+  assert.equal(maskAckUrl("/api/bridge/chains"), "/api/bridge/chains");
   assert.equal(maskAckUrl("/api/trade-ack%25253Ft=secret"), "[masked]");
   assert.equal(maskAckUrl("/api/trade-ack%25%33%46t=secret"), "[masked]");
   assert.equal(maskAckUrl("/api/health%zz"), "[masked]");

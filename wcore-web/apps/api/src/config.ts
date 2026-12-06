@@ -79,6 +79,9 @@ export interface ApiConfig {
     zerion: ZerionEnrichmentConfig;
   };
   integrations: {
+    /** Bridge quote keys (third parties); both optional. RELAY_API_KEY is Relay.link, unrelated to the CEX relay. */
+    lifiApiKey: string | undefined;
+    bridgeRelayApiKey: string | undefined;
     gsheetApiToken: string | undefined;
     gsheetScanPriceRepairLimit: number;
     gsheetPriceBatchConcurrency: number;
@@ -351,6 +354,8 @@ export function getApiConfig(env: ApiEnv = process.env): ApiConfig {
       },
     },
     integrations: {
+      lifiApiKey: readNonBlank(env, "LIFI_API_KEY"),
+      bridgeRelayApiKey: readNonBlank(env, "RELAY_API_KEY"),
       gsheetApiToken: readNonBlank(env, "GSHEET_API_TOKEN"),
       gsheetScanPriceRepairLimit: readNumber(env, "GSHEET_SCAN_PRICE_REPAIR_LIMIT", 24, { min: 0 }),
       gsheetPriceBatchConcurrency: readNumber(env, "GSHEET_PRICE_BATCH_CONCURRENCY", 3, { min: 1 }),

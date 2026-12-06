@@ -5,7 +5,7 @@ import cookie from "@fastify/cookie";
 import compress from "@fastify/compress";
 import { pathToFileURL } from "node:url";
 import { PrismaClient } from "@wcore/db";
-import { CORE_VERSION, chainList, createCacheStore, isAtomicCacheStore, MemoryCacheStore, CircuitBreaker, loadChainlist, metrics, sendAlert, warmDynamicRpcEndpoints } from "@wcore/core";
+import { CORE_VERSION, chainList, isChainDisabled, createCacheStore, isAtomicCacheStore, MemoryCacheStore, CircuitBreaker, loadChainlist, metrics, sendAlert, warmDynamicRpcEndpoints } from "@wcore/core";
 import { BUILD_INFO_PATH, GM_FACTORIES, resolveBuildIdentity } from "@wcore/shared";
 import { readFileSync } from "node:fs";
 
@@ -19,6 +19,10 @@ import { scanPlugin } from "./plugins/scan.js";
 import { createEnrichmentScanStepIfConfigured } from "./integrations/portfolio-enrichment/scan-enrichment.js";
 import { adminPlugin, DependencyTransitionTracker, dependencyHealthStatus } from "./plugins/admin.js";
 import { healthPlugin } from "./plugins/health.js";
+import { bridgePlugin } from "./plugins/bridge.js";
+import { createLifiAdapter } from "./bridge/lifi.js";
+import { createRelayAdapter } from "./bridge/relay.js";
+import { registryChains } from "./bridge/coverage.js";
 import { sentinelPlugin, startSentinelScheduler, type SentinelDeps } from "./plugins/sentinel.js";
 import { createSentinelStore, exposuresForUser, type WalletScanReader } from "./plugins/sentinel-store.js";
 import { safeFetch } from "./lib/safe-http.js";
@@ -377,6 +381,16 @@ await app.register(sentinelPlugin, {
   // Dernier scan de chaque adresse de l'utilisateur ; sans scan, aucune exposition (=> NOT_COVERED).
   exposuresFor: (userId: string, chainKeys: string[]) => exposuresForUser(prisma as unknown as WalletScanReader, userId, chainKeys),
 });
+// --- Bridge (lot 1 : devis en lecture seule, aucune signature, aucune adresse d'utilisateur envoyee a un tiers) ---
+await app.register(bridgePlugin, {
+  adapters: [
+    createLifiAdapter({ fetch, apiKey: apiConfig.integrations.lifiApiKey }),
+    createRelayAdapter({ fetch, apiKey: apiConfig.integrations.bridgeRelayApiKey }),
+  ],
+  chains: () => registryChains(chainList, isChainDisabled),
+  lifiKeyed: Boolean(apiConfig.integrations.lifiApiKey),
+});
+
 // --- Health ---
 
 // Liveness et readiness vivent dans ./plugins/health.ts, ou leurs garanties

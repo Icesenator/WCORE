@@ -1,0 +1,16 @@
+{
+  "requestId": "0xdocumented-example",
+  "steps": [],
+  "fees": {
+    "swap": { "usd": "0.021", "amount": "7000000000000", "amountFormatted": "0.000007" },
+    "execution": { "usd": "0.006", "amount": "2000000000000", "amountFormatted": "0.000002" },
+    "platform": { "usd": "0", "amount": "0", "amountFormatted": "0" },
+    "app": { "usd": "0", "amount": "0", "amountFormatted": "0" }
+  },
+  "originGas": { "amount": "1100000000000", "amountFormatted": "0.0000011", "amountUsd": "0.0033" },
+  "details": {
+    "operation": "bridge",
+    "timeEstimate": 3,
+    "currencyOut": { "amount": "9991000000000000", "minimumAmount": "9941000000000000", "amountUsd": "29.9" }
+  }
+}

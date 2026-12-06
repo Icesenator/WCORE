@@ -16,6 +16,7 @@ const icons = {
   info: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>,
   bubbles: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="8.5" cy="14.5" r="5.5"/><circle cx="17" cy="7.5" r="4"/><circle cx="18" cy="17.5" r="2.5"/></svg>,
   table: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M12 3v18"/></svg>,
+  bridge: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 18V8"/><path d="M21 18V8"/><path d="M3 14h18"/><path d="M3 8c3 5 15 5 18 0"/><path d="M9 11.5V14"/><path d="M15 11.5V14"/></svg>,
   shield: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>,
 };
 
@@ -28,6 +29,7 @@ const NAV_LINKS = [
   { href: "/cmc/stocks", label: "Market Cap Stock", icon: "table" as const },
   { href: "/cmc/stocks/bubbles", label: "Stock Bubbles", icon: "bubbles" as const },
   { href: "/gm", label: "GM", icon: "flame" as const },
+  { href: "/bridge", label: "Bridge", icon: "bridge" as const },
   { href: "/leaderboard", label: "Leaderboard", icon: "trophy" as const },
   { href: "/sentinel", label: "Chain Sentinel", icon: "shield" as const },
   { href: "/support", label: "Support", icon: "messages" as const },

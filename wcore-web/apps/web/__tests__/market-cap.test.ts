@@ -224,6 +224,7 @@ describe("market cap public labels", () => {
       "Market Cap Stock",
       "Stock Bubbles",
       "GM",
+      "Bridge",
       "Leaderboard",
       "Chain Sentinel",
       "Support",

@@ -5,6 +5,13 @@ import { getApiConfig, ZERION_MAX_POSITIONS_CAP, ZERION_MAX_RESPONSE_BYTES_CAP }
 const STRONG_SECRET = "abcdefghijklmnopqrstuvwxyz1234567890ABCDEFG";
 
 describe("getApiConfig", () => {
+  it("reads the optional bridge keys, blank meaning absent", () => {
+    const set = getApiConfig({ NODE_ENV: "development", LIFI_API_KEY: "l", RELAY_API_KEY: "r" }).integrations;
+    assert.deepEqual([set.lifiApiKey, set.bridgeRelayApiKey], ["l", "r"]);
+    const blank = getApiConfig({ NODE_ENV: "development", LIFI_API_KEY: "  " }).integrations;
+    assert.deepEqual([blank.lifiApiKey, blank.bridgeRelayApiKey], [undefined, undefined]);
+  });
+
   it("uses development defaults without requiring JWT_SECRET", () => {
     const config = getApiConfig({ NODE_ENV: "development" });
 

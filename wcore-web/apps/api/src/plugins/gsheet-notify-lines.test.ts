@@ -148,6 +148,13 @@ test("the message is the whole body: filtered like the route, 300 characters, gl
   assert.equal(ok("echanger 12eur sur Relay"), false, "glued lowercase currency");
   assert.equal(ok("echanger 12-EUR sur Relay"), false, "dash then currency leaves an isolated number");
   assert.equal(ok("utiliser 1inch puis Layer3 sur 0G"), true, "digits inside a name stay");
+  assert.equal(ok("echanger 5cro sur Relay"), false, "glued ticker in lowercase");
+  assert.equal(ok("echanger EUR12 sur Relay"), false, "currency before the number");
+  assert.equal(ok("echanger 12 euros sur Relay"), false, "isolated number before a plural currency");
+  assert.equal(ok("echanger 12euros sur Relay"), false, "glued plural currency");
+  assert.equal(ok("echanger 12k sur Relay"), false, "glued magnitude");
+  assert.equal(ok("echanger ١٢ sur Relay"), false, "non-ASCII digits are numbers too");
+  assert.equal(ok("vendre AAVE puis acheter CRO sur Jumper"), true, "plain tickers without a number stay");
   assert.equal(ok(["a"]), false, "not a string");
   assert.equal(notifyBodySchema.safeParse({ ...BASE_BODY, route: ["echanger 12EUR"] }).success, false, "route gets the glued rule too");
 });

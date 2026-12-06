@@ -43,14 +43,17 @@ const lineName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,59}$/);
 // standing alone ("12 EUR") and no number glued to a currency or an uppercase ticker ("12EUR", "5ETH", "10€");
 // digits inside a name ("1inch", "Layer3", "0G") stay. Best-effort guard against an accidental leak from the
 // workbook, not proof: the workbook is trusted and chooses the wording.
+// Currencies and tickers a number may be glued to ("12eur", "5cro", "12k", "eur12"); the plain forms are caught by "amount".
+const GLUED_UNITS = "eur(?:os?)?|usd|usdt|usdc|btc|eth|xmr|sol|cro|bnb";
 const plainText = (max: number) => z.string()
   .regex(new RegExp(`^[\\p{L}\\p{N}][\\p{L}\\p{N} ._()&+,'-]{0,${max - 1}}$`, "u"))
   .refine((s) => !/0x[0-9a-f]{6,}/i.test(s), "address")
-  .refine((s) => !/\d{1,3}(?:\.\d{1,3}){3}/.test(s), "ipv4")
+  .refine((s) => !/\p{Nd}{1,3}(?:\.\p{Nd}{1,3}){3}/u.test(s), "ipv4")
   .refine((s) => !/[\p{L}\p{N}-]+\.\p{L}{2,}/u.test(s), "domain")
   .refine((s) => !/[\p{L}\p{N}_-]{25,}/u.test(s), "identifier")
-  .refine((s) => !/\d{3,}|\d[.,]\d|(?<![\p{L}\p{N}])\d+(?![\p{L}\p{N}])/u.test(s), "amount")
-  .refine((s) => !/\d\s?[€$£]|\d[A-Z]{2,}/.test(s) && !/\d(?:eur|usd|usdt|usdc|btc|eth)\b/i.test(s), "glued amount");
+  .refine((s) => !/\p{Nd}{3,}|\p{Nd}[.,]\p{Nd}|(?<![\p{L}\p{N}])\p{Nd}+(?![\p{L}\p{N}])/u.test(s), "amount")
+  .refine((s) => !/\p{Nd}\s?[€$£]|\p{Nd}\p{Lu}{2,}/u.test(s)
+    && !new RegExp(`\\p{Nd}(?:${GLUED_UNITS}|[km])(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])(?:${GLUED_UNITS})\\p{Nd}`, "iu").test(s), "glued amount");
 const routeStep = plainText(140);
 
 export const notifyBodySchema = z.union([

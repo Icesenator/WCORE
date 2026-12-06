@@ -85,6 +85,14 @@ const ORDER_TYPES = {
   ],
 } as const;
 
+/**
+ * `extraData` of an EVM order is the ABI encoding of `fillContract`, the contract that settles the order on that chain.
+ * Every EVM order of Relay's documentation (docs.relay.link llms-full.txt: all EVM outputs and refunds of the ten published
+ * examples, on ethereum, base, optimism and arbitrum) carries this one value. Any other value is refused: an arbitrary
+ * fill contract is not something the order id lets WCORE verify, so it must come from a list, not from the quote.
+ */
+export const RELAY_FILL_EXTRA_DATA = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
+
 const KNOWN_SLUGS: ReadonlySet<string> = new Set(Object.values(RELAY_PROTOCOL_CHAINS));
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const BYTES = /^0x(?:[0-9a-fA-F]{2})*$/;
@@ -237,8 +245,21 @@ export function checkRelayOrder(order: RelayOrder | null | undefined, want: Rela
   if (data.inputs.length !== 1) return "inputs";
   const input = data.inputs[0]!;
   if (input.payment.chainId !== from || input.payment.currency !== want.fromToken.toLowerCase() || BigInt(input.payment.amount) !== BigInt(want.amountRaw)) return "input payment";
-  // A refund can only go back to the wallet that paid, on the departure chain.
-  if (input.refunds.length < 1 || input.refunds.some((r) => r.chainId !== from || r.recipient !== user)) return "refund";
+  // Relay publishes one refund per chain of the route (departure and arrival), all to the wallet. A refund goes only to the
+  // wallet that paid, in the currency of its own chain's leg (sent token on departure, received token on arrival), under the
+  // settlement contract, with a deadline that does not end before the order's, and no floor above the amount at stake.
+  if (input.refunds.length < 1 || input.refunds.length > 2) return "refund";
+  const refundChains = new Set(input.refunds.map((r) => r.chainId));
+  if (refundChains.size !== input.refunds.length || !refundChains.has(from)) return "refund";
+  for (const r of input.refunds) {
+    const departure = r.chainId === from;
+    if (!departure && r.chainId !== to) return "refund chain";
+    if (r.recipient !== user) return "refund recipient";
+    if (r.currency !== (departure ? want.fromToken : want.toToken).toLowerCase()) return "refund currency";
+    if (r.extraData !== RELAY_FILL_EXTRA_DATA) return "refund extraData";
+    if (BigInt(r.minimumAmount) > (departure ? BigInt(want.amountRaw) : BigInt(data.output.payments[0]?.expectedAmount ?? "0"))) return "refund minimum";
+    if (r.deadline * 1000 <= want.now || r.deadline < data.output.deadline) return "refund deadline";
+  }
 
   const out = data.output;
   if (out.chainId !== to) return "output chain";
@@ -250,6 +271,7 @@ export function checkRelayOrder(order: RelayOrder | null | undefined, want: Rela
   if (BigInt(pay.minimumAmount) <= 0n || BigInt(pay.minimumAmount) > BigInt(pay.expectedAmount)) return "output minimum";
   // No call may run on the arrival chain, and no fee line may hide in the order.
   if (out.calls.length !== 0) return "output calls";
+  if (out.extraData !== RELAY_FILL_EXTRA_DATA) return "output extraData";
   if (data.fees.length !== 0) return "fees";
   if (out.deadline * 1000 <= want.now) return "expired";
   return null;

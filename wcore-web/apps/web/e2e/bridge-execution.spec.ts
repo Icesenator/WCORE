@@ -19,6 +19,8 @@ const pad = (hex: string) => hex.replace(/^0x/, "").toLowerCase().padStart(64, "
 const depositNative = (depositor: string, id: string) => `0x49290c1c${pad(depositor)}${pad(id)}`;
 const depositErc20 = (depositor: string, token: string, amount: bigint, id: string) => `0xe8017952${pad(depositor)}${pad(token)}${pad(amount.toString(16))}${pad(id)}`;
 
+const FILL = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
+
 /** The order Relay would commit to for this route (its hash is pinned against Relay's SDK in packages/shared). */
 function orderFor(fromToken: string, toToken: string, amount: string) {
   const orderData = {
@@ -26,8 +28,8 @@ function orderFor(fromToken: string, toToken: string, amount: string) {
     solverChainId: "base",
     solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
     salt: "0x" + "11".repeat(32),
-    inputs: [{ payment: { chainId: "base", currency: fromToken, amount, weight: "1" }, refunds: [{ chainId: "base", recipient: USER, currency: fromToken, minimumAmount: amount, deadline: 4102444800, extraData: "0x" }] }],
-    output: { chainId: "arbitrum", payments: [{ recipient: USER, currency: toToken, minimumAmount: "9800000", expectedAmount: "9990000" }], calls: [], deadline: 4102444800, extraData: "0x" },
+    inputs: [{ payment: { chainId: "base", currency: fromToken, amount, weight: "1" }, refunds: [{ chainId: "base", recipient: USER, currency: fromToken, minimumAmount: "0", deadline: 4102444800, extraData: FILL }, { chainId: "arbitrum", recipient: USER, currency: toToken, minimumAmount: "0", deadline: 4102444800, extraData: FILL }] }],
+    output: { chainId: "arbitrum", payments: [{ recipient: USER, currency: toToken, minimumAmount: "9800000", expectedAmount: "9990000" }], calls: [], deadline: 4102444800, extraData: FILL },
     fees: [],
   };
   return { orderId: relayOrderId(orderData)!, orderData };

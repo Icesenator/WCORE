@@ -9,7 +9,8 @@ export const DIAMOND = LIFI_DIAMONDS[8453]!;
 export const DEPOSITORY = RELAY_DEPOSITORIES[8453]!;
 
 /** The order Relay would commit to for these values (the hash is pinned against Relay's SDK in packages/shared). */
-export function orderFor(p: { fromChainId: number; toChainId: number; fromToken: string; toToken: string; amountRaw: string; user: string; toAmountMinRaw: string; toAmountRaw: string }): RelayOrder {
+export const FILL = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
+function orderFor(p: { fromChainId: number; toChainId: number; fromToken: string; toToken: string; amountRaw: string; user: string; toAmountMinRaw: string; toAmountRaw: string }): RelayOrder {
   const from = RELAY_PROTOCOL_CHAINS[p.fromChainId]!;
   const to = RELAY_PROTOCOL_CHAINS[p.toChainId]!;
   const orderData = {
@@ -17,8 +18,8 @@ export function orderFor(p: { fromChainId: number; toChainId: number; fromToken:
     solverChainId: from,
     solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
     salt: "0x" + "11".repeat(32),
-    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: p.amountRaw, deadline: 4_102_444_800, extraData: "0x" }] }],
-    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 4_102_444_800, extraData: "0x" },
+    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: "0", deadline: 4_102_444_800, extraData: FILL }, { chainId: to, recipient: p.user, currency: p.toToken, minimumAmount: "0", deadline: 4_102_444_800, extraData: FILL }] }],
+    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 4_102_444_800, extraData: FILL },
     fees: [] as never[],
   };
   return { orderId: relayOrderId(orderData)!, orderData };

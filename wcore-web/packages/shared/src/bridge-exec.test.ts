@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { LIFI_DIAMONDS, RELAY_DEPOSITORIES, RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
-import { relayOrderId, type RelayOrder } from "./bridge-relay-order";
+import { readFileSync } from "node:fs";
+
+import { checkRelayOrder, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
 import {
   buildAllowanceData,
   buildApproveData,
@@ -27,6 +29,7 @@ const LIFI_ETH_DATA =
 const LIFI_USDC_DATA =
   "0x17917a4e0000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000022000000000000000000000000000000000000000000000000000000000000004201b0144422fede8b448de05cf80af8a68cc1b0b12ac37a62e756140e8eb4b8515000000000000000000000000000000000000000000000000000000000000014000000000000000000000000000000000000000000000000000000000000001800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000000000009834d8000000000000000000000000000000000000000000000000000000000000a4b100000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000f706f6c796d65725374616e646172640000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000577636f726500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000020000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913000000000000000000000000000000000000000000000000000000000098968000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000a4332d746b000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda0291300000000000000000000000000000000000000000000000000000000000000400000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b00000000000000000000000000000000000000000000000000000000000061a800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007d0000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000000000000000e00000000000000000000000000000000000000000000000000000000000000000";
 /** The order Relay would commit to for these values (a recorded layout; its hash is pinned against the SDK in bridge-relay-order.test.ts). */
+const FILL = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
 function orderFor(p: { fromChainId: number; toChainId: number; fromToken: string; toToken: string; amountRaw: string; user: string; toAmountMinRaw: string; toAmountRaw: string }): RelayOrder {
   const from = RELAY_PROTOCOL_CHAINS[p.fromChainId]!;
   const to = RELAY_PROTOCOL_CHAINS[p.toChainId]!;
@@ -35,8 +38,8 @@ function orderFor(p: { fromChainId: number; toChainId: number; fromToken: string
     solverChainId: from,
     solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
     salt: "0x" + "11".repeat(32),
-    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: p.amountRaw, deadline: 4_102_444_800, extraData: "0x" }] }],
-    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 4_102_444_800, extraData: "0x" },
+    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: "0", deadline: 4_102_444_800, extraData: FILL }, { chainId: to, recipient: p.user, currency: p.toToken, minimumAmount: "0", deadline: 4_102_444_800, extraData: FILL }] }],
+    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 4_102_444_800, extraData: FILL },
     fees: [] as never[],
   };
   return { orderId: relayOrderId(orderData)!, orderData };
@@ -383,4 +386,82 @@ describe("relayOrderId follows the published SDK", () => {
     o.salt = BigInt(o.salt).toString();
     return relayOrderId(o);
   }
+});
+
+describe("orders published by Relay's documentation", () => {
+  // Real examples (docs.relay.link): the ids are the documentation's own, which Relay's SDK reproduces.
+  const docs = (JSON.parse(readFileSync(new URL("./fixtures/relay-doc-orders.json", import.meta.url), "utf8")) as { orders: RelayOrder[] }).orders;
+  const chainId = (slug: string) => Number(Object.entries(RELAY_PROTOCOL_CHAINS).find(([, v]) => v === slug)![0]);
+  const wantFor = (o: RelayOrder, over: Partial<RelayOrderExpectation> = {}): RelayOrderExpectation => {
+    const d = o.orderData;
+    const pay = d.output.payments[0]!;
+    return {
+      fromChainId: chainId(d.inputs[0]!.payment.chainId),
+      toChainId: chainId(d.output.chainId),
+      fromToken: d.inputs[0]!.payment.currency,
+      toToken: pay.currency,
+      amountRaw: d.inputs[0]!.payment.amount,
+      user: pay.recipient,
+      toAmountMinRaw: pay.minimumAmount,
+      toAmountRaw: pay.expectedAmount,
+      depositId: o.orderId,
+      now: (d.output.deadline - 600) * 1000,
+      ...over,
+    };
+  };
+  const tamper = (o: RelayOrder, change: (d: RelayOrder["orderData"]) => void): RelayOrder => {
+    const orderData = structuredClone(o.orderData);
+    change(orderData);
+    return { orderId: relayOrderId(orderData) ?? "0x" + "ee".repeat(32), orderData };
+  };
+
+  it("the hash of each documented order is the documented id", () => {
+    expect(docs.length).toBe(4);
+    for (const o of docs) expect(relayOrderId(o.orderData)).toBe(o.orderId.toLowerCase());
+  });
+
+  it("the real orders pass (native and token routes), and the fill contract is the one they all carry", () => {
+    for (const o of docs) {
+      expect(checkRelayOrder(o, wantFor(o))).toBeNull();
+      expect(o.orderData.output.extraData).toBe(RELAY_FILL_EXTRA_DATA);
+    }
+  });
+
+  it("another fill contract, anywhere, is refused even when the hash is recomputed", () => {
+    const evil = "0x000000000000000000000000000000000000000000000000000000000000beef";
+    for (const o of docs) {
+      expect(checkRelayOrder(tamper(o, (d) => { d.output.extraData = evil; }), wantFor(o, { depositId: tamper(o, (d) => { d.output.extraData = evil; }).orderId }))).toBe("output extraData");
+      for (const i of [0, 1]) {
+        const t = tamper(o, (d) => { d.inputs[0]!.refunds[i]!.extraData = evil; });
+        expect(checkRelayOrder(t, wantFor(o, { depositId: t.orderId }))).toBe("refund extraData");
+        const empty = tamper(o, (d) => { d.inputs[0]!.refunds[i]!.extraData = "0x"; });
+        expect(checkRelayOrder(empty, wantFor(o, { depositId: empty.orderId }))).toBe("refund extraData");
+      }
+      const none = tamper(o, (d) => { d.output.extraData = "0x"; });
+      expect(checkRelayOrder(none, wantFor(o, { depositId: none.orderId }))).toBe("output extraData");
+    }
+  });
+
+  it("refund conditions that could cost the user are refused even when the hash is recomputed", () => {
+    const o = docs[2]!; // USDC on Base to USDT on Arbitrum: refunds in two different currencies
+    const refused = (change: (d: RelayOrder["orderData"]) => void, label: string) => {
+      const t = tamper(o, change);
+      expect(checkRelayOrder(t, wantFor(o, { depositId: t.orderId }))).toBe(label);
+    };
+    const junk = "0x000000000000000000000000000000000000bEEF";
+    refused((d) => { d.inputs[0]!.refunds[0]!.currency = junk; }, "refund currency"); // another token back on the departure chain
+    refused((d) => { d.inputs[0]!.refunds[1]!.currency = NATIVE; }, "refund currency"); // another token on the arrival chain
+    refused((d) => { d.inputs[0]!.refunds[0]!.minimumAmount = "100000001"; }, "refund minimum"); // a floor above what was sent
+    refused((d) => { d.inputs[0]!.refunds[1]!.minimumAmount = "99999999999999999999"; }, "refund minimum");
+    refused((d) => { d.inputs[0]!.refunds[0]!.deadline = 0; }, "refund deadline"); // a null deadline
+    refused((d) => { d.inputs[0]!.refunds[1]!.deadline = d.output.deadline - 1; }, "refund deadline"); // ends before the order
+    refused((d) => { d.inputs[0]!.refunds[0]!.recipient = junk; }, "refund recipient");
+    refused((d) => { d.inputs[0]!.refunds[1]!.chainId = "optimism"; }, "refund chain"); // a chain that is not part of the route
+    refused((d) => { d.inputs[0]!.refunds.push({ ...d.inputs[0]!.refunds[0]! }); }, "refund"); // three refunds
+    refused((d) => { d.inputs[0]!.refunds = [d.inputs[0]!.refunds[1]!]; }, "refund"); // none on the departure chain
+    refused((d) => { d.inputs[0]!.refunds[1]!.chainId = "base"; }, "refund"); // the same chain twice
+    // zero floors and deadlines equal to the order's are what Relay really sends: they pass
+    expect(checkRelayOrder(o, wantFor(o))).toBeNull();
+    expect(o.orderData.inputs[0]!.refunds.every((r) => r.minimumAmount === "0" && r.deadline === o.orderData.output.deadline)).toBe(true);
+  });
 });

@@ -1,5 +1,5 @@
 {
-  "_note": "Real POST https://api.relay.link/quote/v2 answer of 2026-12-06 (neutral addresses), converted by hand to the documented /quote/v3 layout (steps[].data, top-level requestId, fees = old expandedPriceImpact). /quote/v3 needs a key and was never seen live. The protocol.v2 block follows the documented layout (docs.relay.link, Input Validation); its order id is computed by @relay-protocol/settlement-sdk 0.0.164 getOrderId and written into the deposit calldata. Never seen live.",
+  "_note": "Real POST https://api.relay.link/quote/v2 answer of 2026-12-06 (neutral addresses), converted by hand to the documented /quote/v3 layout (steps[].data, top-level requestId, fees = old expandedPriceImpact). /quote/v3 needs a key and was never seen live. The protocol.v2 block follows the layout of the real examples of docs.relay.link (two refunds, one per chain, zero minimum, the settlement contract as extraData); its order id is computed by @relay-protocol/settlement-sdk 0.0.164 getOrderId and written into the deposit calldata. Never seen live.",
   "requestId": "0x1796556686c1437987dfec12c2764b48b7449760fcc9f1e80b467c9063c6cf68",
   "steps": [
     {
@@ -9,7 +9,7 @@
       "data": {
         "from": "0x000000000000000000000000000000000000dEaD",
         "to": "0x4cd00e387622c35bddb9b4c962c136462338bc31",
-        "data": "0x49290c1c000000000000000000000000000000000000000000000000000000000000deadd27d301a91aa46f013f49b22a7dd0bb570ed00add1699a29a06bec555699a3c0",
+        "data": "0x49290c1c000000000000000000000000000000000000000000000000000000000000dead103d1b592b6e05169763103a7261b92bc982b177181ed13d689e3e2d5dc68ac1",
         "value": "10000000000000000",
         "chainId": 8453
       }
@@ -71,7 +71,7 @@
   },
   "protocol": {
     "v2": {
-      "orderId": "0xd27d301a91aa46f013f49b22a7dd0bb570ed00add1699a29a06bec555699a3c0",
+      "orderId": "0x103d1b592b6e05169763103a7261b92bc982b177181ed13d689e3e2d5dc68ac1",
       "hubType": "onchain",
       "orderData": {
         "version": "v1",
@@ -91,9 +91,17 @@
                 "chainId": "base",
                 "recipient": "0x000000000000000000000000000000000000dEaD",
                 "currency": "0x0000000000000000000000000000000000000000",
-                "minimumAmount": "10000000000000000",
+                "minimumAmount": "0",
                 "deadline": 4102444800,
-                "extraData": "0x"
+                "extraData": "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f"
+              },
+              {
+                "chainId": "arbitrum",
+                "recipient": "0x000000000000000000000000000000000000dEaD",
+                "currency": "0x0000000000000000000000000000000000000000",
+                "minimumAmount": "0",
+                "deadline": 4102444800,
+                "extraData": "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f"
               }
             ]
           }
@@ -110,7 +118,7 @@
           ],
           "calls": [],
           "deadline": 4102444800,
-          "extraData": "0x"
+          "extraData": "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f"
         },
         "fees": []
       },

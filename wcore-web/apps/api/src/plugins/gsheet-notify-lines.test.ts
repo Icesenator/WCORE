@@ -109,7 +109,10 @@ test("the route is a closed shape: 1 to 3 plain steps, accents allowed, no link 
   assert.equal(ok(["reference abcdefghijkl-mnopqrstuvwx-yzabcdefghij"]), false, "long dashed identifier");
   assert.equal(ok(["echanger 123,45 EUR sur Relay"]), false, "amount");
   assert.equal(ok(["echanger 250 EUR sur Relay"]), false, "whole amount");
-  assert.equal(ok(["utiliser Relay puis Jumper (2 etapes)"]), true, "small numbers are plain text");
+  assert.equal(ok(["echanger 12 EUR sur Relay"]), false, "small amount");
+  assert.equal(ok(["echanger 5 ETH sur Jumper"]), false, "small amount in a ticker");
+  assert.equal(ok(["echanger (12 EUR) sur Relay"]), false, "amount in parentheses");
+  assert.equal(ok(["utiliser 1inch puis Layer3 sur 0G"]), true, "digits inside a name are plain text");
   assert.equal(ok(["identifiant " + "a".repeat(25)]), false, "long identifier");
   assert.equal(ok(["ligne\nsuivante"]), false, "control character");
   assert.equal(ok(["<b>x</b>"]), false, "markup");

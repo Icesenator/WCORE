@@ -77,7 +77,7 @@ function base(request: GuardContext["request"], over: Partial<PreparedBridge>): 
   };
 }
 
-const lifiNative = (over: Partial<PreparedBridge> = {}) => base(NATIVE_REQ, { steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000")], ...over });
+const lifiNative = (over: Partial<PreparedBridge> = {}) => base(NATIVE_REQ, { steps: [step("bridge", DIAMOND, LIFI_ETH_DATA, "10000000000000000")], ...over });
 const relayNative = (over: Partial<PreparedBridge> = {}) =>
   base(NATIVE_REQ, { provider: "relay", tool: "relay", includedSteps: null, includedFeesRaw: "0", steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000")], ...over });
 const relayUsdc = (over: Partial<PreparedBridge> = {}) =>
@@ -103,15 +103,6 @@ const lifiUsdc = (over: Partial<PreparedBridge> = {}) =>
     ...over,
   });
 
-/** Replace word `index` (counted after the 4-byte selector) of a calldata string. */
-function setWord(data: string, index: number, word: string): string {
-  const at = 10 + index * 64;
-  return data.slice(0, at) + word + data.slice(at + 64);
-}
-const addrWord = (address: string) => address.slice(2).toLowerCase().padStart(64, "0");
-const uintWord = (value: bigint) => value.toString(16).padStart(64, "0");
-// word index of the BridgeData fields in the recorded calldata (tuple starts at word 3)
-const W = { sending: 7, receiver: 8, min: 9, dest: 10, swaps: 11, destCall: 12 };
 
 const reasonsOf = (result: ReturnType<typeof checkPrepared>) => (result.ok ? [] : result.reasons);
 
@@ -258,8 +249,8 @@ describe("hostile transactions are all refused", () => {
   });
 
   it("garbage data, truncated data, and an unknown provider", () => {
-    for (const data of ["0x", "0x1234", "0xzz", "0x4c279d6b", "0x4c279d6b" + "00".repeat(33), RELAY_NATIVE_DATA.slice(0, 400), setWord(RELAY_NATIVE_DATA, 0, uintWord(7n)), setWord(RELAY_NATIVE_DATA, 0, uintWord(2n ** 200n))]) {
-      expect(checkPrepared(relayNative({ steps: [step("bridge", DIAMOND, data, "10000000000000000")] }), ctxFor(NATIVE_REQ)).ok).toBe(false);
+    for (const data of ["0x", "0x1234", "0xzz", "0x49290c1c", "0x49290c1c" + "00".repeat(33), RELAY_NATIVE_DATA.slice(0, 40), RELAY_NATIVE_DATA + "00".repeat(32)]) {
+      expect(checkPrepared(relayNative({ steps: [step("deposit", DEPOSITORY, data, "10000000000000000")] }), ctxFor(NATIVE_REQ)).ok).toBe(false);
     }
     expect(checkPrepared(relayNative({ steps: [step("deposit", DEPOSITORY, "0xdeadbeef", "10000000000000000")] }), ctxFor(NATIVE_REQ)).ok).toBe(false);
     expect(checkPrepared({ ...relayNative(), provider: "other" as never }, ctxFor(NATIVE_REQ))).toEqual({ ok: false, reasons: ["provider_unknown"] });

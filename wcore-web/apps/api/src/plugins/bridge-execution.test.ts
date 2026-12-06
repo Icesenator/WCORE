@@ -21,7 +21,6 @@ const registry = [
 const USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const USDC_ARB = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
 const body = { provider: "lifi", fromChainId: 8453, toChainId: 42161, fromToken: USDC_BASE, toToken: USDC_ARB, amountRaw: "10000000", user: USER };
-const setWord = (data: string, index: number, word: string) => data.slice(0, 10 + index * 64) + word + data.slice(10 + index * 64 + 64);
 
 /** A provider-like fetch: chain lists and the recorded quote, nothing else. */
 function providerFetch(quote: unknown, seen: string[] = [], toSymbol = "USDC") {

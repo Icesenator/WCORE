@@ -12,6 +12,12 @@ describe("getApiConfig", () => {
     assert.deepEqual([blank.lifiApiKey, blank.bridgeRelayApiKey], [undefined, undefined]);
   });
 
+  it("keeps bridge execution off unless the flag is exactly true", () => {
+    const flag = (value?: string) => getApiConfig({ NODE_ENV: "development", ...(value === undefined ? {} : { BRIDGE_EXECUTION_ENABLED: value }) }).integrations.bridgeExecutionEnabled;
+    assert.deepEqual([flag(), flag(""), flag("false"), flag("1"), flag("yes"), flag("tru")], [false, false, false, false, false, false]);
+    assert.deepEqual([flag("true"), flag(" TRUE ")], [true, true]);
+  });
+
   it("uses development defaults without requiring JWT_SECRET", () => {
     const config = getApiConfig({ NODE_ENV: "development" });
 

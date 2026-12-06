@@ -9,10 +9,13 @@ import {
   type BridgeProviderResult,
   type BridgeQuoteRequest,
   type BridgeToken,
+  type OutboundLink,
 } from "@wcore/shared";
 
 import { getApiUrl } from "../../lib/api";
 import { formatReceived, minutesLabel, noKnownRoute, quoteKey, statusMessage, visibleResults } from "../../lib/bridge";
+import type { PendingBridge } from "../../lib/bridge-pending";
+import { BridgeExecute, BridgeTracker, loadTracked } from "./BridgeExecute";
 
 const PROVIDER_NAMES = { lifi: "LI.FI", relay: "Relay" } as const;
 const TERMS = [
@@ -111,7 +114,16 @@ function TokenSelect({ label, list, value, onChange }: { label: string; list: Re
   );
 }
 
-function Results({ results, token }: { results: BridgeProviderResult[]; token: BridgeToken }) {
+/** What the lot 2 button needs; absent while execution is off (nothing extra is shown then). */
+interface Exec {
+  request: BridgeQuoteRequest;
+  fromToken: BridgeToken;
+  amountText: string;
+  links: OutboundLink[];
+  onTracked: (entries: PendingBridge[]) => void;
+}
+
+function Results({ results, token, exec }: { results: BridgeProviderResult[]; token: BridgeToken; exec: Exec | null }) {
   return (
     <div className="space-y-3">
       {results.map((r) => (
@@ -137,6 +149,18 @@ function Results({ results, token }: { results: BridgeProviderResult[]; token: B
                   ))}
                 </ul>
               )}
+              {exec && r.provider === "relay" && (
+                <BridgeExecute
+                  provider={r.provider}
+                  tool={route.tool}
+                  request={exec.request}
+                  fromToken={exec.fromToken}
+                  toToken={token}
+                  amountText={exec.amountText}
+                  links={exec.links}
+                  onTracked={exec.onTracked}
+                />
+              )}
             </div>
           ))}
         </div>
@@ -156,6 +180,22 @@ export function BridgeClient() {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
   const latest = useRef(0);
+  // Lot 2 is switched on by the API, never by the build: the kill switch needs no deployment of the site.
+  const [executionEnabled, setExecutionEnabled] = useState(false);
+  const [tracked, setTracked] = useState<PendingBridge[]>([]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch(`${getApiUrl()}/api/bridge/config`, { signal: abort.signal })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = (await res.json()) as { executionEnabled?: unknown };
+        setExecutionEnabled(body.executionEnabled === true);
+        if (body.executionEnabled === true) setTracked(loadTracked());
+      })
+      .catch(() => {});
+    return () => abort.abort();
+  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -214,7 +254,11 @@ export function BridgeClient() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
       <h1 className="text-2xl font-bold">Bridge</h1>
-      <p className="mb-6 text-sm text-muted">Find a way between two chains. Quotes only: nothing is signed here.</p>
+      <p className="mb-6 text-sm text-muted">
+        {executionEnabled
+          ? "Find a way between two chains and run it from your wallet. You sign every transaction yourself; WCORE never holds your funds or keys."
+          : "Find a way between two chains. Quotes only: nothing is signed here."}
+      </p>
 
       {coverageFailed && <p className="text-sm text-muted">Chain list unavailable. Reload the page to try again.</p>}
       {!coverage && !coverageFailed && <p className="text-sm text-muted">Loading chains…</p>}
@@ -244,9 +288,16 @@ export function BridgeClient() {
           </button>
 
           {error && <p className="text-sm text-muted">{error}</p>}
-          {toToken && results.length > 0 && <Results results={results} token={toToken} />}
+          {toToken && results.length > 0 && (
+            <Results
+              results={results}
+              token={toToken}
+              exec={executionEnabled && request && fromToken ? { request, fromToken, amountText: amount.trim(), links, onTracked: setTracked } : null}
+            />
+          )}
 
           {from && to && from !== to && noKnownRoute(links.length, coverage.stale, results) && <p className="text-sm">No known route for this pair</p>}
+          {executionEnabled && <BridgeTracker entries={tracked} />}
           {links.length > 0 && (
             <div>
               <h2 className="mb-2 font-semibold">Other ways</h2>
@@ -265,7 +316,10 @@ export function BridgeClient() {
       )}
 
       <p className="mt-6 text-xs text-muted">
-        Quotes come from third-party services. Using them or following an outbound link is subject to their terms. WCORE adds no fee and asks for no signature on this page.{" "}
+        Quotes come from third-party services. Using them or following an outbound link is subject to their terms.{" "}
+        {executionEnabled
+          ? "Running a route here sends your transaction to the provider's contract: their terms apply, and any WCORE fee is shown in the summary before you sign."
+          : "WCORE adds no fee and asks for no signature on this page."}{" "}
         {TERMS.map(([name, url]) => (
           <a key={name} className="mr-2 underline" href={url} target="_blank" rel="noopener noreferrer">
             {name} terms

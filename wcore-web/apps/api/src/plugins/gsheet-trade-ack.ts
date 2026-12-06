@@ -83,10 +83,10 @@ export function maskAckUrl(url: unknown): string {
   // at all, is never logged beyond its visible prefix, whatever the encoding of its separators.
   // Also suspicious: anything still encoded after the passes, or a control, format or non-ASCII
   // character (a null byte, tab or soft hyphen could split the route name).
-  const routeHit = decodedFull === null || decodedFull.toLowerCase().includes("trade-ack")
+  const routeHit = decodedFull === null || /trade-ack|bridge\/status/i.test(decodedFull)
     || decodedFull.includes("%") || /[^\x21-\x7e]/.test(decodedFull);
   // The query starts at the first "?" or at an encoded one (%3F, %253F): when in doubt the cut is earlier.
-  // A URL naming the route is never logged at all: nothing of it (prefix included) can carry the token.
+  // A URL naming the route (or /api/bridge/status, whose query holds a wallet address and transaction references) is never logged at all: nothing of it (prefix included) can carry the token.
   if (routeHit) return "[masked]";
   const q = full.search(/\?|%3f|%253f/i);
   if (q < 0) return full;

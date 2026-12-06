@@ -6,11 +6,14 @@ import { checkPrepared, type PreparedBridge } from "@wcore/shared";
 
 import { createLifiAdapter } from "../bridge/lifi.js";
 import { createRelayAdapter } from "../bridge/relay.js";
-import { noExecution } from "../bridge/test-support.js";
+import { noExecution, withFreshDeadline } from "../bridge/test-support.js";
 import type { ProviderAdapter } from "../bridge/types.js";
 import { bridgePlugin, type BridgePluginDeps } from "./bridge.js";
 
-const fx = (name: string) => JSON.parse(readFileSync(new URL(`../bridge/fixtures/${name}`, import.meta.url), "utf8"));
+const fx = (name: string) => {
+  const quote = JSON.parse(readFileSync(new URL(`../bridge/fixtures/${name}`, import.meta.url), "utf8"));
+  return quote.protocol ? withFreshDeadline(quote) : quote;
+};
 const ZERO = "0x0000000000000000000000000000000000000000";
 const USER = "0x000000000000000000000000000000000000dEaD";
 const SECRET = "SECRET-KEY-VALUE";

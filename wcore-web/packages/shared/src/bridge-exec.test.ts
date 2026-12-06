@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LIFI_DIAMONDS, RELAY_DEPOSITORIES, RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
 import { readFileSync } from "node:fs";
 
-import { checkRelayOrder, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
+import { checkRelayOrder, ORDER_MAX_LIFETIME_SEC, ORDER_MIN_REMAINING_SEC, REFUND_MAX_EXTRA_SEC, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
 import {
   buildAllowanceData,
   buildApproveData,
@@ -38,8 +38,8 @@ function orderFor(p: { fromChainId: number; toChainId: number; fromToken: string
     solverChainId: from,
     solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
     salt: "0x" + "11".repeat(32),
-    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: "0", deadline: 4_102_444_800, extraData: FILL }, { chainId: to, recipient: p.user, currency: p.toToken, minimumAmount: "0", deadline: 4_102_444_800, extraData: FILL }] }],
-    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 4_102_444_800, extraData: FILL },
+    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: "0", deadline: 1_800_000_600, extraData: FILL }, { chainId: to, recipient: p.user, currency: p.toToken, minimumAmount: "0", deadline: 1_800_000_600, extraData: FILL }] }],
+    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 1_800_000_600, extraData: FILL },
     fees: [] as never[],
   };
   return { orderId: relayOrderId(orderData)!, orderData };
@@ -463,5 +463,73 @@ describe("orders published by Relay's documentation", () => {
     // zero floors and deadlines equal to the order's are what Relay really sends: they pass
     expect(checkRelayOrder(o, wantFor(o))).toBeNull();
     expect(o.orderData.inputs[0]!.refunds.every((r) => r.minimumAmount === "0" && r.deadline === o.orderData.output.deadline)).toBe(true);
+  });
+});
+
+describe("deadlines, versions and unreadable expectations (review of 2026-12-06)", () => {
+  const docs = (JSON.parse(readFileSync(new URL("./fixtures/relay-doc-orders.json", import.meta.url), "utf8")) as { orders: RelayOrder[] }).orders;
+  const o = docs[0]!; // native, Base to Optimism
+  const d = o.orderData;
+  const want = (over: Partial<RelayOrderExpectation> = {}): RelayOrderExpectation => ({
+    fromChainId: 8453, toChainId: 10, fromToken: NATIVE, toToken: NATIVE, amountRaw: d.inputs[0]!.payment.amount, user: d.output.payments[0]!.recipient,
+    toAmountMinRaw: d.output.payments[0]!.minimumAmount, toAmountRaw: d.output.payments[0]!.expectedAmount, depositId: o.orderId, now: (d.output.deadline - 600) * 1000, ...over,
+  });
+  const sealed = (change: (x: RelayOrder["orderData"]) => void) => {
+    const orderData = structuredClone(d);
+    change(orderData);
+    const orderId = relayOrderId(orderData) ?? "0x" + "ee".repeat(32);
+    return { order: { orderId, orderData }, over: { depositId: orderId } };
+  };
+
+  it("the order as Relay publishes it passes with a margin, and the constants are what the review asked for", () => {
+    expect(checkRelayOrder(o, want())).toBeNull();
+    expect(RELAY_FILL_EXTRA_DATA).toBe(RELAY_FILL_EXTRA_DATA.toLowerCase());
+    expect(ORDER_MIN_REMAINING_SEC).toBeGreaterThanOrEqual(60);
+    expect(ORDER_MAX_LIFETIME_SEC).toBe(86_400);
+    expect(REFUND_MAX_EXTRA_SEC).toBe(7 * 86_400);
+  });
+
+  it("an order about to expire, or open until 2106, is refused", () => {
+    expect(checkRelayOrder(o, want({ now: (d.output.deadline - 1) * 1000 }))).toBe("refund deadline"); // 1 s left: the refunds end with it
+    expect(checkRelayOrder(o, want({ now: (d.output.deadline - ORDER_MIN_REMAINING_SEC + 1) * 1000 }))).toBe("refund deadline");
+    expect(checkRelayOrder(o, want({ now: (d.output.deadline - ORDER_MIN_REMAINING_SEC) * 1000 }))).toBeNull();
+    const far = sealed((x) => { x.output.deadline = 4_294_967_295; for (const r of x.inputs[0]!.refunds) r.deadline = 4_294_967_295; });
+    expect(checkRelayOrder(far.order, want(far.over))).toBe("deadline too far");
+    const dayAndMore = sealed((x) => { x.output.deadline += ORDER_MAX_LIFETIME_SEC; for (const r of x.inputs[0]!.refunds) r.deadline = x.output.deadline; });
+    expect(checkRelayOrder(dayAndMore.order, want(dayAndMore.over))).toBe("deadline too far");
+    const expired = sealed((x) => { x.output.deadline = 1; for (const r of x.inputs[0]!.refunds) r.deadline = 1; });
+    expect(checkRelayOrder(expired.order, want(expired.over))).toBe("refund deadline");
+  });
+
+  it("a refund that stays open for weeks after the order, or ends before it, is refused", () => {
+    const long = sealed((x) => { x.inputs[0]!.refunds[1]!.deadline = x.output.deadline + REFUND_MAX_EXTRA_SEC + 1; });
+    expect(checkRelayOrder(long.order, want(long.over))).toBe("refund deadline");
+    const okLater = sealed((x) => { x.inputs[0]!.refunds[1]!.deadline = x.output.deadline + 3600; });
+    expect(checkRelayOrder(okLater.order, want(okLater.over))).toBeNull();
+    const early = sealed((x) => { x.inputs[0]!.refunds[0]!.deadline = x.output.deadline - 1; });
+    expect(checkRelayOrder(early.order, want(early.over))).toBe("refund deadline");
+  });
+
+  it("another order version or input weight, or a salt of 2^256 or more, is not understood", () => {
+    const v2 = sealed((x) => { x.version = "v2"; });
+    expect(checkRelayOrder(v2.order, want(v2.over))).toBe("order version");
+    const heavy = sealed((x) => { x.inputs[0]!.payment.weight = "2"; });
+    expect(checkRelayOrder(heavy.order, want(heavy.over))).toBe("input weight");
+    const zero = sealed((x) => { x.inputs[0]!.payment.weight = "0"; });
+    expect(checkRelayOrder(zero.order, want(zero.over))).toBe("input weight");
+    const salt = structuredClone(d);
+    salt.salt = (1n << 256n).toString();
+    expect(relayOrderId(salt)).toBeNull();
+    salt.salt = ((1n << 256n) - 1n).toString();
+    expect(relayOrderId(salt)).not.toBeNull();
+  });
+
+  it("an unreadable expectation is a refusal, never an exception", () => {
+    for (const over of [{ amountRaw: "" }, { amountRaw: "0" }, { amountRaw: "-1" }, { amountRaw: "1.5" }, { amountRaw: "abc" }, { toAmountMinRaw: "" }, { toAmountMinRaw: "0x10" }, { toAmountRaw: "nope" }, { depositId: "0x12" }, { depositId: "" }, { now: Number.NaN }]) {
+      expect(() => checkRelayOrder(o, want(over as Partial<RelayOrderExpectation>))).not.toThrow();
+      expect(checkRelayOrder(o, want(over as Partial<RelayOrderExpectation>))).not.toBeNull();
+    }
+    expect(checkRelayOrder(o, want({ amountRaw: undefined as never }))).not.toBeNull();
+    expect(checkRelayOrder({ orderId: o.orderId, orderData: { ...d, inputs: [{ payment: null as never, refunds: [] }] } }, want())).not.toBeNull();
   });
 });

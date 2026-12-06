@@ -91,7 +91,16 @@ const ORDER_TYPES = {
  * examples, on ethereum, base, optimism and arbitrum) carries this one value. Any other value is refused: an arbitrary
  * fill contract is not something the order id lets WCORE verify, so it must come from a list, not from the quote.
  */
-export const RELAY_FILL_EXTRA_DATA = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
+export const RELAY_FILL_EXTRA_DATA = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f".toLowerCase();
+
+/** The only order version and input weight of the published examples (version "v1", weight "1"); anything else is not understood. */
+const ORDER_VERSION = "v1";
+const INPUT_WEIGHT = "1";
+/** An order must still be alive when the deposit is mined, and must not be open for longer than a day (seconds). */
+export const ORDER_MIN_REMAINING_SEC = 120;
+export const ORDER_MAX_LIFETIME_SEC = 24 * 3600;
+/** Refunds may stay claimable a little longer than the order, never indefinitely (seconds after the order's deadline). */
+export const REFUND_MAX_EXTRA_SEC = 7 * 24 * 3600;
 
 const KNOWN_SLUGS: ReadonlySet<string> = new Set(Object.values(RELAY_PROTOCOL_CHAINS));
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -146,7 +155,7 @@ export function normalizeRelayOrder(raw: unknown): RelayOrderData | null {
     const o = obj(raw);
     const output = obj(o.output);
     const salt = str(o.salt);
-    if (!SALT.test(salt)) return null;
+    if (!SALT.test(salt) || BigInt(salt) >= 1n << 256n) return null;
     return {
       version: str(o.version),
       solverChainId: slug(o.solverChainId),
@@ -230,9 +239,22 @@ export interface RelayOrderExpectation {
  * or a short label of the first thing that does not (never shown as such: the guard reports one reason).
  */
 export function checkRelayOrder(order: RelayOrder | null | undefined, want: RelayOrderExpectation): string | null {
+  try {
+    return checkOrder(order, want);
+  } catch {
+    return "order could not be checked";
+  }
+}
+
+function checkOrder(order: RelayOrder | null | undefined, want: RelayOrderExpectation): string | null {
+  // What the caller expects must itself be well formed, and the amount sent strictly positive, before anything is compared.
+  if (![want.amountRaw, want.toAmountMinRaw, want.toAmountRaw].every((v) => typeof v === "string" && DIGITS.test(v)) || BigInt(want.amountRaw) <= 0n) return "expectation";
+  if (!Number.isFinite(want.now) || typeof want.depositId !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(want.depositId)) return "expectation";
+  const nowSec = want.now / 1000;
   if (!order || typeof order.orderId !== "string") return "no order";
   const data = normalizeRelayOrder(order.orderData);
   if (!data) return "order unreadable";
+  if (data.version !== ORDER_VERSION) return "order version";
   const id = relayOrderId(order.orderData);
   if (id === null || id !== order.orderId.toLowerCase()) return "order id does not match the order";
   if (id !== want.depositId.toLowerCase()) return "deposit does not commit to the order";
@@ -244,6 +266,7 @@ export function checkRelayOrder(order: RelayOrder | null | undefined, want: Rela
 
   if (data.inputs.length !== 1) return "inputs";
   const input = data.inputs[0]!;
+  if (input.payment.weight !== INPUT_WEIGHT) return "input weight";
   if (input.payment.chainId !== from || input.payment.currency !== want.fromToken.toLowerCase() || BigInt(input.payment.amount) !== BigInt(want.amountRaw)) return "input payment";
   // Relay publishes one refund per chain of the route (departure and arrival), all to the wallet. A refund goes only to the
   // wallet that paid, in the currency of its own chain's leg (sent token on departure, received token on arrival), under the
@@ -258,7 +281,8 @@ export function checkRelayOrder(order: RelayOrder | null | undefined, want: Rela
     if (r.currency !== (departure ? want.fromToken : want.toToken).toLowerCase()) return "refund currency";
     if (r.extraData !== RELAY_FILL_EXTRA_DATA) return "refund extraData";
     if (BigInt(r.minimumAmount) > (departure ? BigInt(want.amountRaw) : BigInt(data.output.payments[0]?.expectedAmount ?? "0"))) return "refund minimum";
-    if (r.deadline * 1000 <= want.now || r.deadline < data.output.deadline) return "refund deadline";
+    // Relay's published refunds all end exactly with the order, so "not before the order" is what the data supports.
+    if (r.deadline < data.output.deadline || r.deadline < nowSec + ORDER_MIN_REMAINING_SEC || r.deadline > data.output.deadline + REFUND_MAX_EXTRA_SEC) return "refund deadline";
   }
 
   const out = data.output;
@@ -273,6 +297,8 @@ export function checkRelayOrder(order: RelayOrder | null | undefined, want: Rela
   if (out.calls.length !== 0) return "output calls";
   if (out.extraData !== RELAY_FILL_EXTRA_DATA) return "output extraData";
   if (data.fees.length !== 0) return "fees";
-  if (out.deadline * 1000 <= want.now) return "expired";
+  // The order must outlive the signature by a margin and not stay open for more than a day.
+  if (out.deadline < nowSec + ORDER_MIN_REMAINING_SEC) return "expired";
+  if (out.deadline > nowSec + ORDER_MAX_LIFETIME_SEC) return "deadline too far";
   return null;
 }

@@ -18,8 +18,8 @@ function orderFor(p: { fromChainId: number; toChainId: number; fromToken: string
     solverChainId: from,
     solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
     salt: "0x" + "11".repeat(32),
-    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: "0", deadline: 4_102_444_800, extraData: FILL }, { chainId: to, recipient: p.user, currency: p.toToken, minimumAmount: "0", deadline: 4_102_444_800, extraData: FILL }] }],
-    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 4_102_444_800, extraData: FILL },
+    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: "0", deadline: 1_800_000_600, extraData: FILL }, { chainId: to, recipient: p.user, currency: p.toToken, minimumAmount: "0", deadline: 1_800_000_600, extraData: FILL }] }],
+    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 1_800_000_600, extraData: FILL },
     fees: [] as never[],
   };
   return { orderId: relayOrderId(orderData)!, orderData };

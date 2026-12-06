@@ -20,16 +20,20 @@ const depositNative = (depositor: string, id: string) => `0x49290c1c${pad(deposi
 const depositErc20 = (depositor: string, token: string, amount: bigint, id: string) => `0xe8017952${pad(depositor)}${pad(token)}${pad(amount.toString(16))}${pad(id)}`;
 
 const FILL = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
+// The guard wants an order open for at least two minutes and at most a day: one hour from the start of the run, fixed so that
+// the ids computed for the expectations are the ones of the quotes.
+const ORDER_DEADLINE = Math.floor(Date.now() / 1000) + 3600;
 
 /** The order Relay would commit to for this route (its hash is pinned against Relay's SDK in packages/shared). */
 function orderFor(fromToken: string, toToken: string, amount: string) {
+  const dl = ORDER_DEADLINE;
   const orderData = {
     version: "v1",
     solverChainId: "base",
     solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
     salt: "0x" + "11".repeat(32),
-    inputs: [{ payment: { chainId: "base", currency: fromToken, amount, weight: "1" }, refunds: [{ chainId: "base", recipient: USER, currency: fromToken, minimumAmount: "0", deadline: 4102444800, extraData: FILL }, { chainId: "arbitrum", recipient: USER, currency: toToken, minimumAmount: "0", deadline: 4102444800, extraData: FILL }] }],
-    output: { chainId: "arbitrum", payments: [{ recipient: USER, currency: toToken, minimumAmount: "9800000", expectedAmount: "9990000" }], calls: [], deadline: 4102444800, extraData: FILL },
+    inputs: [{ payment: { chainId: "base", currency: fromToken, amount, weight: "1" }, refunds: [{ chainId: "base", recipient: USER, currency: fromToken, minimumAmount: "0", deadline: dl, extraData: FILL }, { chainId: "arbitrum", recipient: USER, currency: toToken, minimumAmount: "0", deadline: dl, extraData: FILL }] }],
+    output: { chainId: "arbitrum", payments: [{ recipient: USER, currency: toToken, minimumAmount: "9800000", expectedAmount: "9990000" }], calls: [], deadline: dl, extraData: FILL },
     fees: [],
   };
   return { orderId: relayOrderId(orderData)!, orderData };

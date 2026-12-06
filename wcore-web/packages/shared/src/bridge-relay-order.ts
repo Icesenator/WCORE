@@ -105,8 +105,14 @@ const FILL_CHAINS: ReadonlySet<string> = new Set(["abstract","apechain","arbitru
  * The solver and its chain: the same in all ten orders of Relay's documentation, and the documentation names this address as
  * the signer to pin ("pin the expected signer in your integration using independently verified configuration").
  */
-export const RELAY_SOLVER = "0xf70da97812cb96acdf810712aa562db8dfa3dbef";
+export const RELAY_SOLVER = "0xf70da97812cb96acdf810712aa562db8dfa3dbef".toLowerCase();
 export const RELAY_SOLVER_CHAIN = "base";
+
+/**
+ * The guaranteed minimum may not fall below this share of the estimate. Relay's published quotes sit at 98 %; a minimum
+ * far below the estimate would let the order settle for almost nothing, so it is served as an outbound link instead.
+ */
+export const MIN_OUTPUT_PERCENT = 90;
 
 /** The only order version and input weight of the published examples (version "v1", weight "1"); anything else is not understood. */
 const ORDER_VERSION = "v1";
@@ -272,7 +278,7 @@ function checkOrder(order: RelayOrder | null | undefined, want: RelayOrderExpect
   const data = normalizeRelayOrder(order.orderData);
   if (!data) return "order unreadable";
   if (data.version !== ORDER_VERSION) return "order version";
-  if (data.solver !== RELAY_SOLVER || data.solverChainId !== RELAY_SOLVER_CHAIN) return "solver";
+  if (data.solver.toLowerCase() !== RELAY_SOLVER || data.solverChainId !== RELAY_SOLVER_CHAIN) return "solver";
   const id = relayOrderId(order.orderData);
   if (id === null || id !== order.orderId.toLowerCase()) return "order id does not match the order";
   if (id !== want.depositId.toLowerCase()) return "deposit does not commit to the order";
@@ -286,12 +292,12 @@ function checkOrder(order: RelayOrder | null | undefined, want: RelayOrderExpect
   const input = data.inputs[0]!;
   if (input.payment.weight !== INPUT_WEIGHT) return "input weight";
   if (input.payment.chainId !== from || input.payment.currency !== want.fromToken.toLowerCase() || BigInt(input.payment.amount) !== BigInt(want.amountRaw)) return "input payment";
-  // Relay publishes one refund per chain of the route (departure and arrival), all to the wallet. A refund goes only to the
+  // Relay publishes one refund per chain of the route, departure and arrival, both required (all ten published orders have both), all to the wallet. A refund goes only to the
   // wallet that paid, in the currency of its own chain's leg (sent token on departure, received token on arrival), under the
   // settlement contract, with a deadline that does not end before the order's, and no floor above the amount at stake.
   if (input.refunds.length < 1 || input.refunds.length > 2) return "refund";
   const refundChains = new Set(input.refunds.map((r) => r.chainId));
-  if (refundChains.size !== input.refunds.length || !refundChains.has(from)) return "refund";
+  if (refundChains.size !== input.refunds.length || !refundChains.has(from) || !refundChains.has(to)) return "refund";
   for (const r of input.refunds) {
     const departure = r.chainId === from;
     if (!departure && r.chainId !== to) return "refund chain";
@@ -313,6 +319,7 @@ function checkOrder(order: RelayOrder | null | undefined, want: RelayOrderExpect
   if (pay.currency !== want.toToken.toLowerCase()) return "output currency";
   if (BigInt(pay.minimumAmount) !== BigInt(want.toAmountMinRaw) || BigInt(pay.expectedAmount) !== BigInt(want.toAmountRaw)) return "output amount";
   if (BigInt(pay.minimumAmount) <= 0n || BigInt(pay.minimumAmount) > BigInt(pay.expectedAmount)) return "output minimum";
+  if (BigInt(pay.minimumAmount) * 100n < BigInt(pay.expectedAmount) * BigInt(MIN_OUTPUT_PERCENT)) return "output minimum";
   // No call may run on the arrival chain, and no fee line may hide in the order.
   if (out.calls.length !== 0) return "output calls";
   if (out.extraData !== RELAY_FILL_EXTRA_DATA) return "output extraData";

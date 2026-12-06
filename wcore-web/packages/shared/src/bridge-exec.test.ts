@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LIFI_DIAMONDS, RELAY_DEPOSITORIES, RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
 import { readFileSync } from "node:fs";
 
-import { checkRelayOrder, RELAY_SOLVER, ORDER_MAX_LIFETIME_SEC, ORDER_MIN_REMAINING_SEC, REFUND_MAX_EXTRA_SEC, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
+import { checkRelayOrder, MIN_OUTPUT_PERCENT, RELAY_SOLVER, ORDER_MAX_LIFETIME_SEC, ORDER_MIN_REMAINING_SEC, REFUND_MAX_EXTRA_SEC, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
 import {
   buildAllowanceData,
   buildApproveData,
@@ -456,7 +456,7 @@ describe("orders published by Relay's documentation", () => {
     refused((d) => { d.inputs[0]!.refunds[0]!.deadline = 0; }, "refund deadline"); // a null deadline
     refused((d) => { d.inputs[0]!.refunds[1]!.deadline = d.output.deadline - 1; }, "refund deadline"); // ends before the order
     refused((d) => { d.inputs[0]!.refunds[0]!.recipient = junk; }, "refund recipient");
-    refused((d) => { d.inputs[0]!.refunds[1]!.chainId = "optimism"; }, "refund chain"); // a chain that is not part of the route
+    refused((d) => { d.inputs[0]!.refunds[1]!.chainId = "optimism"; }, "refund"); // a chain that is not part of the route (the arrival refund is then missing)
     refused((d) => { d.inputs[0]!.refunds.push({ ...d.inputs[0]!.refunds[0]! }); }, "refund"); // three refunds
     refused((d) => { d.inputs[0]!.refunds = [d.inputs[0]!.refunds[1]!]; }, "refund"); // none on the departure chain
     refused((d) => { d.inputs[0]!.refunds[1]!.chainId = "base"; }, "refund"); // the same chain twice
@@ -607,5 +607,51 @@ describe("solver, settlement chains, expectations and the link to the signed dep
     for (const value of ["0", "9999999999999999", "10000000000000001"]) {
       expect(reasonsOf(checkPrepared({ ...n, steps: [{ ...nd, tx: { ...nd.tx!, value } }] }, ctxFor(NATIVE_REQ))), value).not.toEqual([]);
     }
+  });
+});
+
+describe("solver case, minimum output and the arrival refund (review of 2026-12-06, third)", () => {
+  const docs = (JSON.parse(readFileSync(new URL("./fixtures/relay-doc-orders.json", import.meta.url), "utf8")) as { orders: RelayOrder[] }).orders;
+  const o = docs[0]!;
+  const d = o.orderData;
+  const want = (over: Partial<RelayOrderExpectation> = {}): RelayOrderExpectation => ({
+    fromChainId: 8453, toChainId: 10, fromToken: NATIVE, toToken: NATIVE, amountRaw: d.inputs[0]!.payment.amount, user: d.output.payments[0]!.recipient,
+    toAmountMinRaw: d.output.payments[0]!.minimumAmount, toAmountRaw: d.output.payments[0]!.expectedAmount, depositId: o.orderId, now: (d.output.deadline - 600) * 1000, ...over,
+  });
+  const sealed = (change: (x: RelayOrder["orderData"]) => void) => {
+    const orderData = structuredClone(d);
+    change(orderData);
+    const orderId = relayOrderId(orderData) ?? "0x" + "ee".repeat(32);
+    return { order: { orderId, orderData }, orderId };
+  };
+
+  it("the real solver constant is accepted whatever the case in the order, and is itself lowercase", () => {
+    expect(RELAY_SOLVER).toBe(RELAY_SOLVER.toLowerCase());
+    for (const solver of [RELAY_SOLVER, RELAY_SOLVER.toUpperCase().replace("0X", "0x"), "0xf70dA97812cB96acDF810712Aa562db8dfA3dbEF"]) {
+      const t = sealed((x) => { x.solver = solver; });
+      expect(checkRelayOrder(t.order, want({ depositId: t.orderId }))).toBeNull();
+    }
+  });
+
+  it("a minimum of 1 wei, or far below the estimate, is refused even when the quote and the order agree on it", () => {
+    const low = (min: string) => {
+      const t = sealed((x) => { x.output.payments[0]!.minimumAmount = min; });
+      return checkRelayOrder(t.order, want({ depositId: t.orderId, toAmountMinRaw: min }));
+    };
+    expect(low("1")).toBe("output minimum");
+    expect(low("0")).toBe("output minimum");
+    const estimate = BigInt(d.output.payments[0]!.expectedAmount);
+    const edge = (estimate * BigInt(MIN_OUTPUT_PERCENT) + 99n) / 100n; // smallest minimum that reaches the share
+    expect(low((edge - 1n).toString())).toBe("output minimum");
+    expect(low(edge.toString())).toBeNull();
+    // what Relay really sends (about 98 %) passes
+    expect(checkRelayOrder(o, want())).toBeNull();
+  });
+
+  it("an order with no refund on the arrival chain is refused", () => {
+    const noArrival = sealed((x) => { x.inputs[0]!.refunds = [x.inputs[0]!.refunds[0]!]; });
+    expect(checkRelayOrder(noArrival.order, want({ depositId: noArrival.orderId }))).toBe("refund");
+    // and every published order has both
+    for (const x of docs) expect(x.orderData.inputs[0]!.refunds.length).toBe(2);
   });
 });

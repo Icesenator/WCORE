@@ -93,6 +93,21 @@ const ORDER_TYPES = {
  */
 export const RELAY_FILL_EXTRA_DATA = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f".toLowerCase();
 
+/**
+ * Chains where code exists at that address (`eth_getCode` on the public RPC of each chain Relay lists, 2026-12-06): 44 of 49.
+ * Empty there: cronos, metis, mantle, linea; unreachable: worldchain. A chain outside this list is not served from WCORE
+ * (outbound link), because nothing shows which contract settles its orders. Same address on many chains is what a deterministic
+ * deployment gives, and it is evidence, not proof: the extraData value stays a pinned constant, never read from the quote.
+ */
+const FILL_CHAINS: ReadonlySet<string> = new Set(["abstract","apechain","arbitrum","arc","avalanche","base","berachain","bnb","bob","boba","celo","doma","elysium","ethereum","flow","gensyn","gnosis","hyperevm","ink","katana","manta","megaeth","mode","monad","morph","mythos","optimism","plasma","plume","polygon","robinhood","ronin","scroll","shape","somnia","soneium","sonic","stable","tempo","unichain","xlayer","zircuit","zksync","zora"]);
+
+/**
+ * The solver and its chain: the same in all ten orders of Relay's documentation, and the documentation names this address as
+ * the signer to pin ("pin the expected signer in your integration using independently verified configuration").
+ */
+export const RELAY_SOLVER = "0xf70da97812cb96acdf810712aa562db8dfa3dbef";
+export const RELAY_SOLVER_CHAIN = "base";
+
 /** The only order version and input weight of the published examples (version "v1", weight "1"); anything else is not understood. */
 const ORDER_VERSION = "v1";
 const INPUT_WEIGHT = "1";
@@ -249,19 +264,22 @@ export function checkRelayOrder(order: RelayOrder | null | undefined, want: Rela
 function checkOrder(order: RelayOrder | null | undefined, want: RelayOrderExpectation): string | null {
   // What the caller expects must itself be well formed, and the amount sent strictly positive, before anything is compared.
   if (![want.amountRaw, want.toAmountMinRaw, want.toAmountRaw].every((v) => typeof v === "string" && DIGITS.test(v)) || BigInt(want.amountRaw) <= 0n) return "expectation";
-  if (!Number.isFinite(want.now) || typeof want.depositId !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(want.depositId)) return "expectation";
+  const ADDR = /^0x[0-9a-fA-F]{40}$/;
+  if (!ADDR.test(want.user) || /^0x0{40}$/.test(want.user) || !ADDR.test(want.fromToken) || !ADDR.test(want.toToken)) return "expectation";
+  if (!Number.isFinite(want.now) || want.now <= 0 || typeof want.depositId !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(want.depositId)) return "expectation";
   const nowSec = want.now / 1000;
   if (!order || typeof order.orderId !== "string") return "no order";
   const data = normalizeRelayOrder(order.orderData);
   if (!data) return "order unreadable";
   if (data.version !== ORDER_VERSION) return "order version";
+  if (data.solver !== RELAY_SOLVER || data.solverChainId !== RELAY_SOLVER_CHAIN) return "solver";
   const id = relayOrderId(order.orderData);
   if (id === null || id !== order.orderId.toLowerCase()) return "order id does not match the order";
   if (id !== want.depositId.toLowerCase()) return "deposit does not commit to the order";
 
   const from = RELAY_PROTOCOL_CHAINS[want.fromChainId];
   const to = RELAY_PROTOCOL_CHAINS[want.toChainId];
-  if (!from || !to) return "chain";
+  if (!from || !to || !FILL_CHAINS.has(from) || !FILL_CHAINS.has(to)) return "chain";
   const user = want.user.toLowerCase();
 
   if (data.inputs.length !== 1) return "inputs";
@@ -280,6 +298,8 @@ function checkOrder(order: RelayOrder | null | undefined, want: RelayOrderExpect
     if (r.recipient !== user) return "refund recipient";
     if (r.currency !== (departure ? want.fromToken : want.toToken).toLowerCase()) return "refund currency";
     if (r.extraData !== RELAY_FILL_EXTRA_DATA) return "refund extraData";
+    // The floor is "0" in all ten published orders (refund of whatever came back), so a positive floor is not required: it could
+    // only make a refund impossible. It is bounded by the amount at stake, and the currency and recipient are checked above.
     if (BigInt(r.minimumAmount) > (departure ? BigInt(want.amountRaw) : BigInt(data.output.payments[0]?.expectedAmount ?? "0"))) return "refund minimum";
     // Relay's published refunds all end exactly with the order, so "not before the order" is what the data supports.
     if (r.deadline < data.output.deadline || r.deadline < nowSec + ORDER_MIN_REMAINING_SEC || r.deadline > data.output.deadline + REFUND_MAX_EXTRA_SEC) return "refund deadline";

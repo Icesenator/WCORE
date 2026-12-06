@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LIFI_DIAMONDS, RELAY_DEPOSITORIES, RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
 import { readFileSync } from "node:fs";
 
-import { checkRelayOrder, ORDER_MAX_LIFETIME_SEC, ORDER_MIN_REMAINING_SEC, REFUND_MAX_EXTRA_SEC, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
+import { checkRelayOrder, RELAY_SOLVER, ORDER_MAX_LIFETIME_SEC, ORDER_MIN_REMAINING_SEC, REFUND_MAX_EXTRA_SEC, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
 import {
   buildAllowanceData,
   buildApproveData,
@@ -531,5 +531,81 @@ describe("deadlines, versions and unreadable expectations (review of 2026-12-06)
     }
     expect(checkRelayOrder(o, want({ amountRaw: undefined as never }))).not.toBeNull();
     expect(checkRelayOrder({ orderId: o.orderId, orderData: { ...d, inputs: [{ payment: null as never, refunds: [] }] } }, want())).not.toBeNull();
+  });
+});
+
+describe("solver, settlement chains, expectations and the link to the signed deposit (review of 2026-12-06, second)", () => {
+  const docs = (JSON.parse(readFileSync(new URL("./fixtures/relay-doc-orders.json", import.meta.url), "utf8")) as { orders: RelayOrder[] }).orders;
+  const o = docs[0]!;
+  const d = o.orderData;
+  const want = (over: Partial<RelayOrderExpectation> = {}): RelayOrderExpectation => ({
+    fromChainId: 8453, toChainId: 10, fromToken: NATIVE, toToken: NATIVE, amountRaw: d.inputs[0]!.payment.amount, user: d.output.payments[0]!.recipient,
+    toAmountMinRaw: d.output.payments[0]!.minimumAmount, toAmountRaw: d.output.payments[0]!.expectedAmount, depositId: o.orderId, now: (d.output.deadline - 600) * 1000, ...over,
+  });
+  const sealed = (change: (x: RelayOrder["orderData"]) => void) => {
+    const orderData = structuredClone(d);
+    change(orderData);
+    const orderId = relayOrderId(orderData) ?? "0x" + "ee".repeat(32);
+    return { order: { orderId, orderData }, over: { depositId: orderId } };
+  };
+
+  it("the solver is the one Relay documents, on the chain it documents", () => {
+    for (const x of docs) expect([x.orderData.solver, x.orderData.solverChainId]).toEqual([RELAY_SOLVER, "base"]);
+    for (const solver of [NATIVE, "0x000000000000000000000000000000000000bEEF", USER]) {
+      const t = sealed((x) => { x.solver = solver; });
+      expect(checkRelayOrder(t.order, want(t.over))).toBe("solver");
+    }
+    for (const chain of ["ethereum", "optimism", "arbitrum"]) {
+      const t = sealed((x) => { x.solverChainId = chain; });
+      expect(checkRelayOrder(t.order, want(t.over))).toBe("solver");
+    }
+  });
+
+  it("a chain whose settlement contract is not established is not served (linea, mantle, cronos, metis, worldchain)", () => {
+    for (const [slug, id] of [["linea", 59144], ["mantle", 5000], ["cronos", 25], ["metis", 1088], ["worldchain", 480]] as const) {
+      expect(RELAY_PROTOCOL_CHAINS[id]).toBe(slug);
+      const dep = sealed((x) => {
+        x.inputs[0]!.payment.chainId = slug;
+        x.inputs[0]!.refunds[0]!.chainId = slug;
+      });
+      expect(checkRelayOrder(dep.order, want({ ...dep.over, fromChainId: id }))).toBe("chain");
+      const arr = sealed((x) => {
+        x.output.chainId = slug;
+        x.inputs[0]!.refunds[1]!.chainId = slug;
+      });
+      expect(checkRelayOrder(arr.order, want({ ...arr.over, toChainId: id }))).toBe("chain");
+    }
+  });
+
+  it("expectations that make no sense are refused: zero wallet, no clock, bad token address", () => {
+    expect(checkRelayOrder(o, want())).toBeNull();
+    for (const over of [{ user: NATIVE }, { user: "0x1234" }, { now: 0 }, { now: -5 }, { fromToken: "ETH" }, { toToken: "" }]) {
+      expect(checkRelayOrder(o, want(over as Partial<RelayOrderExpectation>))).toBe("expectation");
+    }
+  });
+
+  it("the transaction that is signed is the one the order commits to: contract, value, depositor, token, amount and id", () => {
+    const honest = relayUsdc();
+    expect(checkPrepared(honest, ctxFor(USDC_REQ)).ok).toBe(true);
+    const dep = honest.steps[1]!;
+    const withData = (data: string, over: Partial<PreparedStep["tx"] & object> = {}) => ({ ...honest, steps: [honest.steps[0]!, { ...dep, tx: { ...dep.tx!, data, ...over } }] });
+    const data = dep.tx!.data;
+    const idOf = (id: string) => data.slice(0, -64) + id;
+    const mutations: Array<[string, PreparedBridge, string]> = [
+      ["another contract", withData(data, { to: "0x000000000000000000000000000000000000bEEF" }), "contract_not_listed"],
+      ["native value on a token deposit", withData(data, { value: "1" }), "value"],
+      ["another depositor", withData(data.replace("dead000000000000000000000000833589", "beef000000000000000000000000833589")), "calldata"],
+      ["another token", withData(data.replace("833589fcd6edb6e08f4c7c32d4f71b54bda02913", "000000000000000000000000000000000000beef")), "asset"],
+      ["another amount", withData(data.replace("0989680", "09896ff")), "amount"],
+      ["another order id", withData(idOf("ab".repeat(32))), "order"],
+      ["no order id (zero)", withData(idOf("00".repeat(32))), "order"],
+    ];
+    for (const [label, prepared, reason] of mutations) expect(reasonsOf(checkPrepared(prepared, ctxFor(USDC_REQ))), label).toContain(reason);
+    // the same for a native send: value must be the amount
+    const n = relayNative();
+    const nd = n.steps[0]!;
+    for (const value of ["0", "9999999999999999", "10000000000000001"]) {
+      expect(reasonsOf(checkPrepared({ ...n, steps: [{ ...nd, tx: { ...nd.tx!, value } }] }, ctxFor(NATIVE_REQ))), value).not.toEqual([]);
+    }
   });
 });

@@ -16,3 +16,9 @@ export function reply(status: number, body: unknown) {
     count: () => calls,
   });
 }
+
+/** Lot 2 methods of a test adapter that is only used for lot 1 calls. */
+export const noExecution = {
+  prepare: async () => ({ status: "unavailable" as const }),
+  status: async () => ({ state: "unknown" as const, destTxHash: null }),
+};

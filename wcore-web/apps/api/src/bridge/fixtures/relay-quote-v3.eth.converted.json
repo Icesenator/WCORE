@@ -1,0 +1,72 @@
+{
+ "_note": "Real POST https://api.relay.link/quote/v2 answer of 2026-12-06 (neutral addresses), converted by hand to the documented /quote/v3 layout (steps[].data, top-level requestId, fees = old expandedPriceImpact). /quote/v3 needs a key and was never seen live.",
+ "requestId": "0x1796556686c1437987dfec12c2764b48b7449760fcc9f1e80b467c9063c6cf68",
+ "steps": [
+  {
+   "id": "deposit",
+   "kind": "transaction",
+   "status": "incomplete",
+   "data": {
+    "from": "0x000000000000000000000000000000000000dEaD",
+    "to": "0x4cd00e387622c35bddb9b4c962c136462338bc31",
+    "data": "0x49290c1c000000000000000000000000000000000000000000000000000000000000dead3510d0e6ff1a735c61d17a13982817abfc8b45e4036f6c7302c6b19a9be53f67",
+    "value": "10000000000000000",
+    "chainId": 8453
+   }
+  }
+ ],
+ "fees": {
+  "execution": {
+   "usd": "-0.020967"
+  },
+  "swap": {
+   "usd": "-0.001336"
+  },
+  "platform": {
+   "usd": "0"
+  },
+  "app": {
+   "usd": "0"
+  },
+  "sponsored": {
+   "usd": "0"
+  }
+ },
+ "originGas": {
+  "amountUsd": "0.000344",
+  "amount": "244459951370",
+  "currency": {
+   "chainId": 8453,
+   "address": "0x0000000000000000000000000000000000000000",
+   "symbol": "ETH",
+   "decimals": 18
+  }
+ },
+ "details": {
+  "operation": "swap",
+  "sender": "0x000000000000000000000000000000000000dEaD",
+  "recipient": "0x000000000000000000000000000000000000dEaD",
+  "currencyIn": {
+   "currency": {
+    "chainId": 8453,
+    "address": "0x0000000000000000000000000000000000000000",
+    "symbol": "ETH",
+    "decimals": 18
+   },
+   "amount": "10000000000000000",
+   "amountUsd": "14.055379"
+  },
+  "currencyOut": {
+   "currency": {
+    "chainId": 42161,
+    "address": "0x0000000000000000000000000000000000000000",
+    "symbol": "ETH",
+    "decimals": 18
+   },
+   "amount": "9984132726495401",
+   "amountUsd": "14.033076",
+   "minimumAmount": "9784450071965493"
+  },
+  "timeEstimate": 1
+ }
+}

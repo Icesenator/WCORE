@@ -1,4 +1,4 @@
-import type { BridgeProviderId, BridgeProviderResult, BridgeProviderStatus, BridgeQuoteRequest } from "@wcore/shared";
+import type { BridgeProviderId, BridgeProviderResult, BridgeProviderStatus, BridgeQuoteRequest, BridgeStatusState } from "@wcore/shared";
 import { formatUnits } from "viem";
 
 /** Pure helpers of the /bridge page. */
@@ -43,4 +43,39 @@ export function formatReceived(raw: string, decimals: number): string {
   const cut = fraction.slice(0, SHOWN_DECIMALS).replace(/0+$/, "");
   const short = cut ? `${whole}.${cut}` : whole!;
   return Number(short) === 0 ? full : short;
+}
+
+const STATE_LABELS: Record<BridgeStatusState, string> = {
+  pending: "In progress",
+  completed: "Completed",
+  refunded: "Refunded",
+  failed: "Failed",
+  unknown: "Status unknown, check the explorer",
+};
+
+export function stateLabel(state: BridgeStatusState): string {
+  return STATE_LABELS[state];
+}
+
+export const isFinalState = (state: BridgeStatusState): boolean => state === "completed" || state === "refunded" || state === "failed";
+
+/** Explorer link of a transaction, only for an http(s) explorer base. */
+export function explorerTxUrl(base: string | undefined, hash: string): string | null {
+  if (!base || !/^https?:\/\//i.test(base)) return null;
+  return `${base.replace(/\/+$/, "")}/tx/${hash}`;
+}
+
+export const shortAddress = (address: string): string => `${address.slice(0, 6)}…${address.slice(-4)}`;
+
+export function explorerAddressUrl(base: string | undefined, address: string): string | null {
+  if (!base || !/^https?:\/\//i.test(base)) return null;
+  return `${base.replace(/\/+$/, "")}/address/${address}`;
+}
+
+/** Status query of a bridge sent from this browser. */
+export function statusQuery(entry: { provider: BridgeProviderId; txHash: string; requestId: string; fromChainId: number; toChainId: number }): string {
+  const params = new URLSearchParams({ provider: entry.provider, fromChainId: String(entry.fromChainId), toChainId: String(entry.toChainId) });
+  if (entry.provider === "relay") params.set("requestId", entry.requestId);
+  else params.set("txHash", entry.txHash);
+  return params.toString();
 }

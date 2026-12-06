@@ -1,0 +1,84 @@
+{
+ "_note": "Real POST https://api.relay.link/quote/v2 answer of 2026-12-06 (neutral addresses), converted by hand to the documented /quote/v3 layout (steps[].data, top-level requestId, fees = old expandedPriceImpact). /quote/v3 needs a key and was never seen live.",
+ "requestId": "0x1796556686d4f2e312b8d928ef9aaae3100770c6d645e1c6dcebb8578a651aac",
+ "steps": [
+  {
+   "id": "approve",
+   "kind": "transaction",
+   "status": "incomplete",
+   "data": {
+    "from": "0x000000000000000000000000000000000000dEaD",
+    "to": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "data": "0x095ea7b30000000000000000000000004cd00e387622c35bddb9b4c962c136462338bc310000000000000000000000000000000000000000000000000000000000989680",
+    "value": "0",
+    "chainId": 8453
+   }
+  },
+  {
+   "id": "deposit",
+   "kind": "transaction",
+   "status": "incomplete",
+   "data": {
+    "from": "0x000000000000000000000000000000000000dEaD",
+    "to": "0x4cd00e387622c35bddb9b4c962c136462338bc31",
+    "data": "0xe8017952000000000000000000000000000000000000000000000000000000000000dead000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda029130000000000000000000000000000000000000000000000000000000000989680a6697922e6b0855594fa40f147866248bbce8b7fd16a703bfec9f3297053e250",
+    "value": "0",
+    "chainId": 8453
+   }
+  }
+ ],
+ "fees": {
+  "execution": {
+   "usd": "-0.022078"
+  },
+  "swap": {
+   "usd": "-0.001050"
+  },
+  "platform": {
+   "usd": "0"
+  },
+  "app": {
+   "usd": "0"
+  },
+  "sponsored": {
+   "usd": "0"
+  }
+ },
+ "originGas": {
+  "amountUsd": "0.000802",
+  "amount": "570892377375",
+  "currency": {
+   "chainId": 8453,
+   "address": "0x0000000000000000000000000000000000000000",
+   "symbol": "ETH",
+   "decimals": 18
+  }
+ },
+ "details": {
+  "operation": "swap",
+  "sender": "0x000000000000000000000000000000000000dEaD",
+  "recipient": "0x000000000000000000000000000000000000dEaD",
+  "currencyIn": {
+   "currency": {
+    "chainId": 8453,
+    "address": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "symbol": "USDC",
+    "decimals": 6
+   },
+   "amount": "10000000",
+   "amountUsd": "9.997500"
+  },
+  "currencyOut": {
+   "currency": {
+    "chainId": 42161,
+    "address": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+    "symbol": "USDC",
+    "decimals": 6
+   },
+   "amount": "9976916",
+   "amountUsd": "9.974372",
+   "minimumAmount": "9777378"
+  },
+  "timeEstimate": 1
+ }
+}

@@ -5,6 +5,7 @@ import type { BridgeProviderId, BridgeProviderResult } from "@wcore/shared";
 
 import { createLifiAdapter } from "../bridge/lifi.js";
 import { createRelayAdapter } from "../bridge/relay.js";
+import { noExecution } from "../bridge/test-support.js";
 import type { ProviderAdapter } from "../bridge/types.js";
 import { bridgePlugin, type BridgePluginDeps } from "./bridge.js";
 
@@ -24,6 +25,7 @@ function fake(id: BridgeProviderId, over: Partial<ProviderAdapter> = {}): Fake {
     listChains: async () => new Map([[8453, "base"], [10, "optimism"]]),
     listTokens: async () => [{ address: ZERO, symbol: id, decimals: 18, native: true }],
     quote: async () => ({ provider: id, status: "no_route", routes: [] }),
+    ...noExecution,
     ...over,
   };
   const quote = a.quote;

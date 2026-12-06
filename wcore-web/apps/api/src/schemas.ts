@@ -320,3 +320,29 @@ export const BridgeQuoteSchema = z
 
 /** GET /api/bridge/tokens */
 export const BridgeTokensQuerySchema = z.object({ chainId: z.coerce.number().int().positive() });
+
+/** POST /api/bridge/prepare (lot 2: the only call that carries the wallet address to a provider) */
+export const BridgePrepareSchema = z
+  .object({
+    provider: z.enum(["lifi", "relay"]),
+    fromChainId: EvmChainId,
+    toChainId: EvmChainId,
+    fromToken: EvmAddress,
+    toToken: EvmAddress,
+    amountRaw: z.string().regex(/^[1-9]\d{0,77}$/, "Invalid amount"),
+    user: EvmAddress,
+    tool: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional(),
+  })
+  .refine((q) => q.fromChainId !== q.toChainId, { message: "same_chain" });
+
+/** GET /api/bridge/status */
+export const BridgeStatusQuerySchema = z
+  .object({
+    provider: z.enum(["lifi", "relay"]),
+    fromChainId: z.coerce.number().int().positive(),
+    toChainId: z.coerce.number().int().positive(),
+    txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+    requestId: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  })
+  .refine((q) => (q.provider === "lifi" ? q.txHash !== undefined : q.requestId !== undefined), { message: "missing_reference" });
+

@@ -381,7 +381,7 @@ await app.register(sentinelPlugin, {
   // Dernier scan de chaque adresse de l'utilisateur ; sans scan, aucune exposition (=> NOT_COVERED).
   exposuresFor: (userId: string, chainKeys: string[]) => exposuresForUser(prisma as unknown as WalletScanReader, userId, chainKeys),
 });
-// --- Bridge (lot 1 : devis en lecture seule, aucune signature, aucune adresse d'utilisateur envoyee a un tiers) ---
+// --- Bridge (lot 1 : devis en lecture seule ; lot 2 : execution derriere BRIDGE_EXECUTION_ENABLED, eteint par defaut) ---
 await app.register(bridgePlugin, {
   adapters: [
     createLifiAdapter({ fetch, apiKey: apiConfig.integrations.lifiApiKey }),
@@ -389,6 +389,9 @@ await app.register(bridgePlugin, {
   ],
   chains: () => registryChains(chainList, isChainDisabled),
   lifiKeyed: Boolean(apiConfig.integrations.lifiApiKey),
+  // Lot 2: OFF unless BRIDGE_EXECUTION_ENABLED=true (set by the owner on Railway); also the kill switch.
+  executionEnabled: apiConfig.integrations.bridgeExecutionEnabled,
+  fees: apiConfig.integrations.bridgeFees,
 });
 
 // --- Health ---

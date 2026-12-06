@@ -3,7 +3,8 @@
 // composes the text and sends it from its own address.
 //
 // - The ntfy topic lives only in the API environment (NTFY_TOPIC); the client never chooses the
-//   URL, the topic, the priority or a header, and never sends free text.
+//   URL, the topic, the priority or a header. Free text is accepted only as the optional, filtered "message" (see
+//   plainText below), by decision of the owner of 2026-12-06 reported by the Finances session.
 // - Content: rebalancing category, two symbols and two whole euro amounts (decision of the owner
 //   on 2026-11-12, confirmed to ProjetIA; declared exception for WCORE only). Widened on 2026-12-06 to an
 //   optional "route" (1 to 3 steps, platform names included), decision of the owner reported by the Finances session.
@@ -35,19 +36,22 @@ const leg = z.object({
 // punctuation marks tab names use. The workbook computes them; the API never sees the tabs.
 const lineName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,59}$/);
 
-// One step of the "how to do it" route computed by the workbook (e.g. "échanger ETH contre XMR sur Jumper
-// (depuis Katana)"): plain text, accents allowed, up to 140 characters. Never a link, an address, an identifier or an
-// amount: no ":" or "/", no "0x…", no IPv4, no domain-like word ("name.tld"), no run of 25+ letters, digits, "_" or "-",
-// no number of 3+ digits, no decimal number and no number standing alone ("12 EUR"); digits inside a name ("1inch",
-// "Layer3") stay. Best-effort guard against an accidental leak from the workbook, not proof: a number glued to a
-// ticker ("12EUR") is not caught. The amount to trade is already in the main text.
-const routeStep = z.string()
-  .regex(/^[\p{L}\p{N}][\p{L}\p{N} ._()&+,'-]{0,139}$/u)
+// Plain text written by the workbook, used for the steps of the "how to do it" route (140 characters, e.g. "échanger
+// ETH contre XMR sur Jumper (depuis Katana)") and for the whole notification body (300 characters). One line, accents
+// allowed. Never a link, an address, an identifier or an amount: no ":" or "/", no "0x…", no IPv4, no domain-like word
+// ("name.tld"), no run of 25+ letters, digits, "_" or "-", no number of 3+ digits, no decimal number, no number
+// standing alone ("12 EUR") and no number glued to a currency or an uppercase ticker ("12EUR", "5ETH", "10€");
+// digits inside a name ("1inch", "Layer3", "0G") stay. Best-effort guard against an accidental leak from the
+// workbook, not proof: the workbook is trusted and chooses the wording.
+const plainText = (max: number) => z.string()
+  .regex(new RegExp(`^[\\p{L}\\p{N}][\\p{L}\\p{N} ._()&+,'-]{0,${max - 1}}$`, "u"))
   .refine((s) => !/0x[0-9a-f]{6,}/i.test(s), "address")
   .refine((s) => !/\d{1,3}(?:\.\d{1,3}){3}/.test(s), "ipv4")
   .refine((s) => !/[\p{L}\p{N}-]+\.\p{L}{2,}/u.test(s), "domain")
   .refine((s) => !/[\p{L}\p{N}_-]{25,}/u.test(s), "identifier")
-  .refine((s) => !/\d{3,}|\d[.,]\d|(?<![\p{L}\p{N}])\d+(?![\p{L}\p{N}])/u.test(s), "amount");
+  .refine((s) => !/\d{3,}|\d[.,]\d|(?<![\p{L}\p{N}])\d+(?![\p{L}\p{N}])/u.test(s), "amount")
+  .refine((s) => !/\d\s?[€$£]|\d[A-Z]{2,}/.test(s) && !/\d(?:eur|usd|usdt|usdc|btc|eth)\b/i.test(s), "glued amount");
+const routeStep = plainText(140);
 
 export const notifyBodySchema = z.union([
   z.object({
@@ -64,6 +68,8 @@ export const notifyBodySchema = z.union([
     buyLines: z.array(lineName).max(3).optional(),
     /** How to do the exchange, 1 to 3 steps, shown as "Marche : a · b"; absent = text unchanged. */
     route: z.array(routeStep).min(1).max(3).optional(),
+    /** Whole body of the notification, written by the workbook; replaces the composed text (Finances decision, 2026-12-06). */
+    message: plainText(300).optional(),
   }).strict(),
   z.object({ event: z.literal("test") }).strict(),
 ]);
@@ -118,6 +124,9 @@ export function composeLinesText(body: Extract<NotifyBody, { event: "strat_rebal
 /** Text composed by the server only, from validated fields. */
 export function composeNotifyText(body: NotifyBody): string {
   if (body.event === "test") return "WCORE : essai depuis le classeur, rien à faire.";
+  // The workbook decides the wording: its message replaces the composed text; title, priority, deduplication and the
+  // "Trade fait" button do not depend on the text.
+  if (body.message) return body.message;
   const label = body.category === "crypto" ? "rééquilibrage Crypto à faire" : "rééquilibrage Action à faire";
   if (!body.sell || !body.buy) return "WCORE : " + label + ".";
   // One amount only: the smaller side of the rebalancing, the part that can really be exchanged.

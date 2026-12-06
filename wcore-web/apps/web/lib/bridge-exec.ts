@@ -33,7 +33,7 @@ export type ExecStage = "check" | "switch" | "approve" | "estimate" | "send" | "
 export type ExecEvent = { type: "switching" | "approving" | "approved" | "sending" | "sent" | "confirmed"; hash?: string };
 
 export type ExecuteResult =
-  | { ok: true; txHash: string; approvalHashes: string[] }
+  | { ok: true; txHash: string; approvalHashes: string[]; /** false: sent, but the receipt could not be read (timeout, node error): not a success yet. */ confirmed: boolean }
   | { ok: false; stage: ExecStage; reasons: string[]; approvalHashes: string[]; txHash?: string };
 
 export interface ExecuteArgs {
@@ -101,7 +101,9 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
   const { plan } = first;
   if (plan.minLowered) return fail("check", ["min_lowered"]);
   // WCORE could not bound this minimum itself: it signs only what the user confirmed in clear (the summary shows it).
-  if (!plan.minVerified && (!a.confirmedMinRaw || BigInt(prepared.toAmountMinRaw) < BigInt(a.confirmedMinRaw))) return fail("check", ["min_unconfirmed"]);
+  // Only a plain decimal above zero counts as a confirmation ("0", "-5", "1e3", "" and non-strings are not).
+  const confirmedMin = typeof a.confirmedMinRaw === "string" && /^[1-9][0-9]*$/.test(a.confirmedMinRaw) ? BigInt(a.confirmedMinRaw) : null;
+  if (!plan.minVerified && (confirmedMin === null || BigInt(prepared.toAmountMinRaw) < confirmedMin)) return fail("check", ["min_unconfirmed"]);
 
   // 2. The wallet on the departure chain, read back from the wallet itself.
   const onChain = async () => checkWalletChain(await port.readChainId().catch(() => null), request.fromChainId);
@@ -121,14 +123,16 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
   }
 
   /** Right before each send: same account, same chain. */
-  const stillThere = async (): Promise<boolean> => {
+  const drift = async (): Promise<"wallet_account" | "wallet_chain" | null> => {
     const now = await port.readAccount().catch(() => null);
-    return now !== null && lower(now) === lower(account) && (await onChain());
+    if (now === null || lower(now) !== lower(account)) return "wallet_account";
+    return (await onChain()) ? null : "wallet_chain";
   };
 
   const sendAndWait = async (stage: ExecStage, tx: { to: string; value: bigint; data: string }, hook: "approving" | "sending"): Promise<{ hash: string } | { error: ExecuteResult }> => {
     if (!(await flagOn())) return { error: fail(stage, ["disabled"]) };
-    if (!(await stillThere())) return { error: fail(stage, ["wallet_chain"]) };
+    const moved = await drift();
+    if (moved) return { error: fail(stage, [moved]) };
     emit({ type: hook });
     let hash: string;
     try {
@@ -152,6 +156,8 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
         return null;
       }
     };
+    const moved = await drift();
+    if (moved) return fail("check", [moved]);
     const allowance = await readAllowance();
     if (allowance === null) return fail("approve", ["allowance"]);
     if (allowance < amount) {
@@ -178,17 +184,24 @@ export async function executeBridge(a: ExecuteArgs): Promise<ExecuteResult> {
 
   // 4. The transaction. The wallet's node must accept it; the check runs once more with the chain read just now.
   const bridge = { to: plan.bridge.to, value: BigInt(plan.bridge.value), data: plan.bridge.data };
+  const movedBefore = await drift();
+  if (movedBefore) return fail("check", [movedBefore]);
   try {
     await port.estimate({ from: account, ...bridge });
   } catch {
     return fail("estimate", ["estimate_failed"]);
   }
-  const last = checkPrepared(prepared, context(account, await port.readChainId().catch(() => null)));
+  // The account is read again for this last check, not taken from the start.
+  const accountNow = await port.readAccount().catch(() => null);
+  if (!accountNow || lower(accountNow) !== lower(account)) return fail("check", ["wallet_account"]);
+  const last = checkPrepared(prepared, context(accountNow, await port.readChainId().catch(() => null)));
   if (!last.ok) return fail("check", last.reasons);
   const sent = await sendAndWait("send", bridge, "sending");
   if ("error" in sent) return sent.error;
+  // A receipt that cannot be read (timeout, node error) is not a success: the transaction was sent, so it is reported as such.
   const receipt = await port.waitReceipt(sent.hash).catch(() => null);
   if (receipt === "reverted") return fail("confirm", ["reverted"], sent.hash);
+  if (receipt !== "success") return { ok: true, txHash: sent.hash, approvalHashes, confirmed: false };
   emit({ type: "confirmed", hash: sent.hash });
-  return { ok: true, txHash: sent.hash, approvalHashes };
+  return { ok: true, txHash: sent.hash, approvalHashes, confirmed: true };
 }

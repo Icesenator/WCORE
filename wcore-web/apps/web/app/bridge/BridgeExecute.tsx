@@ -32,7 +32,7 @@ type Phase =
   | { kind: "summary"; prepared: PreparedBridge; notice?: string }
   | { kind: "running"; text: string }
   | { kind: "blocked"; reasons: string[]; note?: string }
-  | { kind: "sent"; txHash: string };
+  | { kind: "sent"; txHash: string; confirmed: boolean };
 
 interface Props {
   provider: BridgeProviderId;
@@ -70,6 +70,8 @@ export function BridgeExecute(props: Props) {
   const wallet = useBridgeWallet();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const current = useRef(0);
+  // The minimum the user accepted by ticking the box in the summary: nothing else can supply a confirmation.
+  const [acceptedMin, setAcceptedMin] = useState<string | null>(null);
 
   // A new route or pair: whatever was prepared for another one is forgotten.
   const routeKey = [provider, props.tool, request.fromChainId, request.toChainId, request.fromToken, request.toToken, request.amountRaw].join("|");
@@ -108,6 +110,8 @@ export function BridgeExecute(props: Props) {
   }
 
   async function confirm(shown: PreparedBridge) {
+    const accepted = acceptedMin === shown.toAmountMinRaw;
+    if (!accepted && !sameNativeAsset(request)) return;
     const port = wallet.buildPort(request.fromChainId);
     if (!port) return;
     const mine = ++current.current;
@@ -119,7 +123,7 @@ export function BridgeExecute(props: Props) {
         request,
         port,
         executableChainIds: wallet.executableChainIds,
-        confirmedMinRaw: shown.toAmountMinRaw,
+        confirmedMinRaw: accepted || sameNativeAsset(request) ? shown.toAmountMinRaw : null,
         readFlag: readExecutionFlag,
         onEvent: (event) => {
           if (mine !== current.current) return;
@@ -142,7 +146,7 @@ export function BridgeExecute(props: Props) {
       });
       if (mine !== current.current) return;
       if (out.ok) {
-        setPhase({ kind: "sent", txHash: out.txHash });
+        setPhase({ kind: "sent", txHash: out.txHash, confirmed: out.confirmed });
         return;
       }
       if (out.reasons.includes("stale") && attempt === 0) {
@@ -158,7 +162,7 @@ export function BridgeExecute(props: Props) {
         continue;
       }
       if (out.reasons.length === 1 && out.reasons[0] === "rejected") return setPhase({ kind: "summary", prepared: shown, notice: "Cancelled in your wallet." });
-      const note = out.approvalHashes.length > 0 ? "An authorization limited to the exact amount was already sent; nothing else was." : undefined;
+      const note = out.approvalHashes.length > 0 ? "An authorization limited to the exact amount was already sent; nothing else was. You can revoke it in your wallet's token approvals." : undefined;
       return setPhase({ kind: "blocked", reasons: describeReasons(out.reasons), note });
     }
   }
@@ -194,7 +198,7 @@ export function BridgeExecute(props: Props) {
     const url = explorerTxUrl(wallet.explorerBase(request.fromChainId), phase.txHash);
     return (
       <p className="mt-2 text-sm" role="status">
-        Sent. Tracking it below.{" "}
+        {phase.confirmed ? "Sent." : "Sent, but WCORE could not read the confirmation yet: check the transaction before doing anything else."} Tracking it below.{" "}
         {url && (
           <a className="underline" href={url} target="_blank" rel="noopener noreferrer">
             View transaction
@@ -222,7 +226,11 @@ export function BridgeExecute(props: Props) {
           {formatReceived(p.toAmountMinRaw, toToken.decimals)} {toToken.symbol}
           {!sameNativeAsset(request) && (
             <span className="mt-1 block text-xs font-normal" data-testid="min-unverified">
-              This minimum is Relay's own figure: WCORE cannot check it independently for this route. Sign only if you accept receiving at least this much.
+              This minimum is Relay's own figure: WCORE cannot check it independently for this route.
+              <label className="mt-1 flex items-start gap-2">
+                <input type="checkbox" checked={acceptedMin === p.toAmountMinRaw} onChange={(e) => setAcceptedMin(e.target.checked ? p.toAmountMinRaw : null)} />
+                <span>I accept receiving at least {formatReceived(p.toAmountMinRaw, toToken.decimals)} {toToken.symbol}.</span>
+              </label>
             </span>
           )}
         </dd>
@@ -268,7 +276,7 @@ export function BridgeExecute(props: Props) {
         WCORE never holds your funds or keys.
       </p>
       <div className="flex gap-2">
-        <button type="button" className={BUTTON} onClick={() => confirm(p)}>
+        <button type="button" className={BUTTON} disabled={!sameNativeAsset(request) && acceptedMin !== p.toAmountMinRaw} onClick={() => confirm(p)}>
           Confirm and sign in wallet
         </button>
         <button type="button" className={BUTTON} onClick={() => setPhase({ kind: "idle" })}>

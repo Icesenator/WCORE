@@ -11,11 +11,11 @@ const word = (n: bigint) => "0x" + n.toString(16).padStart(64, "0");
 
 interface Sent { to: string; value: bigint; data: string }
 function wallet(over: Partial<{ chain: number; account: string | null; allowance: bigint; estimateFails: (tx: Sent) => boolean; rejectAt: number; switchTo: number | null; revertAt: number; afterSend: (n: number) => void }> = {}) {
-  const state = { chain: over.chain ?? 8453, allowance: over.allowance ?? 0n };
+  const state = { chain: over.chain ?? 8453, allowance: over.allowance ?? 0n, account: null as string | null };
   const sent: Sent[] = [];
   const log: string[] = [];
   const port: BridgeWalletPort = {
-    readAccount: async () => (over.account === undefined ? USER : over.account),
+    readAccount: async () => state.account ?? (over.account === undefined ? USER : over.account),
     readChainId: async () => state.chain,
     switchChain: async (id) => {
       log.push(`switch ${id}`);
@@ -248,4 +248,38 @@ test("the provider's own approval transaction is never sent, whatever it contain
   const marked = { ...approve, tx: { ...approve.tx!, data: RELAY_APPROVE_DATA.slice(0, -64) + "f".repeat(64) } };
   await run({ ...own, steps: [marked, own.steps[1]!] }, USDC_REQ, w2.port);
   assert.ok(w2.sent.every((x) => x.data !== marked.tx!.data));
+});
+
+test("only a plain decimal above zero confirms a minimum WCORE cannot bound", async () => {
+  for (const bad of ["0", "-5", "1e3", "", " 5", "0x10", "9800000.5", null, undefined, 9800000 as unknown as string]) {
+    const w = wallet();
+    const out = await run(relayUsdc(), USDC_REQ, w.port, { confirmedMinRaw: bad as string | null | undefined });
+    assert.deepEqual(out, { ok: false, stage: "check", reasons: ["min_unconfirmed"], approvalHashes: [] }, String(bad));
+    assert.equal(w.log.length, 0);
+  }
+  assert.equal((await run(relayUsdc(), USDC_REQ, wallet().port, { confirmedMinRaw: "9800000" })).ok, true);
+});
+
+test("a receipt that cannot be read is not a success: the hash is returned, nothing says confirmed", async () => {
+  const w = wallet();
+  w.port.waitReceipt = async () => { throw new Error("timeout"); };
+  const events: ExecEvent[] = [];
+  const out = await run(relayNative(), NATIVE_REQ, w.port, { onEvent: (e) => events.push(e) });
+  assert.deepEqual(out, { ok: true, txHash: "0x" + "0".repeat(63) + "1", approvalHashes: [], confirmed: false });
+  assert.equal(events.some((e) => e.type === "confirmed"), false);
+  assert.equal(events.some((e) => e.type === "sent"), true);
+  const ok = await run(relayNative(), NATIVE_REQ, wallet().port);
+  assert.deepEqual(ok.ok && ok.confirmed, true);
+});
+
+test("the account is read again for the last check, and the chain before the allowance is read", async () => {
+  // account switches after the approval: the bridge transaction is refused
+  const w = wallet({ afterSend: (n) => { if (n === 1) w.state.account = "0x000000000000000000000000000000000000bEEF"; } });
+  const out = await run(relayUsdc(), USDC_REQ, w.port);
+  assert.deepEqual(out, { ok: false, stage: "check", reasons: ["wallet_account"], approvalHashes: ["0x" + "0".repeat(63) + "1"] });
+  assert.equal(w.sent.length, 1);
+  // an estimate that fails after the approval reports the approval so the caller can offer its revocation
+  const est = wallet({ estimateFails: (tx) => tx.to === DEPOSITORY });
+  const res = await run(relayUsdc(), USDC_REQ, est.port);
+  assert.deepEqual(res, { ok: false, stage: "estimate", reasons: ["estimate_failed"], approvalHashes: ["0x" + "0".repeat(63) + "1"] });
 });

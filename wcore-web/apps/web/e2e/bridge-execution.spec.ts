@@ -254,7 +254,15 @@ test.describe("bridge execution (mocked wallet and API)", () => {
     await openRoute(page, "USDC", "10");
     await connect(page);
     await page.getByRole("button", { name: "Bridge with WCORE" }).click();
-    await page.getByLabel("Bridge summary").getByRole("button", { name: "Confirm and sign in wallet" }).click();
+    const summary = page.getByLabel("Bridge summary");
+    // a minimum WCORE cannot bound itself: nothing can be signed before the user ticks it, shown in clear
+    const confirmButton = summary.getByRole("button", { name: "Confirm and sign in wallet" });
+    await expect(summary.getByTestId("min-unverified")).toBeVisible();
+    await expect(confirmButton).toBeDisabled();
+    expect(await sentTxs(page)).toHaveLength(0);
+    await summary.getByRole("checkbox").check();
+    await expect(confirmButton).toBeEnabled();
+    await confirmButton.click();
     await expect(page.getByText("Sent. Tracking it below.")).toBeVisible();
     const txs = await sentTxs(page);
     expect(txs.map((t) => [t?.to, t?.data])).toEqual([

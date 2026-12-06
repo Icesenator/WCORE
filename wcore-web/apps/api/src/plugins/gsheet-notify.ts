@@ -5,7 +5,8 @@
 // - The ntfy topic lives only in the API environment (NTFY_TOPIC); the client never chooses the
 //   URL, the topic, the priority or a header, and never sends free text.
 // - Content: rebalancing category, two symbols and two whole euro amounts (decision of the owner
-//   on 2026-11-12, confirmed to ProjetIA; declared exception for WCORE only).
+//   on 2026-11-12, confirmed to ProjetIA; declared exception for WCORE only). Widened on 2026-12-06 to an
+//   optional "route" (1 to 3 steps, platform names included), decision of the owner reported by the Finances session.
 // - Deduplication is keyed on the occurrence id the workbook creates at each V->X transition and
 //   reuses on every retry (never on the text, whose amounts move with prices). The key is stored
 //   as an HMAC (server secret = the topic), so the table holds no amount.
@@ -34,6 +35,15 @@ const leg = z.object({
 // punctuation marks tab names use. The workbook computes them; the API never sees the tabs.
 const lineName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,59}$/);
 
+// One step of the "how to do it" route computed by the workbook (e.g. "échanger ETH contre XMR sur Jumper
+// (depuis Katana)"): plain text, accents allowed, up to 140 characters. Never a link, a hex address or a long
+// identifier: no ":" or "/", no "0x…", no domain-like word ("name.tld") and no run of 25+ letters or digits.
+const routeStep = z.string()
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N} ._()&+,'-]{0,139}$/u)
+  .refine((s) => !/0x[0-9a-f]{6,}/i.test(s), "address")
+  .refine((s) => !/[\p{L}\p{N}-]+\.\p{L}{2,}/u.test(s), "domain")
+  .refine((s) => !/[\p{L}\p{N}]{25,}/u.test(s), "identifier");
+
 export const notifyBodySchema = z.union([
   z.object({
     event: z.literal("strat_rebalance"),
@@ -47,6 +57,8 @@ export const notifyBodySchema = z.union([
     sellEnough: z.boolean().optional(),
     /** Recap lines holding the symbol to buy; [] = none holds it; absent = not computed. */
     buyLines: z.array(lineName).max(3).optional(),
+    /** How to do the exchange, 1 to 3 steps, shown as "Marche : a · b"; absent = text unchanged. */
+    route: z.array(routeStep).min(1).max(3).optional(),
   }).strict(),
   z.object({ event: z.literal("test") }).strict(),
 ]);
@@ -106,7 +118,8 @@ export function composeNotifyText(body: NotifyBody): string {
   // One amount only: the smaller side of the rebalancing, the part that can really be exchanged.
   const amounts = [body.sell.eur, body.buy.eur].filter((n): n is number => n !== undefined);
   const trade = amounts.length ? " : trade" + euros(Math.min(...amounts)) : "";
-  return "WCORE : " + label + " : alléger " + body.sell.symbol + ", renforcer " + body.buy.symbol + trade + "." + composeLinesText(body);
+  const route = body.route?.length ? " Marche : " + body.route.join(" · ") + "." : "";
+  return "WCORE : " + label + " : alléger " + body.sell.symbol + ", renforcer " + body.buy.symbol + trade + "." + composeLinesText(body) + route;
 }
 
 /** Deduplication key: HMAC of the occurrence (never of the text or the amounts). */

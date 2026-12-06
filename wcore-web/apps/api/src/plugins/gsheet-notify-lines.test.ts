@@ -105,6 +105,11 @@ test("the route is a closed shape: 1 to 3 plain steps, accents allowed, no link 
   assert.equal(ok(["https://jumper.exchange"]), false, "link");
   assert.equal(ok(["aller sur jumper.exchange"]), false, "bare domain");
   assert.equal(ok(["envoyer vers 0x17cc5a2b9d4e1f"]), false, "address");
+  assert.equal(ok(["envoyer vers 192.0.2.1"]), false, "IPv4 address");
+  assert.equal(ok(["reference abcdefghijkl-mnopqrstuvwx-yzabcdefghij"]), false, "long dashed identifier");
+  assert.equal(ok(["echanger 123,45 EUR sur Relay"]), false, "amount");
+  assert.equal(ok(["echanger 250 EUR sur Relay"]), false, "whole amount");
+  assert.equal(ok(["utiliser Relay puis Jumper (2 etapes)"]), true, "small numbers are plain text");
   assert.equal(ok(["identifiant " + "a".repeat(25)]), false, "long identifier");
   assert.equal(ok(["ligne\nsuivante"]), false, "control character");
   assert.equal(ok(["<b>x</b>"]), false, "markup");

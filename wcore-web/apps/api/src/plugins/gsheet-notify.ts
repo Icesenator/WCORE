@@ -36,13 +36,16 @@ const leg = z.object({
 const lineName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._()&+-]{0,59}$/);
 
 // One step of the "how to do it" route computed by the workbook (e.g. "échanger ETH contre XMR sur Jumper
-// (depuis Katana)"): plain text, accents allowed, up to 140 characters. Never a link, a hex address or a long
-// identifier: no ":" or "/", no "0x…", no domain-like word ("name.tld") and no run of 25+ letters or digits.
+// (depuis Katana)"): plain text, accents allowed, up to 140 characters. Never a link, an address, an identifier or an
+// amount: no ":" or "/", no "0x…", no IPv4, no domain-like word ("name.tld"), no run of 25+ letters, digits, "_" or "-",
+// no number of 3+ digits and no decimal number (the amount to trade is already in the main text).
 const routeStep = z.string()
   .regex(/^[\p{L}\p{N}][\p{L}\p{N} ._()&+,'-]{0,139}$/u)
   .refine((s) => !/0x[0-9a-f]{6,}/i.test(s), "address")
+  .refine((s) => !/\d{1,3}(?:\.\d{1,3}){3}/.test(s), "ipv4")
   .refine((s) => !/[\p{L}\p{N}-]+\.\p{L}{2,}/u.test(s), "domain")
-  .refine((s) => !/[\p{L}\p{N}]{25,}/u.test(s), "identifier");
+  .refine((s) => !/[\p{L}\p{N}_-]{25,}/u.test(s), "identifier")
+  .refine((s) => !/\d{3,}|\d[.,]\d/.test(s), "amount");
 
 export const notifyBodySchema = z.union([
   z.object({

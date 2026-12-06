@@ -32,8 +32,21 @@ export function useBridgeWallet() {
       const raw = rawProvider as RawProvider | null;
       const senders = {
         wagmiConnected: isConnected,
-        wagmiSend: (p: { to: string; value: bigint; data: string; chainId?: number }) =>
-          sendTransactionAsync({ to: p.to as `0x${string}`, value: p.value, data: p.data as `0x${string}`, ...(p.chainId === undefined ? {} : { chainId: p.chainId }) }),
+        wagmiSend: async (p: { to: string; value: bigint; data: string; chainId?: number }) => {
+          // viem drops chainId from the final RPC and wagmi picks its default account: the request is sent to the connector's
+          // own provider instead, with `from` and `chainId` written in it, so the wallet itself refuses a different account or chain.
+          const provider = (await getAccount(wagmiConfig).connector?.getProvider?.().catch(() => null)) as RawProvider | null | undefined;
+          if (provider && typeof provider.request === "function") {
+            return sendTransactionAny({ wagmiConnected: false, wagmiSend: async () => "", rawProvider: provider, from: address }, p);
+          }
+          return sendTransactionAsync({
+            account: address as `0x${string}`,
+            to: p.to as `0x${string}`,
+            value: p.value,
+            data: p.data as `0x${string}`,
+            ...(p.chainId === undefined ? {} : { chainId: p.chainId }),
+          });
+        },
         wagmiSwitch: (id: number) => safeSwitchChain(id),
         rawProvider: raw ?? undefined,
         from: address,

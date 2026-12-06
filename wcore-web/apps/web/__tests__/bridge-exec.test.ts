@@ -332,3 +332,11 @@ test("a listener that throws after the broadcast does not turn the sent transact
   assert.equal(out.ok, true);
   assert.equal(w.sent.length, 1);
 });
+
+test("a quote that expires during the allowance reset never gets the positive approval", async () => {
+  let clock = NOW + 1_000;
+  const usdt = wallet({ allowance: 5n, estimateFails: (tx) => tx.data.startsWith("0x095ea7b3") && !tx.data.endsWith("0".repeat(64)), afterSend: () => { clock += 90_000; } });
+  const out = await run(relayUsdc(), USDC_REQ, usdt.port, { now: () => clock });
+  assert.deepEqual(!out.ok && [out.stage, out.reasons, out.approvalHashes.length], ["check", ["stale"], 1]);
+  assert.deepEqual(usdt.sent.map((s) => s.data.slice(0, 10) + "/" + s.data.slice(-8)), ["0x095ea7b3/00000000"]);
+});

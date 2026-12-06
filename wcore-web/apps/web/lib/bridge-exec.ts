@@ -208,10 +208,11 @@ async function execute(a: ExecuteArgs, approvalHashes: string[]): Promise<Execut
       }
       // Everything that can be checked without the allowance is checked before it is opened: the bridge transaction
       // cannot be estimated until the approval exists, so the check below is repeated, not skipped.
-      if (!(await flagOn())) return fail("check", ["disabled"]);
-      const pre = checkPrepared(prepared, context(account, await port.readChainId().catch(() => null)));
-      if (!pre.ok) return fail("check", pre.reasons);
+      // The check is repeated before EACH approval (a reset can take minutes: the quote may expire before the positive one).
       for (const value of reset ? [0n, amount] : [amount]) {
+        if (!(await flagOn())) return fail("check", ["disabled"]);
+        const pre = checkPrepared(prepared, context(account, await port.readChainId().catch(() => null)));
+        if (!pre.ok) return fail("check", pre.reasons);
         const sent = await sendAndWait("approve", { to: token, value: 0n, data: buildApproveData(spender, value) }, "approving");
         if ("error" in sent) return sent.error;
         approvalHashes.push(sent.hash);

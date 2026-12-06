@@ -26,12 +26,16 @@ async function readExecutionFlag(): Promise<boolean> {
   return ((await res.json()) as { executionEnabled?: unknown }).executionEnabled === true;
 }
 
+/** One signature flow at a time for the whole page: a flow that outlives its screen (new quote) keeps the lock until it ends. */
+let signingActive = false;
+const BUSY = "Another bridge is still waiting for your wallet: finish or cancel it there first";
+
 type Phase =
   | { kind: "idle" }
   | { kind: "preparing" }
   | { kind: "summary"; prepared: PreparedBridge; notice?: string }
   | { kind: "running"; text: string }
-  | { kind: "blocked"; reasons: string[]; note?: string }
+  | { kind: "blocked"; reasons: string[]; note?: string; txHash?: string }
   | { kind: "sent"; txHash: string; confirmed: boolean };
 
 interface Props {
@@ -77,6 +81,7 @@ export function BridgeExecute(props: Props) {
   const routeKey = [provider, props.tool, request.fromChainId, request.toChainId, request.fromToken, request.toToken, request.amountRaw].join("|");
   useEffect(() => {
     current.current += 1;
+    setAcceptedMin(null);
     setPhase({ kind: "idle" });
   }, [routeKey]);
 
@@ -102,7 +107,10 @@ export function BridgeExecute(props: Props) {
   );
 
   async function prepare() {
+    if (signingActive) return setPhase({ kind: "blocked", reasons: [BUSY] });
     const mine = ++current.current;
+    // A new quote never inherits the box ticked for a previous one.
+    setAcceptedMin(null);
     setPhase({ kind: "preparing" });
     const out = await askPrepare(props, user);
     if (mine !== current.current) return;
@@ -110,12 +118,23 @@ export function BridgeExecute(props: Props) {
   }
 
   async function confirm(shown: PreparedBridge) {
+    if (signingActive) return setPhase({ kind: "blocked", reasons: [BUSY] });
+    signingActive = true;
+    try {
+      await run(shown);
+    } finally {
+      signingActive = false;
+    }
+  }
+
+  async function run(shown: PreparedBridge) {
     const accepted = acceptedMin === shown.toAmountMinRaw;
     if (!accepted && !sameNativeAsset(request)) return;
     const port = wallet.buildPort(request.fromChainId);
     if (!port) return;
     const mine = ++current.current;
     let prepared = shown;
+    let sentHash: string | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       setPhase({ kind: "running", text: "Confirm in your wallet…" });
       const out = await executeBridge({
@@ -126,11 +145,8 @@ export function BridgeExecute(props: Props) {
         confirmedMinRaw: accepted || sameNativeAsset(request) ? shown.toAmountMinRaw : null,
         readFlag: readExecutionFlag,
         onEvent: (event) => {
-          if (mine !== current.current) return;
-          if (event.type === "switching") setPhase({ kind: "running", text: "Switch to the departure chain in your wallet…" });
-          if (event.type === "approving") setPhase({ kind: "running", text: "Authorize the exact amount in your wallet…" });
-          if (event.type === "sending") setPhase({ kind: "running", text: "Confirm the bridge transaction in your wallet…" });
           if (event.type === "sent" && event.hash) {
+            sentHash = event.hash;
             const entry: PendingBridge = {
               provider,
               txHash: event.hash,
@@ -140,12 +156,17 @@ export function BridgeExecute(props: Props) {
               label: `${amountText} ${fromToken.symbol}`.slice(0, 80),
               at: Date.now(),
             };
+            // Tracking does not depend on the screen still being there.
             try {
               onTracked(addPending(window.localStorage, entry));
             } catch {
               // storage refused (private mode, quota): the transaction is sent all the same, only its local tracking is lost
             }
           }
+          if (mine !== current.current) return;
+          if (event.type === "switching") setPhase({ kind: "running", text: "Switch to the departure chain in your wallet…" });
+          if (event.type === "approving") setPhase({ kind: "running", text: "Authorize the exact amount in your wallet…" });
+          if (event.type === "sending") setPhase({ kind: "running", text: "Confirm the bridge transaction in your wallet…" });
         },
       });
       if (mine !== current.current) return;
@@ -165,6 +186,7 @@ export function BridgeExecute(props: Props) {
         if (mine !== current.current) return;
         if ("blocked" in again) return setPhase({ kind: "blocked", reasons: again.blocked });
         if (BigInt(again.prepared.toAmountMinRaw) < BigInt(shown.toAmountMinRaw)) {
+          setAcceptedMin(null);
           return setPhase({ kind: "summary", prepared: again.prepared, notice: "The quote was refreshed and the minimum you receive went down. Check it before signing." });
         }
         prepared = again.prepared;
@@ -172,7 +194,8 @@ export function BridgeExecute(props: Props) {
       }
       if (out.reasons.length === 1 && out.reasons[0] === "rejected") return setPhase({ kind: "summary", prepared: shown, notice: "Cancelled in your wallet." });
       const note = out.approvalHashes.length > 0 ? "An authorization limited to the exact amount was already sent; nothing else was. You can revoke it in your wallet's token approvals." : undefined;
-      return setPhase({ kind: "blocked", reasons: describeReasons(out.reasons), note });
+      // A transaction that was broadcast keeps its hash on screen, whatever happened to it afterwards.
+      return setPhase({ kind: "blocked", reasons: describeReasons(out.reasons), note, txHash: out.txHash ?? sentHash });
     }
   }
 
@@ -195,6 +218,16 @@ export function BridgeExecute(props: Props) {
           ))}
         </ul>
         {phase.note && <p className="mt-1 text-xs text-muted">{phase.note}</p>}
+        {phase.txHash && (
+          <p className="mt-1 break-all text-xs" data-testid="blocked-hash">
+            Transaction sent from your wallet: {phase.txHash}{" "}
+            {explorerTxUrl(wallet.explorerBase(request.fromChainId), phase.txHash) && (
+              <a className="underline" href={explorerTxUrl(wallet.explorerBase(request.fromChainId), phase.txHash)!} target="_blank" rel="noopener noreferrer">
+                View transaction
+              </a>
+            )}
+          </p>
+        )}
         <p className="mt-1 text-xs">Use one of these instead:</p>
         {links_}
         <button type="button" className={`${BUTTON} mt-2`} onClick={() => setPhase({ kind: "idle" })}>
@@ -288,7 +321,7 @@ export function BridgeExecute(props: Props) {
         <button type="button" className={BUTTON} disabled={!sameNativeAsset(request) && acceptedMin !== p.toAmountMinRaw} onClick={() => confirm(p)}>
           Confirm and sign in wallet
         </button>
-        <button type="button" className={BUTTON} onClick={() => setPhase({ kind: "idle" })}>
+        <button type="button" className={BUTTON} onClick={() => { setAcceptedMin(null); setPhase({ kind: "idle" }); }}>
           Cancel
         </button>
       </div>

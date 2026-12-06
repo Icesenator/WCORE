@@ -238,8 +238,8 @@ test.describe("bridge execution (mocked wallet and API)", () => {
     await expect(page.getByText("Sent. Tracking it below.")).toBeVisible();
     const txs = await sentTxs(page);
     expect(txs).toHaveLength(1);
-    expect(txs[0]).toEqual({ from: USER, to: DEPOSITORY, value: "0x" + (10n ** 16n).toString(16), data: depositNative(USER, orderFor(NATIVE, NATIVE, (10n ** 16n).toString()).orderId) });
-    expect(Object.keys(txs[0]!).sort()).toEqual(["data", "from", "to", "value"]);
+    expect(txs[0]).toEqual({ from: USER, to: DEPOSITORY, chainId: "0x2105", value: "0x" + (10n ** 16n).toString(16), data: depositNative(USER, orderFor(NATIVE, NATIVE, (10n ** 16n).toString()).orderId) });
+    expect(Object.keys(txs[0]!).sort()).toEqual(["chainId", "data", "from", "to", "value"]);
     await expect(page.getByText("In progress")).toBeVisible();
     // the provider confirms: only then "Completed"
     scenario.status = "completed";

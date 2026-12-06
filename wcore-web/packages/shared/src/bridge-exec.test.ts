@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { LIFI_DIAMONDS, RELAY_DEPOSITORIES, RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
 import { readFileSync } from "node:fs";
 
+import { RELAY_FILL_CHAINS, RELAY_FILL_CODE_SHA256, RELAY_FILL_CONTRACT } from "./bridge-contracts";
 import { checkRelayOrder, MIN_OUTPUT_PERCENT, RELAY_SOLVER, ORDER_MAX_LIFETIME_SEC, ORDER_MIN_REMAINING_SEC, REFUND_MAX_EXTRA_SEC, relayOrderId, RELAY_FILL_EXTRA_DATA, type RelayOrder, type RelayOrderExpectation } from "./bridge-relay-order";
 import {
   buildAllowanceData,
@@ -246,6 +247,10 @@ describe("hostile transactions are all refused", () => {
     expect(reasonsOf(checkPrepared(relayNative({ user: evil }), ctxFor(NATIVE_REQ)))).toContain("wallet_mismatch");
     expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { walletAddress: evil })))).toContain("wallet_mismatch");
     expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { now: NOW + 61_000 })))).toContain("stale");
+    // a quote stamped in the future is refused too (beyond a small clock skew)
+    expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { now: NOW - 5_001 })))).toContain("stale");
+    expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { now: NOW - 3_600_000 })))).toContain("stale");
+    expect(reasonsOf(checkPrepared(relayNative(), ctxFor(NATIVE_REQ, { now: NOW - 4_000 })))).not.toContain("stale");
     expect(reasonsOf(checkPrepared(relayNative({ toAmountMinRaw: "0" }), ctxFor(NATIVE_REQ)))).toContain("minimum");
     expect(reasonsOf(checkPrepared(relayNative({ toAmountMinRaw: "9999999999999999999999" }), ctxFor(NATIVE_REQ)))).toContain("minimum");
   });
@@ -453,6 +458,11 @@ describe("orders published by Relay's documentation", () => {
     refused((d) => { d.inputs[0]!.refunds[1]!.currency = NATIVE; }, "refund currency"); // another token on the arrival chain
     refused((d) => { d.inputs[0]!.refunds[0]!.minimumAmount = "100000001"; }, "refund minimum"); // a floor above what was sent
     refused((d) => { d.inputs[0]!.refunds[1]!.minimumAmount = "99999999999999999999"; }, "refund minimum");
+    // a floor equal to the whole deposit or to the whole estimated output, or merely positive, could block a partial refund
+    refused((d) => { d.inputs[0]!.refunds[0]!.minimumAmount = "100000000"; }, "refund minimum");
+    refused((d) => { d.inputs[0]!.refunds[1]!.minimumAmount = d.output.payments[0]!.expectedAmount; }, "refund minimum");
+    refused((d) => { d.inputs[0]!.refunds[0]!.minimumAmount = "1"; }, "refund minimum");
+    refused((d) => { d.inputs[0]!.refunds[1]!.minimumAmount = "1"; }, "refund minimum");
     refused((d) => { d.inputs[0]!.refunds[0]!.deadline = 0; }, "refund deadline"); // a null deadline
     refused((d) => { d.inputs[0]!.refunds[1]!.deadline = d.output.deadline - 1; }, "refund deadline"); // ends before the order
     refused((d) => { d.inputs[0]!.refunds[0]!.recipient = junk; }, "refund recipient");
@@ -653,5 +663,16 @@ describe("solver case, minimum output and the arrival refund (review of 2026-12-
     expect(checkRelayOrder(noArrival.order, want({ depositId: noArrival.orderId }))).toBe("refund");
     // and every published order has both
     for (const x of docs) expect(x.orderData.inputs[0]!.refunds.length).toBe(2);
+  });
+});
+
+describe("the settlement contract is identified, not just present", () => {
+  it("is the one the orders name, with a pinned bytecode hash and only chains that carry it", () => {
+    expect(RELAY_FILL_CONTRACT).toBe("0x" + RELAY_FILL_EXTRA_DATA.slice(-40));
+    expect(RELAY_FILL_CODE_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(RELAY_FILL_CHAINS.length).toBe(44);
+    const known = new Set(Object.values(RELAY_PROTOCOL_CHAINS));
+    for (const c of RELAY_FILL_CHAINS) expect(known.has(c)).toBe(true);
+    for (const c of ["cronos", "metis", "mantle", "linea", "worldchain"]) expect(RELAY_FILL_CHAINS).not.toContain(c);
   });
 });

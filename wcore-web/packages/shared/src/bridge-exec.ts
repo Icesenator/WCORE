@@ -13,6 +13,8 @@ export const NATIVE_ADDRESS = "0x0000000000000000000000000000000000000000";
 export const NATIVE_SUPPLEMENT_CAP_USD = 20;
 /** A prepared quote older than this is asked again. */
 export const PREPARED_MAX_AGE_MS = 60_000;
+/** A quote stamped in the future (clock skew tolerated) is as suspect as an old one. */
+export const PREPARED_MAX_FUTURE_MS = 5_000;
 
 export interface PreparedTx {
   to: string;
@@ -251,7 +253,8 @@ function run(p: PreparedBridge, ctx: GuardContext, refuse: (reason: string) => v
   const amount = toBig(request.amountRaw);
 
   if (!ctx.executableChainIds.has(request.fromChainId)) refuse("disabled_chain");
-  if ((ctx.now ?? Date.now()) - p.preparedAt > PREPARED_MAX_AGE_MS) refuse("stale");
+  const age = (ctx.now ?? Date.now()) - p.preparedAt;
+  if (age > PREPARED_MAX_AGE_MS || age < -PREPARED_MAX_FUTURE_MS) refuse("stale");
   if (
     p.fromChainId !== request.fromChainId ||
     p.toChainId !== request.toChainId ||

@@ -171,3 +171,57 @@ export const RELAY_PROTOCOL_CHAINS: Readonly<Record<number, string>> = {
   747474: "katana",
   7777777: "zora",
 };
+
+/**
+ * Relay: the settlement contract named by the extraData of every EVM order, and the chains where the SAME runtime bytecode
+ * (SHA-256 of the `eth_getCode` hex text, public RPCs) sits at that address. A chain that is absent, empty or different is
+ * not served from WCORE.
+ */
+export const RELAY_FILL_CONTRACT = "0xb92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
+export const RELAY_FILL_CODE_SHA256 = "b324a34056c628f5c71c219091091b9e5b937d9de084ff7935892a7e2a9152a8";
+export const RELAY_FILL_CHAINS: readonly string[] = [
+  "abstract",
+  "apechain",
+  "arbitrum",
+  "arc",
+  "avalanche",
+  "base",
+  "berachain",
+  "bnb",
+  "bob",
+  "boba",
+  "celo",
+  "doma",
+  "elysium",
+  "ethereum",
+  "flow",
+  "gensyn",
+  "gnosis",
+  "hyperevm",
+  "ink",
+  "katana",
+  "manta",
+  "megaeth",
+  "mode",
+  "monad",
+  "morph",
+  "mythos",
+  "optimism",
+  "plasma",
+  "plume",
+  "polygon",
+  "robinhood",
+  "ronin",
+  "scroll",
+  "shape",
+  "somnia",
+  "soneium",
+  "sonic",
+  "stable",
+  "tempo",
+  "unichain",
+  "xlayer",
+  "zircuit",
+  "zksync",
+  "zora",
+];

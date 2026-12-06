@@ -1,5 +1,5 @@
 import { hashStruct } from "viem";
-import { RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
+import { RELAY_FILL_CHAINS, RELAY_PROTOCOL_CHAINS } from "./bridge-contracts";
 
 /**
  * Relay's protocol order (`protocol.v2.orderData` of `POST /quote/v3` with `includeProtocolData`) and its identifier.
@@ -94,12 +94,12 @@ const ORDER_TYPES = {
 export const RELAY_FILL_EXTRA_DATA = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f".toLowerCase();
 
 /**
- * Chains where code exists at that address (`eth_getCode` on the public RPC of each chain Relay lists, 2026-12-06): 44 of 49.
- * Empty there: cronos, metis, mantle, linea; unreachable: worldchain. A chain outside this list is not served from WCORE
- * (outbound link), because nothing shows which contract settles its orders. Same address on many chains is what a deterministic
- * deployment gives, and it is evidence, not proof: the extraData value stays a pinned constant, never read from the quote.
+ * Chains where the settlement contract named by every order's extraData carries the expected runtime bytecode (generated list
+ * `RELAY_FILL_CHAINS`, SHA-256 `RELAY_FILL_CODE_SHA256`, measured by `bridge-contracts-sync` on the public RPCs of each chain Relay
+ * lists, 2026-12-06): 44 of 49. Empty there: cronos, metis, mantle, linea; unreachable: worldchain. A chain outside the list is not
+ * served from WCORE (outbound link). The extraData value itself stays a pinned constant, never read from the quote.
  */
-const FILL_CHAINS: ReadonlySet<string> = new Set(["abstract","apechain","arbitrum","arc","avalanche","base","berachain","bnb","bob","boba","celo","doma","elysium","ethereum","flow","gensyn","gnosis","hyperevm","ink","katana","manta","megaeth","mode","monad","morph","mythos","optimism","plasma","plume","polygon","robinhood","ronin","scroll","shape","somnia","soneium","sonic","stable","tempo","unichain","xlayer","zircuit","zksync","zora"]);
+const FILL_CHAINS: ReadonlySet<string> = new Set(RELAY_FILL_CHAINS);
 
 /**
  * The solver and its chain: the same in all ten orders of Relay's documentation, and the documentation names this address as
@@ -304,9 +304,9 @@ function checkOrder(order: RelayOrder | null | undefined, want: RelayOrderExpect
     if (r.recipient !== user) return "refund recipient";
     if (r.currency !== (departure ? want.fromToken : want.toToken).toLowerCase()) return "refund currency";
     if (r.extraData !== RELAY_FILL_EXTRA_DATA) return "refund extraData";
-    // The floor is "0" in all ten published orders (refund of whatever came back), so a positive floor is not required: it could
-    // only make a refund impossible. It is bounded by the amount at stake, and the currency and recipient are checked above.
-    if (BigInt(r.minimumAmount) > (departure ? BigInt(want.amountRaw) : BigInt(data.output.payments[0]?.expectedAmount ?? "0"))) return "refund minimum";
+    // The refund floor is "0" in all ten published orders (refund of whatever came back). Any positive floor, even a small one or
+    // one equal to the amount at stake, could make a partial refund (after fees) impossible, so only "0" is accepted.
+    if (r.minimumAmount !== "0") return "refund minimum";
     // Relay's published refunds all end exactly with the order, so "not before the order" is what the data supports.
     if (r.deadline < data.output.deadline || r.deadline < nowSec + ORDER_MIN_REMAINING_SEC || r.deadline > data.output.deadline + REFUND_MAX_EXTRA_SEC) return "refund deadline";
   }

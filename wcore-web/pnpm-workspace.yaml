@@ -4,9 +4,10 @@ packages:
 allowBuilds:
   '@prisma/client': false
   '@prisma/engines': false
-  esbuild: set this to true or false
+  # esbuild et sharp livrent des binaires precompiles (paquets optionnels par plateforme) : aucun script d'installation requis.
+  esbuild: false
   prisma: false
-  sharp: set this to true or false
+  sharp: false
 overrides:
   "@babel/core": "^7.29.6"
   postcss: "^8.5.18"
@@ -26,6 +27,20 @@ overrides:
   # GHSA-7589-6fvf-x4pw (20/11/2026) : ReDoS dans effect <= 3.22.0, tire par prisma > @prisma/config.
   effect: "^3.22.1"
 verifyDepsBeforeRun: false
+# Chaine d'approvisionnement (audit Semgrep du 07/12/2026, ticket tickets/2026-12-07-pnpm-supply-chain.md) :
+# une version publiee depuis moins de 24 h n'est pas installee (delai en minutes),
+minimumReleaseAge: 1440
+# une version moins attestee (provenance, publication de confiance) que les precedentes est refusee,
+trustPolicy: no-downgrade
+# Exceptions nommees, version exacte : anciennes versions publiees avant l'attestation de provenance de leurs lignees
+# (branches 5.x et 6.x de semver, chokidar 4.0.3, undici-types 6.21.0, tirees par des outils de build et les types de Node).
+trustPolicyExclude:
+  - chokidar@4.0.3
+  - semver@5.7.2
+  - semver@6.3.1
+  - undici-types@6.21.0
+# et une sous-dependance ne peut pas venir d'un depot git ou d'une URL : seulement du registre.
+blockExoticSubdeps: true
 
 # rebuild 2026-05-15
 

@@ -1,0 +1,91 @@
+import { LIFI_DIAMONDS, RELAY_DEPOSITORIES, RELAY_PROTOCOL_CHAINS, relayOrderId, type PreparedBridge, type PreparedStep, type RelayOrder } from "@wcore/shared";
+
+/** Calldata copied from real provider answers of 2026-12-06 (neutral wallet, Base -> Arbitrum): see apps/api/src/bridge/fixtures. */
+export const USER = "0x000000000000000000000000000000000000dEaD";
+export const NATIVE = "0x0000000000000000000000000000000000000000";
+export const USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+export const USDC_ARB = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
+export const DIAMOND = LIFI_DIAMONDS[8453]!;
+export const DEPOSITORY = RELAY_DEPOSITORIES[8453]!;
+
+/** The order Relay would commit to for these values (the hash is pinned against Relay's SDK in packages/shared). */
+export const FILL = "0x000000000000000000000000b92fe925dc43a0ecde6c8b1a2709c170ec4fff4f";
+function orderFor(p: { fromChainId: number; toChainId: number; fromToken: string; toToken: string; amountRaw: string; user: string; toAmountMinRaw: string; toAmountRaw: string }): RelayOrder {
+  const from = RELAY_PROTOCOL_CHAINS[p.fromChainId]!;
+  const to = RELAY_PROTOCOL_CHAINS[p.toChainId]!;
+  const orderData = {
+    version: "v1",
+    solverChainId: from,
+    solver: "0xf70da97812cb96acdf810712aa562db8dfa3dbef",
+    salt: "0x" + "11".repeat(32),
+    inputs: [{ payment: { chainId: from, currency: p.fromToken, amount: p.amountRaw, weight: "1" }, refunds: [{ chainId: from, recipient: p.user, currency: p.fromToken, minimumAmount: "0", deadline: 1_800_000_600, extraData: FILL }, { chainId: to, recipient: p.user, currency: p.toToken, minimumAmount: "0", deadline: 1_800_000_600, extraData: FILL }] }],
+    output: { chainId: to, payments: [{ recipient: p.user, currency: p.toToken, minimumAmount: p.toAmountMinRaw, expectedAmount: p.toAmountRaw }], calls: [] as string[], deadline: 1_800_000_600, extraData: FILL },
+    fees: [] as never[],
+  };
+  return { orderId: relayOrderId(orderData)!, orderData };
+}
+const idWord = (order: RelayOrder) => order.orderId.slice(2);
+const NATIVE_DEFAULTS = { fromChainId: 8453, toChainId: 42161, fromToken: "0x0000000000000000000000000000000000000000", toToken: "0x0000000000000000000000000000000000000000", amountRaw: "10000000000000000", user: "0x000000000000000000000000000000000000dEaD", toAmountMinRaw: "9873720000000000", toAmountRaw: "9972750000000000" };
+const USDC_DEFAULTS = { fromChainId: 8453, toChainId: 42161, fromToken: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", toToken: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", amountRaw: "10000000", user: "0x000000000000000000000000000000000000dEaD", toAmountMinRaw: "9800000", toAmountRaw: "9990000" };
+export const LIFI_ETH_DATA = "0x4c279d6b00000000000000000000000000000000000000000000000000000000000000600000000000000000000000000000000000000000000000000000000000000220000000000000000000000000000000000000000000000000000000000000040039f9568e43d6a0470aabdfd61e0c9b2729e58f6a89b9b6681fe06861beca6ec60000000000000000000000000000000000000000000000000000000000000140000000000000000000000000000000000000000000000000000000000000018000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000dead00000000000000000000000000000000000000000000000000237035aba27000000000000000000000000000000000000000000000000000000000000000a4b10000000000000000000000000000000000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000096c61796572737761700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000577636f726500000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000020000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae000000000000000000000000de2b920506ee931a6a2abdf566526220214fbbae00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002386f26fc1000000000000000000000000000000000000000000000000000000000000000000e0000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000840e8ae67f00000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000001000000000000000000000000c06ebbefd94032b85424d51906e2a335efae264b000000000000000000000000000000000000000000000000000016bcc41e9000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c19d0a0000000000000000000000002fc617e933a52713247ce25730f6695920b3befe000000000000000000000000000000000000000000000000000000000000dead000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c0000000000000000000000000000000000000000000000000000000006b1549f40000000000000000000000000000000000000000000000000000000000000041531eb0140c37f3a85a0f688be4cf2de544a752608b62da39e777f318d4a9668229d25072ad90a3eea547d46aa506ce52142a605e22bed51f0bd27d798c74d9381b00000000000000000000000000000000000000000000000000000000000000";
+export const RELAY_NATIVE_DATA = "0x49290c1c000000000000000000000000000000000000000000000000000000000000dead" + idWord(orderFor(NATIVE_DEFAULTS));
+export const RELAY_APPROVE_DATA = "0x095ea7b30000000000000000000000004cd00e387622c35bddb9b4c962c136462338bc310000000000000000000000000000000000000000000000000000000000989680";
+export const RELAY_ERC20_DATA = "0xe8017952000000000000000000000000000000000000000000000000000000000000dead000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda029130000000000000000000000000000000000000000000000000000000000989680" + idWord(orderFor(USDC_DEFAULTS));
+export const NATIVE_REQ = { fromChainId: 8453, toChainId: 42161, fromToken: NATIVE, toToken: NATIVE, amountRaw: "10000000000000000" };
+export const USDC_REQ = { fromChainId: 8453, toChainId: 42161, fromToken: USDC_BASE, toToken: USDC_ARB, amountRaw: "10000000" };
+export const NOW = 1_800_000_000_000;
+
+export const step = (id: string, to: string, data: string, value = "0"): PreparedStep => ({
+  id,
+  kind: "transaction",
+  items: 1,
+  depositAddress: false,
+  tx: { to, data, value, chainId: 8453 },
+});
+
+function base(request: typeof NATIVE_REQ, over: Partial<PreparedBridge>): PreparedBridge {
+  return {
+    provider: "lifi",
+    requestId: "route-1",
+    tool: "layerswap",
+    ...request,
+    user: USER,
+    recipient: USER,
+    toAmountRaw: "9972750000000000",
+    toAmountMinRaw: "9873720000000000",
+    etaSec: 40,
+    fees: [],
+    wcoreFee: null,
+    announcedNativeFeeRaw: "0",
+    nativePriceUsd: 1400,
+    nativeDecimals: 18,
+    includedFeesRaw: "27250000000000",
+    approvalAddress: null,
+    includedSteps: [{ type: "protocol", tool: "feeCollection" }, { type: "cross", tool: "layerswap" }],
+    steps: [],
+    preparedAt: NOW,
+    ...over,
+  };
+}
+
+/** Attaches the order Relay would commit to and, unless the test brings its own steps, the matching deposit id. */
+function sealed(p: PreparedBridge, over: Partial<PreparedBridge>): PreparedBridge {
+  const order = orderFor(p);
+  const steps = over.steps ?? p.steps.map((s) => (s.id === "deposit" && s.tx ? { ...s, tx: { ...s.tx, data: s.tx.data.slice(0, -64) + idWord(order) } } : s));
+  return { ...p, relayOrder: over.relayOrder === undefined ? order : over.relayOrder, steps };
+}
+
+export const lifiNative = (over: Partial<PreparedBridge> = {}) => base(NATIVE_REQ, { steps: [step("bridge", DIAMOND, LIFI_ETH_DATA, "10000000000000000")], ...over });
+export const relayNative = (over: Partial<PreparedBridge> = {}) =>
+  sealed(base(NATIVE_REQ, { provider: "relay", tool: "relay", includedSteps: null, includedFeesRaw: "0", steps: [step("deposit", DEPOSITORY, RELAY_NATIVE_DATA, "10000000000000000")], ...over }), over);
+export const relayUsdc = (over: Partial<PreparedBridge> = {}) =>
+  sealed(base(USDC_REQ, {
+    provider: "relay",
+    tool: "relay",
+    includedSteps: null,
+    includedFeesRaw: "0",
+    toAmountRaw: "9990000",
+    toAmountMinRaw: "9800000",
+    steps: [step("approve", USDC_BASE, RELAY_APPROVE_DATA), step("deposit", DEPOSITORY, RELAY_ERC20_DATA)],
+    ...over,
+  }), over);

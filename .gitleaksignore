@@ -17,3 +17,8 @@ ce737e239b139c88b3debbcf0c19bdfe5ab03ab8:wcore-web/apps/api/test/zerion-config-s
 # Remplaces des le commit suivant (c6840d2c) par randomBytes(32) genere a l execution.
 13b5d61f35ec3a5f7f61cc66c6d11245e5f248a7:wcore-web/apps/api/src/plugins/scan-poll-token.test.ts:generic-api-key:5
 13b5d61f35ec3a5f7f61cc66c6d11245e5f248a7:wcore-web/apps/api/src/scan-ownership-trust-proxy.test.ts:generic-api-key:14
+# PR 271 (bridge lot 2) : trois detections generic-api-key dans des tests, toutes fictives ou publiques :
+# adresse nulle, adresse publique du jeton USDC sur Arbitrum et montants bruts de test. Aucune cle, aucun secret.
+4e55f667e5458730b3ead8f855c877a01e4e691c:wcore-web/apps/web/__tests__/fixtures/bridge-prepared.ts:generic-api-key:28
+6e0ce30ed9efbe910c3c57a9f2f21969ea4b6a3e:wcore-web/apps/api/src/bridge/lifi.test.ts:generic-api-key:86
+6e0ce30ed9efbe910c3c57a9f2f21969ea4b6a3e:wcore-web/apps/api/src/bridge/relay.test.ts:generic-api-key:91

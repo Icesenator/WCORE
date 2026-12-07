@@ -1,6 +1,6 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { switchChainAny, sendTransactionAny, waitForTransactionReceiptAny, type RawProvider } from "../lib/onchain-tx";
+import { switchChainAny, sendTransactionAny, sendViaConnectorProvider, waitForTransactionReceiptAny, type RawProvider } from "../lib/onchain-tx";
 
 function mockProvider(handlers: Record<string, (params?: unknown) => Promise<unknown> | unknown>): {
   provider: RawProvider;
@@ -203,6 +203,18 @@ describe("sendTransactionAny", () => {
     assert.equal(hash, "0xwagmihash");
   });
 
+  test("names the chain in the request itself when one is given (raw and wagmi), and not otherwise", async () => {
+    const { provider, calls } = mockProvider({ eth_sendTransaction: () => "0xrawhash" });
+    const raw = { wagmiConnected: false, wagmiSend: async () => "no", rawProvider: provider, from: "0xWALLET" };
+    await sendTransactionAny(raw, { ...txParams, chainId: 8453 });
+    assert.equal((calls[0]?.params as Array<Record<string, unknown>>)[0]?.chainId, "0x2105");
+    await sendTransactionAny(raw, txParams);
+    assert.equal("chainId" in (calls[1]?.params as Array<Record<string, unknown>>)[0]!, false);
+    let seen: unknown;
+    await sendTransactionAny({ wagmiConnected: true, wagmiSend: async (p) => { seen = p; return "0xh"; }, rawProvider: undefined, from: "0xw" }, { ...txParams, chainId: 8453 });
+    assert.equal((seen as { chainId?: number }).chainId, 8453);
+  });
+
   test("falls back to raw eth_sendTransaction with hex-encoded value", async () => {
     const { provider, calls } = mockProvider({
       eth_sendTransaction: () => "0xrawhash",
@@ -277,5 +289,23 @@ describe("waitForTransactionReceiptAny", () => {
       return { status: "success", logs: [] };
     }, "0xhash", 60_000);
     assert.equal(receipt.status, "0x1");
+  });
+});
+
+describe("sendViaConnectorProvider", () => {
+  const params = { to: "0x000000000000000000000000000000000000dEaD", value: 1n, data: "0x", chainId: 8453 };
+  test("writes from and chainId in the request the connector's provider receives", async () => {
+    const seen: unknown[] = [];
+    const provider = { request: async (a: { method: string; params?: unknown[] }) => { seen.push(a); return "0x" + "ab".repeat(32); } };
+    const hash = await sendViaConnectorProvider(async () => provider, "0x00000000000000000000000000000000000000aa", params);
+    assert.equal(hash, "0x" + "ab".repeat(32));
+    const tx = (seen[0] as { method: string; params: Array<Record<string, string>> }).params[0]!;
+    assert.equal(tx.from, "0x00000000000000000000000000000000000000aa");
+    assert.equal(tx.chainId, "0x2105");
+  });
+  test("a provider that cannot be obtained sends nothing and says so", async () => {
+    await assert.rejects(sendViaConnectorProvider(async () => { throw new Error("no provider"); }, "0xaa", params), /reconnect your wallet/);
+    await assert.rejects(sendViaConnectorProvider(async () => null, "0xaa", params), /reconnect your wallet/);
+    await assert.rejects(sendViaConnectorProvider(async () => ({}), "0xaa", params), /reconnect your wallet/);
   });
 });

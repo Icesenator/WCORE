@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { createCoverage, registryChains } from "./coverage.js";
+import { noExecution } from "./test-support.js";
 import type { ProviderAdapter } from "./types.js";
 
 const registry = [
@@ -18,6 +19,7 @@ function setup() {
     listChains: list,
     listTokens: async () => [],
     quote: async () => ({ provider: id, status: "no_route", routes: [] }),
+    ...noExecution,
   });
   const adapters = [
     adapter("lifi", async () => {

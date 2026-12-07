@@ -135,14 +135,14 @@ function encryptionKey(): Buffer {
 
 function encryptJson(value: unknown): EncryptedPayload {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv, { authTagLength: 16 });
   const data = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
   return { iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: data.toString("base64") };
 }
 
 function decryptJson<T>(payload: unknown): T {
   const p = payload as EncryptedPayload;
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(p.iv, "base64"));
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(p.iv, "base64"), { authTagLength: 16 });
   decipher.setAuthTag(Buffer.from(p.tag, "base64"));
   const text = Buffer.concat([decipher.update(Buffer.from(p.data, "base64")), decipher.final()]).toString("utf8");
   return JSON.parse(text) as T;

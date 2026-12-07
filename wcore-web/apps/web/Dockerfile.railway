@@ -2,7 +2,7 @@ FROM node:22-alpine AS builder
 
 # Parent-context Railway build. Includes wcore-web/chain-registry for @wcore/chains.
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.4 --activate
 
 COPY wcore-web/chain-registry /app/chain-registry
 COPY wcore-web/pnpm-workspace.yaml wcore-web/tsconfig.base.json wcore-web/package.json wcore-web/pnpm-lock.yaml ./

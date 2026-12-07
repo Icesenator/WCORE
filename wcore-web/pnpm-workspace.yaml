@@ -34,6 +34,7 @@ minimumReleaseAge: 1440
 trustPolicy: no-downgrade
 # Exceptions nommees, version exacte : anciennes versions publiees avant l'attestation de provenance de leurs lignees
 # (branches 5.x et 6.x de semver, chokidar 4.0.3, undici-types 6.21.0, tirees par des outils de build et les types de Node).
+# pnpm 10.34.4 (CI, images) ne revérifie pas le lockfile en mode fige et passe sans elles ; pnpm 11 le revérifie et les refuse sans ces exceptions.
 trustPolicyExclude:
   - chokidar@4.0.3
   - semver@5.7.2

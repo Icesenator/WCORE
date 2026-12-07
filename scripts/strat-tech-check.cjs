@@ -36,7 +36,7 @@ const path = require('node:path');
 
 const TASK_ID = 'task-wcore-controle-strat-d1';
 const DEFAULT_STATE = path.join(os.homedir(), '.claude', 'scheduled-tasks', 'wcore-controle-strat-d1', 'state.json');
-const DEFAULT_INBOX = 'D:\\ProjetIA\\Supervision\\data\\codex-supervisor\\inbox\\wcoreRoot';
+const DEFAULT_INBOX = 'D:\\ProjetIA\\Supervision\\data\\superviseurs\\inbox\\wcoreRoot';
 const RANGES = ['Strat!BK1', 'Strat!BQ1', 'Strat!AZ1', 'Strat!BF1', 'Strat!BL1', "'Recap Portfolio'!A2:A200", "'Recap Portfolio'!CA2:CA200"];
 const H = 3600 * 1000;
 const REPEAT_AFTER_MS = 24 * H;

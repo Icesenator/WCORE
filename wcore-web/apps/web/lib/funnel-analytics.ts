@@ -1,6 +1,8 @@
 import { apiPost } from "./api";
 
-export type FunnelCampaign = "one_portfolio" | "clean_total" | "unknown";
+/** x_pinned / x_post: links from the @WCORExyz pinned post and from its other posts (no personal data). */
+export type FunnelCampaign = "one_portfolio" | "clean_total" | "x_pinned" | "x_post" | "unknown";
+export type TrackedCampaign = Exclude<FunnelCampaign, "unknown">;
 export type FunnelSurface = "home" | "wallet";
 export type FunnelVariant = "control";
 export type FunnelEventName =
@@ -54,6 +56,8 @@ export interface ScanFinishedInput {
 export function normalizeCampaign(value: string | null | undefined): FunnelCampaign {
   if (value === "one_portfolio") return "one_portfolio";
   if (value === "clean_total") return "clean_total";
+  if (value === "x_pinned") return "x_pinned";
+  if (value === "x_post") return "x_post";
   return "unknown";
 }
 

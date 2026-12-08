@@ -81,6 +81,25 @@ describe("analytics plugin", () => {
     assert.doesNotMatch(serialized, /203\.0\.113\.8|user|session|walletAddress|pathname/i);
   });
 
+  test("accepts the X campaigns (pinned post, other posts) and rejects other free-form campaigns", async () => {
+    upserts.length = 0;
+    for (const campaign of ["x_pinned", "x_post"]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/analytics/events",
+        payload: { events: [{ event: "campaign_landing_viewed", campaign, surface: "home", variant: "control", dimensions: {} }] },
+      });
+      assert.equal(response.statusCode, 202);
+    }
+    assert.equal(upserts.length, 2);
+    const other = await app.inject({
+      method: "POST",
+      url: "/api/analytics/events",
+      payload: { events: [{ event: "campaign_landing_viewed", campaign: "x_reply", surface: "home", variant: "control", dimensions: {} }] },
+    });
+    assert.equal(other.statusCode, 400);
+  });
+
   test("rejects unknown events and free-form dimensions", async () => {
     const unknownEvent = await app.inject({
       method: "POST",

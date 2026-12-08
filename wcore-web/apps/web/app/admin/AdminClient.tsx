@@ -8,6 +8,7 @@ import { usePreferences } from "@/components/PreferencesProvider";
 import { ConnectButton, useWallet } from "@/components/ConnectButton";
 import { SentinelTab } from "./SentinelTab";
 import { processFunnelEvents, formatFunnelRate, type FunnelEventRow, type FunnelStats } from "@/lib/admin-funnel-stats";
+import type { TrackedCampaign } from "@/lib/funnel-analytics";
 
 const API_URL = getApiUrl();
 
@@ -108,7 +109,7 @@ export function AdminClient() {
   const [funnelLoading, setFunnelLoading] = useState(false);
   const [funnelError, setFunnelError] = useState("");
   const [funnelRange, setFunnelRange] = useState<"7d" | "30d" | "all">("7d");
-  const [funnelCampaign, setFunnelCampaign] = useState<"one_portfolio" | "clean_total">("one_portfolio");
+  const [funnelCampaign, setFunnelCampaign] = useState<TrackedCampaign>("one_portfolio");
   const [data, setData] = useState<HealthDetail | null>(null);
   const [history, setHistory] = useState<MetricHistory | null>(null);
   const [events, setEvents] = useState<OpsEventItem[]>([]);
@@ -444,8 +445,8 @@ function FunnelTab({ rows, loading, error, range, onRangeChange, campaign, onCam
   error: string;
   range: "7d" | "30d" | "all";
   onRangeChange: (range: "7d" | "30d" | "all") => void;
-  campaign: "one_portfolio" | "clean_total";
-  onCampaignChange: (campaign: "one_portfolio" | "clean_total") => void;
+  campaign: TrackedCampaign;
+  onCampaignChange: (campaign: TrackedCampaign) => void;
 }) {
   const stats: FunnelStats | null = rows ? processFunnelEvents(rows, campaign) : null;
 
@@ -460,9 +461,11 @@ function FunnelTab({ rows, loading, error, range, onRangeChange, campaign, onCam
             <option value="all">All time</option>
           </select>
           <label className="text-xs text-muted ml-2">Campaign</label>
-          <select value={campaign} onChange={(e) => onCampaignChange(e.target.value as "one_portfolio" | "clean_total")} className="rounded border border-border bg-bg px-2 py-1.5 text-xs text-fg">
+          <select value={campaign} onChange={(e) => onCampaignChange(e.target.value as TrackedCampaign)} className="rounded border border-border bg-bg px-2 py-1.5 text-xs text-fg">
             <option value="one_portfolio">One portfolio</option>
             <option value="clean_total">Clean total</option>
+            <option value="x_pinned">X pinned post</option>
+            <option value="x_post">X posts</option>
           </select>
         </div>
       </div>

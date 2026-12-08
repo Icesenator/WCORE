@@ -35,34 +35,8 @@ export interface RecoveryGuide {
 const READ_20261125 = "2026-11-25T05:50:00Z";
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
-  sophon: {
-    appliesWhen: "NOT_AVAILABLE",
-    links: [
-      { sourceId: "claim", labelFr: "Portail de retrait et de réclamation (claim.sophon.com)", labelEn: "Withdrawal and claim portal (claim.sophon.com)" },
-      { sourceId: "docs", labelFr: "Guide officiel de migration", labelEn: "Official migration guide" },
-    ],
-    steps: [
-      { fr: "Connecter à claim.sophon.com le portefeuille qui détient les actifs sur Sophon.", en: "Connect the wallet holding the assets on Sophon to claim.sophon.com.", sourceIds: ["docs"] },
-      { fr: "Réclamer les récompenses de staking et Guardian encore dues.", en: "Claim any outstanding staking and Guardian rewards.", sourceIds: ["docs"] },
-      { fr: "Pour chaque solde, choisir « Withdraw from Sophon », puis une des routes proposées via Jumper (directe ou par Ethereum) ; confirmer et attendre la fin du bridge.", en: "For each balance, choose “Withdraw from Sophon”, then one of the routes offered through Jumper (direct or via Ethereum); confirm and wait for the bridge to complete.", sourceIds: ["docs"] },
-      { fr: "SOPH liquide : le retirer vers Ethereum par la route canonique ; aucun échange de jeton n'est nécessaire selon la documentation.", en: "Liquid SOPH: withdraw it to Ethereum through the canonical route; no token swap is needed according to the documentation.", sourceIds: ["docs"] },
-    ],
-    eligibility: [
-      { fr: "Guardian NFT, vSOPH et SOPH stakés : transition annoncée comme automatique vers Ethereum, sans migration manuelle.", en: "Guardian NFTs, vSOPH and staked SOPH: transition announced as automatic to Ethereum, with no manual migration.", sourceIds: ["docs"] },
-      { fr: "SOPH, ETH, USN et autres jetons liquides : à retirer soi-même.", en: "SOPH, ETH, USN and other liquid tokens: must be withdrawn by the holder.", sourceIds: ["docs"] },
-    ],
-    feesAndRisks: [
-      { fr: "Le compte officiel demande de retirer avant le 25 novembre 2026 ; la chaîne s'arrêterait le 30 novembre (« don't risk losing access »).", en: "The official account asks users to withdraw by 25 November 2026; the chain would shut down on 30 November (“don't risk losing access”).", sourceIds: ["x-reminder"] },
-      { fr: "La documentation ne donne pas encore ces dates : elles viennent du compte X officiel.", en: "The documentation does not yet give these dates: they come from the official X account.", sourceIds: ["docs", "x-reminder"] },
-      { fr: "LayerZero ne permet plus de bridger le SOPH depuis ou vers Sophon depuis le 25 juin 2026.", en: "LayerZero can no longer bridge SOPH to or from Sophon since 25 June 2026.", sourceIds: ["docs"] },
-    ],
-    sources: {
-      claim: { url: "https://claim.sophon.com/", publisher: "Sophon (portail officiel)", publisherEn: "Sophon (official portal)", official: true, retrievedAt: READ_20261125 },
-      docs: { url: "https://docs.sophon.xyz/migration", publisher: "Sophon Documentation (officiel)", publisherEn: "Sophon Documentation (official)", official: true, retrievedAt: READ_20261125 },
-      "x-reminder": { url: "https://x.com/Sophon/status/2117352374679244928", publisher: "Sophon (compte X officiel, rappel du 02/11/2026)", publisherEn: "Sophon (official X account, reminder of 2026-11-02)", official: true, retrievedAt: READ_20261125 },
-    },
-    verifiedAt: READ_20261125,
-  },
+  // Sophon : guide de retrait retire le 08/12/2026, l'arret du reseau est effectif (fiche RETIRED, RPC et explorateur sans DNS) :
+  // ses etapes (Jumper, route canonique) ne sont plus executables. La note de recuperation de la fiche reste affichee.
 
   abstract: {
     appliesWhen: "NOT_AVAILABLE",

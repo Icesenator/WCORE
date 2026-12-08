@@ -167,7 +167,9 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainKey: "sophon",
     chainId: 50104,
     name: "Sophon",
-    status: "WINDING_DOWN",
+    status: "RETIRED",
+    // 2026-12-08 : arret effectif constate apres le 30/11 : rpc.sophon.xyz et explorer.sophon.xyz n'ont plus d'enregistrement DNS ;
+    // claim.sophon.com et farm.sophon.xyz repondent encore (HTTP 200 le 08/12/2026), sans preuve qu'il permette un retrait depuis la chaine (guide de retrait retire, note reecrite).
     // 2026-11-08 : dates confirmees par le compte X officiel @Sophon (fil 1/4-4/4 du 19/10/2026, rappel du 02/11/2026,
     // post epingle du 22/10/2026). Le guide docs (« no fixed shutdown date yet ») est anterieur et ne contredit pas.
     // Heure non precisee : debut de journee UTC retenu (lecture la plus prudente). Chain ID 50104 verifie (eth_chainId 0xc3b8).
@@ -182,9 +184,9 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
       "cointelegraph-sophon": { url: "https://cointelegraph.com/news/sophon-sets-nov-25-withdrawal-deadline-ahead-of-mainnet-shutdown", publisher: "Cointelegraph (relais)", publisherEn: "Cointelegraph (relay)", official: false, retrievedAt: "2026-11-07T12:27:00Z" },
     },
     recoveryAfterShutdown: "NOT_AVAILABLE",
-    recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Retraits et recompenses staking/Guardian : claim.sophon.com ; farms : farm.sophon.xyz. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
-    recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Withdrawals and staking/Guardian rewards: claim.sophon.com; farms: farm.sophon.xyz. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
-    lastVerifiedAt: "2026-11-08T18:50:00Z",
+    recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Reseau arrete : le RPC et l'explorateur officiels ne repondent plus (08/12/2026), aucun moyen publie ne permet de retirer depuis la chaine. Les portails claim.sophon.com (recompenses staking/Guardian) et farm.sophon.xyz (farms) repondent encore, mais aucune source ne dit qu'ils permettent de recuperer des actifs restes sur la chaine. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
+    recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Network shut down: the official RPC and explorer no longer respond (2026-12-08), and no published means allows withdrawing from the chain. The claim.sophon.com (staking/Guardian rewards) and farm.sophon.xyz (farms) portals still respond, but no source says they can recover assets left on the chain. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
+    lastVerifiedAt: "2026-12-08T06:30:00Z",
   },
   {
     chainKey: "zetachain",
@@ -222,7 +224,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     // Apres le 31/12, le module tiendra la sortie pour fermee (alerte « fonds bloques ») alors que la source ne dit
     // rien de l'apres : relire la source officielle avant cette date et ajuster la fiche.
     deadlines: [
-      { kind: "WITHDRAW_LAST", at: "2026-12-31T00:00:00Z", sourceIds: ["neon-site"] },
+      { kind: "WITHDRAW_LAST", at: "2026-12-31T00:00:00Z", sourceIds: ["neon-site"], approximate: true },
     ],
     sources: {
       "neon-site": { url: "https://neonevm.org/", publisher: "Neon EVM (site officiel)", publisherEn: "Neon EVM (official site)", official: true, retrievedAt: "2026-11-12T18:10:00Z" },
@@ -230,7 +232,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     recoveryAfterShutdown: "UNKNOWN",
     recoveryNote: "« Users and developers relying on Neon EVM should complete any necessary migration or withdrawal steps before December 31, 2026. » Date d'arret du reseau non publiee.",
     recoveryNoteEn: "“Users and developers relying on Neon EVM should complete any necessary migration or withdrawal steps before December 31, 2026.” No network shutdown date published.",
-    lastVerifiedAt: "2026-11-12T18:10:00Z",
+    lastVerifiedAt: "2026-12-08T06:30:00Z",
   },
   {
     chainKey: "kiteai",

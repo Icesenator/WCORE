@@ -169,7 +169,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     name: "Sophon",
     status: "RETIRED",
     // 2026-12-08 : arret effectif constate apres le 30/11 : rpc.sophon.xyz et explorer.sophon.xyz n'ont plus d'enregistrement DNS ;
-    // claim.sophon.com repond encore (portail de reclamation, voir le guide), sans preuve qu'il permette un retrait depuis la chaine.
+    // claim.sophon.com repond encore, sans preuve qu'il permette un retrait depuis la chaine (guide de retrait retire, note reecrite).
     // 2026-11-08 : dates confirmees par le compte X officiel @Sophon (fil 1/4-4/4 du 19/10/2026, rappel du 02/11/2026,
     // post epingle du 22/10/2026). Le guide docs (« no fixed shutdown date yet ») est anterieur et ne contredit pas.
     // Heure non precisee : debut de journee UTC retenu (lecture la plus prudente). Chain ID 50104 verifie (eth_chainId 0xc3b8).
@@ -184,8 +184,8 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
       "cointelegraph-sophon": { url: "https://cointelegraph.com/news/sophon-sets-nov-25-withdrawal-deadline-ahead-of-mainnet-shutdown", publisher: "Cointelegraph (relais)", publisherEn: "Cointelegraph (relay)", official: false, retrievedAt: "2026-11-07T12:27:00Z" },
     },
     recoveryAfterShutdown: "NOT_AVAILABLE",
-    recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Retraits et recompenses staking/Guardian : claim.sophon.com ; farms : farm.sophon.xyz. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
-    recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Withdrawals and staking/Guardian rewards: claim.sophon.com; farms: farm.sophon.xyz. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
+    recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Reseau arrete (RPC et explorateur hors ligne le 08/12/2026) : plus aucun retrait possible depuis la chaine. Le portail claim.sophon.com repond encore, mais aucune source ne dit qu'il permet de recuperer des actifs restes sur la chaine. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
+    recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Network shut down (RPC and explorer offline on 2026-12-08): no withdrawal from the chain is possible anymore. The claim.sophon.com portal still responds, but no source says it can recover assets left on the chain. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
     lastVerifiedAt: "2026-12-08T09:00:00Z",
   },
   {

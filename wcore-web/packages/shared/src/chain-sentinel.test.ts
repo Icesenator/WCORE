@@ -125,7 +125,7 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     const a = evaluateChain(r, pos("NEON"), NOW)!;
     expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
     expect(a.deadlineKind).toBe("WITHDRAW_LAST");
-    expect(a.deadlineApproximate).toBe(false);
+    expect(a.deadlineApproximate).toBe(true); // « before December 31 » : heure non publiee
     expect(a.actionByMs).toBe(Date.parse("2026-12-31T00:00:00Z"));
     expect(a.officialSourceUrls).toEqual(["https://neonevm.org/"]);
   });

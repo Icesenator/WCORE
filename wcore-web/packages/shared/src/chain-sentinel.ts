@@ -169,7 +169,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     name: "Sophon",
     status: "RETIRED",
     // 2026-12-08 : arret effectif constate apres le 30/11 : rpc.sophon.xyz et explorer.sophon.xyz n'ont plus d'enregistrement DNS ;
-    // claim.sophon.com repond encore, sans preuve qu'il permette un retrait depuis la chaine (guide de retrait retire, note reecrite).
+    // claim.sophon.com et farm.sophon.xyz repondent encore (HTTP 200 le 08/12/2026), sans preuve qu'il permette un retrait depuis la chaine (guide de retrait retire, note reecrite).
     // 2026-11-08 : dates confirmees par le compte X officiel @Sophon (fil 1/4-4/4 du 19/10/2026, rappel du 02/11/2026,
     // post epingle du 22/10/2026). Le guide docs (« no fixed shutdown date yet ») est anterieur et ne contredit pas.
     // Heure non precisee : debut de journee UTC retenu (lecture la plus prudente). Chain ID 50104 verifie (eth_chainId 0xc3b8).

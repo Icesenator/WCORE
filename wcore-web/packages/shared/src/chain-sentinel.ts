@@ -186,7 +186,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     recoveryAfterShutdown: "NOT_AVAILABLE",
     recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Reseau arrete (RPC et explorateur hors ligne le 08/12/2026) : plus aucun retrait possible depuis la chaine. Le portail claim.sophon.com repond encore, mais aucune source ne dit qu'il permet de recuperer des actifs restes sur la chaine. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
     recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Network shut down (RPC and explorer offline on 2026-12-08): no withdrawal from the chain is possible anymore. The claim.sophon.com portal still responds, but no source says it can recover assets left on the chain. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
-    lastVerifiedAt: "2026-12-08T09:00:00Z",
+    lastVerifiedAt: "2026-12-08T06:30:00Z",
   },
   {
     chainKey: "zetachain",
@@ -232,7 +232,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     recoveryAfterShutdown: "UNKNOWN",
     recoveryNote: "« Users and developers relying on Neon EVM should complete any necessary migration or withdrawal steps before December 31, 2026. » Date d'arret du reseau non publiee.",
     recoveryNoteEn: "“Users and developers relying on Neon EVM should complete any necessary migration or withdrawal steps before December 31, 2026.” No network shutdown date published.",
-    lastVerifiedAt: "2026-12-08T09:00:00Z",
+    lastVerifiedAt: "2026-12-08T06:30:00Z",
   },
   {
     chainKey: "kiteai",

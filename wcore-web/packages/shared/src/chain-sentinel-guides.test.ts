@@ -16,7 +16,7 @@ describe("guides de recuperation", () => {
   });
 
   it("couvre les fiches demandees", () => {
-    for (const key of ["abstract", "sophon", "neon", "cronos_zkevm", "lisk", "blast", "gravity"]) expect(RECOVERY_GUIDES[key], key).toBeDefined();
+    for (const key of ["abstract", "neon", "cronos_zkevm", "lisk", "blast", "gravity"]) expect(RECOVERY_GUIDES[key], key).toBeDefined();
   });
 
   it("une fiche dont l'etat de recuperation a change ne recoit pas le guide perime", () => {

@@ -3,7 +3,7 @@ FROM node:22-alpine AS builder
 # CACHE_BUST=2026-05-30-audit-deploy
 
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.4 --activate
 
 # Flat node_modules (no symlinks) for Docker compatibility
 RUN echo "node-linker=hoisted" > .npmrc

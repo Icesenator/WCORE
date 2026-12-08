@@ -2,7 +2,7 @@ FROM node:22-alpine AS builder
 
 # CACHE_BUST=2026-05-30-audit-deploy
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.4 --activate
 
 COPY pnpm-workspace.yaml tsconfig.base.json package.json pnpm-lock.yaml ./
 COPY packages/shared/package.json packages/shared/tsconfig.json packages/shared/

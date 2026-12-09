@@ -34,12 +34,14 @@ import {
 import type { EvmWalletAssets, EvmWalletToken, WalletAssetPrice } from "./evm-types.js";
 
 export const ATLAS_UNKNOWN_ACCOUNT = -12015;
-const ATLAS_TIMEOUT_MS = 8_000;
+/** Budget court : un scan groupé attend ATLAS après le lot EVM, sans nouvelle tentative (scan.ts). */
+const ATLAS_TIMEOUT_MS = 5_000;
 /** Décimales de tous les actifs ATLAS (atlas.getAssets) ; `total` arrive déjà en unités décimales. */
 const ATLAS_ASSET_DECIMALS = 8;
 /** Échelle des montants ATLAS : `total` est exact à 12 décimales. */
 const AMOUNT_SCALE = 12;
-const DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
+/** Contrat de l'API : `total` exact à 12 décimales au plus ; au-delà, la ligne est refusée, jamais tronquée. */
+const DECIMAL_RE = /^-?\d+(?:\.\d{1,12})?$/;
 
 const sharedPriceCache = new MemoryPricingCache();
 const defaultSources: PricingSourceSet = {
@@ -104,23 +106,23 @@ export async function getAtlasWalletAssets(
   const native = await priceAtlasAsset(chain, nativeSymbol, nativeBalance, fxRate, sources, priceCache, errors, opts.intraScanCache);
   const nativeMs = Date.now() - pricingStart;
 
+  const requested = [...new Set((opts.customTokens ?? []).map((t) => t.trim()).filter(Boolean))];
+  // Mode strict : seuls les contrats demandés comptent, et aucun actif ATLAS n'en est un.
+  const strict = opts.strictTokens === true && requested.length > 0;
   const tokens: EvmWalletToken[] = [];
   for (const [symbol, balance] of totals) {
-    if (symbol === nativeSymbol || balance === 0) continue;
+    if (strict || symbol === nativeSymbol || balance === 0) continue;
     const priced = await priceAtlasAsset(chain, symbol, balance, fxRate, sources, priceCache, errors, opts.intraScanCache);
     tokens.push({ ...priced, contract: `atlas:${symbol}`, name: symbol, decimals: ATLAS_ASSET_DECIMALS });
   }
   const pricingMs = Date.now() - pricingStart - nativeMs;
-  const requested = [...new Set((opts.customTokens ?? []).map((t) => t.trim()).filter(Boolean))];
-  const strict = opts.strictTokens === true && requested.length > 0;
 
-  const keptTokens = strict ? [] : tokens;
-  const totalValueEur = roundMoney((native.valueEur ?? 0) + keptTokens.reduce((sum, t) => sum + (t.valueEur ?? 0), 0));
+  const totalValueEur = roundMoney((native.valueEur ?? 0) + tokens.reduce((sum, t) => sum + (t.valueEur ?? 0), 0));
   return {
     chain: chain.key.toLowerCase(),
     chainName: String(chain.CHAIN?.NAME ?? chain.key),
     native,
-    tokens: keptTokens,
+    tokens,
     errors,
     totalValueEur,
     scanMs: Date.now() - startTime,
@@ -137,7 +139,11 @@ function atlasAccountRpcUrl(chain: ChainConfig): string {
   return `${base.replace(/\/+$/, "")}/account/rpc`;
 }
 
-/** Lignes de solde du compte ; [] pour un compte inconnu ; lève sur toute autre erreur. */
+/**
+ * Lignes de solde du compte ; [] pour un compte inconnu ; lève sur toute autre erreur.
+ * Les messages levés sont des codes locaux : jamais le texte renvoyé par ATLAS, qui pourrait
+ * reprendre l'adresse interrogée et partirait dans les réponses et les journaux.
+ */
 export async function fetchAtlasBalances(
   rawFetch: typeof fetch,
   url: string,
@@ -149,14 +155,24 @@ export async function fetchAtlasBalances(
   const unlink = linkAbortSignal(signal, ctrl);
   let body: unknown;
   try {
-    const res = await rawFetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "atlas.getBalances", params: { accountAddress: address } }),
-      signal: ctrl.signal,
-    });
+    let res: Response;
+    try {
+      res = await rawFetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "atlas.getBalances", params: { accountAddress: address } }),
+        signal: ctrl.signal,
+      });
+    } catch {
+      if (signal?.aborted) throw new Error("atlas.getBalances: aborted");
+      throw new Error(ctrl.signal.aborted ? "atlas.getBalances: timeout" : "atlas.getBalances: network error");
+    }
     if (!res.ok) throw new Error(`atlas.getBalances: HTTP ${res.status}`);
-    body = await res.json();
+    try {
+      body = await res.json();
+    } catch {
+      throw new Error("atlas.getBalances: invalid response");
+    }
   } finally {
     clearTimeout(timer);
     unlink();
@@ -164,7 +180,8 @@ export async function fetchAtlasBalances(
   const envelope = body as { result?: unknown; error?: { code?: unknown; message?: unknown } } | null;
   if (envelope && typeof envelope === "object" && envelope.error) {
     if (envelope.error.code === ATLAS_UNKNOWN_ACCOUNT) return [];
-    throw new Error(`atlas.getBalances: error ${String(envelope.error.code)} ${String(envelope.error.message ?? "")}`.trim());
+    const code = Number.isSafeInteger(envelope.error.code) ? String(envelope.error.code) : "unknown";
+    throw new Error(`atlas.getBalances: error ${code}`);
   }
   if (!envelope || !Array.isArray(envelope.result)) throw new Error("atlas.getBalances: invalid response");
   return envelope.result.map((row) => {
@@ -246,6 +263,8 @@ async function priceAtlasAsset(
     priceEur: priced.priceEur == null ? null : roundMoney(priced.priceEur),
     valueEur: priced.priceEur == null ? null : roundMoney(balance * priced.priceEur),
     priceSource: priced.source ?? null,
+    // STALE_IS_NOT_FRESH : un prix repris du cache périmé le reste, comme dans le moteur EVM.
+    ...(priced.stale ? { priceStale: true, priceTs: priced.priceTs } : {}),
   };
 }
 

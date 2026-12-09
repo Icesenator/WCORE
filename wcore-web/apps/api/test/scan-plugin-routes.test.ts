@@ -106,6 +106,7 @@ const TOKEN_A = "0x00000000000000000000000000000000000000aa";
 const TOKEN_B = "0x00000000000000000000000000000000000000bb";
 const engineCalls: Array<{ path: "single" | "evm-batch"; address: string; chain: string }> = [];
 const fakeEvmEngine = { enabled: false };
+const atlasEngine = { failing: false };
 
 interface EngineOptions { customTokens?: string[]; strictTokens?: boolean }
 
@@ -133,6 +134,9 @@ const testEngine: NonNullable<ScanPluginDeps["engine"]> = {
     // ZERO_ATLAS : enregistré ici pour prouver le chemin suivi, sans appel réseau à l'API ATLAS.
     if (chain !== ENGINE_CHAIN && chain !== "ZERO_ATLAS") return (await import("@wcore/core")).getWalletAssets(address, chain, opts as never);
     engineCalls.push({ path: "single", address, chain });
+    if (chain === "ZERO_ATLAS" && atlasEngine.failing) {
+      return { chain, chainName: chain, native: { symbol: "ZRO", balance: 0, priceEur: null, valueEur: null }, tokens: [], errors: ["atlas.getBalances: timeout"], totalValueEur: 0, scanMs: 1 } as unknown as WalletAssets;
+    }
     return fakeWallet(chain, opts);
   }) as never,
   getEvmWalletsAssets: (async (addresses: string[], chain: string, opts: EngineOptions) => {
@@ -439,7 +443,16 @@ describe("POST /api/scan/batch", () => {
       assert.equal(res.statusCode, 200);
       assert.equal(engineCalls.length, 2);
       assert.ok(engineCalls.every((call) => call.path === "single" && call.chain === "ZERO_ATLAS"), JSON.stringify(engineCalls));
+
+      // Une erreur passagère d'ATLAS n'est pas retentée : le lot reste borné et l'erreur est rendue.
+      engineCalls.length = 0;
+      atlasEngine.failing = true;
+      const failed = await app.inject({ method: "POST", url: "/api/scan/batch", payload: { addresses: [ADDR_A, ADDR_B], chains: ["ZERO_ATLAS"], forceRefresh: true } });
+      assert.equal(failed.statusCode, 200);
+      assert.equal(engineCalls.length, 2, "une seule tentative par adresse");
+      for (const wallet of failed.json().wallets) assert.ok(wallet.chains[0].errors.length > 0, "l'échec reste visible");
     } finally {
+      atlasEngine.failing = false;
       fakeEvmEngine.enabled = false;
       await sharedCache.delete(scanCacheKey(ADDR_A, "ZERO_ATLAS"));
       await sharedCache.delete(scanCacheKey(ADDR_B, "ZERO_ATLAS"));

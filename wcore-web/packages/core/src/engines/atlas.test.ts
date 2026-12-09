@@ -109,8 +109,15 @@ test("un compte inconnu d'ATLAS (-12015) est un portefeuille vide, sans erreur",
 
 test("une lecture ATLAS en échec est une erreur, jamais un solde nul", async () => {
   const opts = (impl: typeof fetch) => ({ fetchImpl: impl, fxRate: FX, sources: stubSources({}), sharedPriceCache: new MemoryPricingCache() });
-  await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(rpcFetch({ jsonrpc: "2.0", id: 1, error: { code: -20003, message: "Service unavailable" } }).impl)), /-20003/);
-  await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(rpcFetch({}, 503).impl)), /HTTP 503/);
+  // Codes locaux seulement : le texte renvoyé par ATLAS (qui peut reprendre l'adresse) n'est jamais recopié.
+  const echoed = rpcFetch({ jsonrpc: "2.0", id: 1, error: { code: -20003, message: `Service unavailable for ${ACCOUNT}` } }).impl;
+  await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(echoed)), (error: Error) => error.message === "atlas.getBalances: error -20003");
+  await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(rpcFetch({}, 503).impl)), /^Error: atlas\.getBalances: HTTP 503$/);
+  await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(rpcFetch({ jsonrpc: "2.0", id: 1, error: { code: "x", message: "Invalid params" } }).impl)), /^Error: atlas\.getBalances: error unknown$/);
+  const down: typeof fetch = async () => { throw new TypeError(`fetch failed ${ACCOUNT}`); };
+  await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(down)), /^Error: atlas\.getBalances: network error$/);
+  // Plus de 12 décimales : hors contrat, refusé plutôt que tronqué (un petit solde ne devient jamais 0).
+  await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(rpcFetch({ jsonrpc: "2.0", id: 1, result: [{ place: "cross", asset: "USDT", total: "0.0000000000001" }] }).impl)), /invalid balance row/);
   await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(rpcFetch({ jsonrpc: "2.0", id: 1, result: { rows: [] } }).impl)), /invalid response/);
   await assert.rejects(getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", opts(rpcFetch({ jsonrpc: "2.0", id: 1, result: [{ asset: "USDT", total: "1e3" }] }).impl)), /invalid balance row/);
   await assert.rejects(getAtlasWalletAssets("not-an-address", "ZERO_ATLAS", opts(rpcFetch({ jsonrpc: "2.0", id: 1, result: [] }).impl)), /invalid ATLAS account address/);
@@ -149,4 +156,16 @@ test("dispatch envoie ZERO_ATLAS au moteur ATLAS ; les chemins RPC EVM la refuse
   } finally {
     globalThis.fetch = previous;
   }
+});
+
+test("un prix ATLAS repris du cache périmé reste marqué périmé (STALE_IS_NOT_FRESH)", async () => {
+  const { impl } = rpcFetch({ jsonrpc: "2.0", id: 1, result: [{ place: "staked", asset: "ZRO", assetId: 0, total: "100" }] });
+  const cache = new MemoryPricingCache();
+  const observedAt = Date.now() - 2 * 60 * 60 * 1000; // 2 h : au-delà de la fraîcheur, en deçà du repli maximal
+  cache.setPrice("native@zero_atlas:zro", { priceEur: 0.5, ts: observedAt, source: "llama-native", symbol: "ZRO" });
+  const assets = await getAtlasWalletAssets(ACCOUNT, "ZERO_ATLAS", { fetchImpl: impl, fxRate: FX, sources: stubSources({}), sharedPriceCache: cache });
+  assert.equal(assets.native.priceEur, 0.5);
+  assert.equal(assets.native.valueEur, 50);
+  assert.equal(assets.native.priceStale, true);
+  assert.equal(assets.native.priceTs, observedAt);
 });

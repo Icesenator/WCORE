@@ -529,7 +529,10 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
           // no consensus, so a single flaky call yields a false 0. Retry up to
           // NON_EVM_MAX_ATTEMPTS with backoff, keeping the best result seen.
           let best: WalletAssets | undefined;
-          for (let attempt = 0; attempt < NON_EVM_MAX_ATTEMPTS; attempt++) {
+          // Zone ATLAS : une seule tentative (délai de 5 s) pour ne pas retarder un lot mixte au-delà du
+          // délai du client ; un échec reste une erreur visible, jamais un solde nul.
+          const maxAttempts = isAtlasBalanceChain(getChain(chain)) ? 1 : NON_EVM_MAX_ATTEMPTS;
+          for (let attempt = 0; attempt < maxAttempts; attempt++) {
             let assets: WalletAssets;
             try {
               const chainVm = getChain(chain)?.vm;
@@ -545,7 +548,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
             if (hasCachedValue(assets)) { best = assets; break; }
             best = assets;
             // Retry only if the failure looks transient (RPC/throttle/timeout).
-            if (attempt < NON_EVM_MAX_ATTEMPTS - 1 && isRetriableNonEvmResult(assets)) {
+            if (attempt < maxAttempts - 1 && isRetriableNonEvmResult(assets)) {
               await new Promise(r => setTimeout(r, 1500 + attempt * 1500));
               continue;
             }

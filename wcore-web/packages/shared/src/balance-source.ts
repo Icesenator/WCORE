@@ -13,7 +13,7 @@ export function isAtlasBalanceChain(chain: { FLAGS?: Record<string, unknown> } |
   return chain?.FLAGS?.BALANCE_SOURCE === ATLAS_BALANCE_SOURCE;
 }
 
-/** Clé de la zone ATLAS : ses soldes viennent d'un compte authentifié, sans airdrop ni jeton inconnu possible. */
+/** Clé de la zone ATLAS, casse indifférente : le moteur ATLAS renvoie la clé en minuscules (atlas.ts). */
 export function isAtlasChainKey(chainKey: string | null | undefined): boolean {
-  return chainKey === "ZERO_ATLAS";
+  return typeof chainKey === "string" && chainKey.trim().toUpperCase() === "ZERO_ATLAS";
 }

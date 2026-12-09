@@ -298,7 +298,7 @@ function hasMajorPriceableTokenWithoutPrice(assets: WalletAssets): boolean {
 export function calcCleanChainValue(c: ChainScan, detectScam: typeof import("@wcore/core").detectScam): number {
   let val = c.totals.valueEur;
   let hasLegitimateDebt = false;
-  // Zone ATLAS : soldes d'un compte authentifié, aucun jeton parasite ; l'anti-arnaque (jeton inconnu
+  // Zone ATLAS : soldes lus par adresse sur l'API ATLAS (actifs ZRO, USDT, XAUT), aucun airdrop de jeton parasite ; l'anti-arnaque (jeton inconnu
   // au-delà de 100 000 unités) retirerait à tort le ZRO natif du total.
   if (isAtlasChainKey(c.chainKey)) return Math.max(Math.round(val * 100) / 100, 0);
   try {

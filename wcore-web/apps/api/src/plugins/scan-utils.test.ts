@@ -14,7 +14,7 @@ import {
   scanResultCacheFor,
 } from "./scan-utils.js";
 import { listenerCount } from "node:events";
-import type { WalletAssets } from "@wcore/core";
+import { detectScam, type WalletAssets } from "@wcore/core";
 import type { ChainScan } from "@wcore/shared";
 
 // Minimal in-memory cache for tests
@@ -177,6 +177,10 @@ describe("calcCleanChainValue", () => {
     const native = { contract: "", symbol: "ZRO", name: "ZRO", decimals: 12, balance: 250_000, priceEur: 1.5, priceSource: "pricing-cascade", valueEur: 375_000, flags: [] };
     const atlas = makeChainScan({ chainKey: "ZERO_ATLAS", native: native as any, totals: { valueEur: 375_000, tokenCount: 1, pricedCount: 1 } });
     assert.equal(calcCleanChainValue(atlas, alwaysSuspicious as any), 375_000);
+    const lower = makeChainScan({ chainKey: "zero_atlas", native: native as any, totals: { valueEur: 375_000, tokenCount: 1, pricedCount: 1 } });
+    assert.equal(calcCleanChainValue(lower, alwaysSuspicious as any), 375_000);
+    const real = makeChainScan({ chainKey: "ZERO_ATLAS", native: native as any, totals: { valueEur: 375_000, tokenCount: 1, pricedCount: 1 } });
+    assert.equal(calcCleanChainValue(real, detectScam), 375_000);
     const other = makeChainScan({ chainKey: "BASE", native: native as any, totals: { valueEur: 375_000, tokenCount: 1, pricedCount: 1 } });
     assert.equal(calcCleanChainValue(other, alwaysSuspicious as any), 0);
   });

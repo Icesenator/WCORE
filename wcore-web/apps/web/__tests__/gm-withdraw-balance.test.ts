@@ -77,6 +77,13 @@ describe("GM withdraw button wiring", () => {
       "gm-storage must expose lsClearBalance to invalidate the cached balance");
   });
 
+  test("a sent withdrawal shows zero, so a second click re-reads on-chain instead of signing again", () => {
+    // 09/12/2026 (PR 279, Codex): without the dust floor, a small stale backend balance
+    // would otherwise take the direct path again before the first tx is confirmed.
+    assert.match(buttonSource, /await onWithdraw\(contract!\);[\s\S]*?setWalletBalance\("0"\);/,
+      "after a sent withdrawal the button must display zero");
+  });
+
   test("withdrawal is guarded by a fresh on-chain read when the balance is unavailable", () => {
     assert.match(buttonSource, /if \(isBalanceUnavailable\) \{[\s\S]*?refreshBalanceViaMetaMask\(\)[\s\S]*?withdrawBlockedMessage\(refreshed, symbol, language\)[\s\S]*?return;/,
       "GmWithdrawButton must re-verify the balance on-chain before withdrawing when the label cannot be trusted");

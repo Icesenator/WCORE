@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { encodeFunctionData } from "viem";
 import { useSendTransaction, useAccount, useConfig } from "wagmi";
+import { getPublicClient } from "@wagmi/core";
 import { getFactory } from "@wcore/shared";
 import { gmOnChainAbi } from "@/lib/gm-abi";
 import { apiFetch } from "@/lib/api";
 import { useSafeSwitchChain } from "./useSafeSwitchChain";
-import { switchChainAny, sendTransactionAny } from "@/lib/onchain-tx";
+import { switchChainAny, sendTransactionAny, waitForTransactionReceiptAny } from "@/lib/onchain-tx";
 import { useWallet } from "@/components/ConnectButton";
 
-const MIN_WITHDRAW_WEI = 1_000_000_000_000n;
+const WITHDRAW_RECEIPT_TIMEOUT_MS = 120_000;
 const LEGACY_GM_CHAIN_IDS: Record<string, number> = {
   duckchain: 5545,
   degen: 666666666,
@@ -49,9 +50,14 @@ export function weiToNative(value: string): number {
   }
 }
 
+/**
+ * Any positive balance can be withdrawn: the contract only requires amount > 0
+ * (GmOnChain.sol). The former UI floor of 1e12 wei blocked BTC-native chains
+ * (Mezo, Merlin) at a few cents; removed at Florian's request on 09/12/2026.
+ */
 export function hasWithdrawableBalance(value: string): boolean {
   try {
-    return BigInt(value || "0") >= MIN_WITHDRAW_WEI;
+    return BigInt(value || "0") > 0n;
   } catch {
     return false;
   }
@@ -61,14 +67,9 @@ export function hasWithdrawableBalance(value: string): boolean {
  * Why a withdraw click stops, or null when the balance can be withdrawn.
  * Shown under the button instead of returning silently (B2, 24/11/2026).
  */
-export function withdrawBlockedMessage(value: string, symbol: string, language: string): string | null {
+export function withdrawBlockedMessage(value: string, _symbol: string, language: string): string | null {
   if (hasWithdrawableBalance(value)) return null;
-  let positive: boolean;
-  try { positive = BigInt(value || "0") > 0n; } catch { positive = false; }
-  const fr = language === "fr";
-  if (!positive) return fr ? "Rien à retirer" : "Nothing to withdraw";
-  const min = `${weiToNative(MIN_WITHDRAW_WEI.toString())} ${symbol}`;
-  return fr ? `Montant sous le minimum retirable (${min})` : `Below the minimum withdrawable amount (${min})`;
+  return language === "fr" ? "Rien à retirer" : "Nothing to withdraw";
 }
 
 export function getGmContractChainId(chainKey: string): number | undefined {
@@ -184,6 +185,23 @@ export function useGmContracts(address: string | undefined | null) {
     return map;
   }, [contracts]);
 
+  // Wait for the withdrawal to be mined before re-reading balances: the button stays
+  // disabled meanwhile (withdrawingId), so a pending tx cannot be signed twice and the
+  // refreshed balances are post-confirmation (PR 279, 09/12/2026).
+  const waitForReceipt = useCallback(async (txHash: string, chainId: number) => {
+    const publicClient = rawProvider ? undefined : getPublicClient(wagmiConfig, { chainId });
+    // No receipt reader for this chain (not in the wagmi config): the tx is already sent,
+    // so keep the former behaviour (refresh at once) rather than report a false failure.
+    if (!rawProvider && !publicClient) return;
+    const receipt = await waitForTransactionReceiptAny(
+      rawProvider ?? undefined,
+      publicClient ? (hash, timeout) => publicClient.waitForTransactionReceipt({ hash: hash as `0x${string}`, timeout }) : undefined,
+      txHash,
+      WITHDRAW_RECEIPT_TIMEOUT_MS,
+    );
+    if (receipt.status === "0x0") throw new Error("Withdrawal reverted on-chain. Check your wallet for details.");
+  }, [rawProvider, wagmiConfig]);
+
   const withdrawCreator = useCallback(async (contract: GmContractWithBalance) => {
     const chainId = getGmContractChainId(contract.chainKey);
     setWithdrawingId(contract.id);
@@ -192,12 +210,13 @@ export function useGmContracts(address: string | undefined | null) {
       const senders = buildSenders();
       await switchChainAny(senders, chainId);
       const data = encodeFunctionData({ abi: gmOnChainAbi, functionName: "withdrawCreator" });
-      await sendTransactionAny(senders, { to: contract.contractAddress, value: 0n, data });
+      const txHash = await sendTransactionAny(senders, { to: contract.contractAddress, value: 0n, data });
+      await waitForReceipt(txHash, chainId);
       await refreshContracts();
     } finally {
       setWithdrawingId(null);
     }
-  }, [refreshContracts, buildSenders]);
+  }, [refreshContracts, buildSenders, waitForReceipt]);
 
   const withdrawPlatform = useCallback(async (contract: GmContractWithBalance) => {
     const chainId = getGmContractChainId(contract.chainKey);
@@ -207,12 +226,13 @@ export function useGmContracts(address: string | undefined | null) {
       const senders = buildSenders();
       await switchChainAny(senders, chainId);
       const data = encodeFunctionData({ abi: gmOnChainAbi, functionName: "withdrawPlatform" });
-      await sendTransactionAny(senders, { to: contract.contractAddress, value: 0n, data });
+      const txHash = await sendTransactionAny(senders, { to: contract.contractAddress, value: 0n, data });
+      await waitForReceipt(txHash, chainId);
       await refreshContracts();
     } finally {
       setWithdrawingId(null);
     }
-  }, [refreshContracts, buildSenders]);
+  }, [refreshContracts, buildSenders, waitForReceipt]);
 
   return { contracts, contractsByChain, loading, withdrawingId, refreshContracts, withdrawCreator, withdrawPlatform };
 }

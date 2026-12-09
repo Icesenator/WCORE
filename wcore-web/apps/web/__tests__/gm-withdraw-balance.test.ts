@@ -77,6 +77,17 @@ describe("GM withdraw button wiring", () => {
       "gm-storage must expose lsClearBalance to invalidate the cached balance");
   });
 
+  test("a withdrawal waits for its receipt before balances are re-read", () => {
+    // 09/12/2026 (PR 279, Codex): without the dust floor, a stale balance re-read before
+    // confirmation would let a second click sign the same withdrawal again.
+    const hookSource = readFileSync(new URL("../hooks/useGmContracts.ts", import.meta.url), "utf8");
+    const sends = hookSource.match(/const txHash = await sendTransactionAny\([^)]*\);\s*await waitForReceipt\(txHash, chainId\);\s*await refreshContracts\(\);/g) ?? [];
+    assert.equal(sends.length, 2, "withdrawCreator and withdrawPlatform must both wait for the receipt before refreshing");
+    // withdrawingId holds a single id: every button stays locked while any withdrawal is pending.
+    assert.match(buttonSource, /disabled=\{withdrawingId !== null \|\| refreshing\}/,
+      "a pending withdrawal on one contract must not leave another contract's button enabled");
+  });
+
   test("withdrawal is guarded by a fresh on-chain read when the balance is unavailable", () => {
     assert.match(buttonSource, /if \(isBalanceUnavailable\) \{[\s\S]*?refreshBalanceViaMetaMask\(\)[\s\S]*?withdrawBlockedMessage\(refreshed, symbol, language\)[\s\S]*?return;/,
       "GmWithdrawButton must re-verify the balance on-chain before withdrawing when the label cannot be trusted");

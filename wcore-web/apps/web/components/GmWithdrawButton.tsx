@@ -201,15 +201,19 @@ export function GmWithdrawButton({
           }
           try {
             await onWithdraw(contract!);
-            // The balance is now spent (or the tx failed). Drop the cached read so
-            // the next render/click re-verifies instead of trusting a stale amount.
-            setWalletBalance(null);
-            lsClearBalance(contract!.chainKey, contract!.contractAddress, balanceKind);
           } catch (e) {
             setError((e as Error).message);
+          } finally {
+            // Mined, reverted, rejected or receipt timeout (the tx may still land): in every
+            // case drop the cached read so the next render/click re-verifies instead of
+            // trusting a stale amount.
+            setWalletBalance(null);
+            lsClearBalance(contract!.chainKey, contract!.contractAddress, balanceKind);
           }
         }}
-        disabled={withdrawing || refreshing}
+        // Any pending withdrawal (this contract or another) locks every withdraw button until
+        // its receipt arrives: withdrawingId holds one id, so starting B must not re-enable A.
+        disabled={withdrawingId !== null || refreshing}
         className={`${compact ? "rounded border px-2 py-0.5 text-[10px]" : "rounded border px-3 py-1 text-xs"} font-semibold disabled:opacity-50 transition ${colorClass} ${className}`}
         title={isBalanceUnavailable ? `Click to switch to ${contract.chainKey.replace(/_/g, " ")} network and refresh balance` : `Withdraw ${amountStr} ${symbol}`}
       >

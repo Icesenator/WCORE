@@ -19,6 +19,7 @@ test("chaque chaine du registre Sentinel scannee par WCORE a la meme cle normali
 test("la couverture des scans pour le registre est explicite", () => {
   const ids = new Set(chainList.map((c) => Number(c.CHAIN?.CHAIN_ID)));
   const scanned = VERIFIED_LIFECYCLE_REGISTRY.filter((r) => ids.has(r.chainId)).map((r) => r.chainKey).sort();
-  // Etat au 2026-11-22 : Cronos zkEVM (388), Blast (81457) et Sophon (50104) ne sont pas scannees par WCORE-web.
-  assert.deepEqual(scanned, ["abstract", "forma", "gravity", "kiteai", "lisk", "neon", "zetachain", "zklinknova"]);
+  // Etat au 2026-12-09 : Cronos zkEVM (388), Blast (81457) et Sophon (50104) ne sont pas scannees par WCORE-web.
+  // Zilliqa EVM (32769) ajoutee le 09/12 avec sa fiche (hard fork final du 18/12).
+  assert.deepEqual(scanned, ["abstract", "forma", "gravity", "kiteai", "lisk", "neon", "zetachain", "zilliqa_evm", "zklinknova"]);
 });

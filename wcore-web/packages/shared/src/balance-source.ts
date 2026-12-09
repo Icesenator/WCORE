@@ -12,3 +12,8 @@ export const WEB_ONLY_CHAIN_KEYS = ["ZERO_ATLAS"] as const;
 export function isAtlasBalanceChain(chain: { FLAGS?: Record<string, unknown> } | null | undefined): boolean {
   return chain?.FLAGS?.BALANCE_SOURCE === ATLAS_BALANCE_SOURCE;
 }
+
+/** Clé de la zone ATLAS, casse indifférente : le moteur ATLAS renvoie la clé en minuscules (atlas.ts). */
+export function isAtlasChainKey(chainKey: string | null | undefined): boolean {
+  return typeof chainKey === "string" && chainKey.trim().toUpperCase() === "ZERO_ATLAS";
+}

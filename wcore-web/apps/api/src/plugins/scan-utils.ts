@@ -1,7 +1,7 @@
 ﻿// Shared scan utilities extracted from scan.ts for reuse across endpoints.
 import type { CacheStore, WalletAssets } from "@wcore/core";
 import { linkAbortSignal } from "@wcore/core";
-import { cacheKey, type ChainScan } from "@wcore/shared";
+import { cacheKey, isAtlasChainKey, type ChainScan } from "@wcore/shared";
 
 export interface TimeoutHandle<T> {
   promise: Promise<T>;
@@ -298,6 +298,9 @@ function hasMajorPriceableTokenWithoutPrice(assets: WalletAssets): boolean {
 export function calcCleanChainValue(c: ChainScan, detectScam: typeof import("@wcore/core").detectScam): number {
   let val = c.totals.valueEur;
   let hasLegitimateDebt = false;
+  // Zone ATLAS : soldes lus par adresse sur l'API ATLAS (actifs ZRO, USDT, XAUT), aucun airdrop de jeton parasite ; l'anti-arnaque (jeton inconnu
+  // au-delà de 100 000 unités) retirerait à tort le ZRO natif du total.
+  if (isAtlasChainKey(c.chainKey)) return Math.max(Math.round(val * 100) / 100, 0);
   try {
     for (const t of c.tokens) {
       if (t.flags.includes("DEFI")) {

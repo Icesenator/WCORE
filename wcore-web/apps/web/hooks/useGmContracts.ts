@@ -190,6 +190,9 @@ export function useGmContracts(address: string | undefined | null) {
   // refreshed balances are post-confirmation (PR 279, 09/12/2026).
   const waitForReceipt = useCallback(async (txHash: string, chainId: number) => {
     const publicClient = rawProvider ? undefined : getPublicClient(wagmiConfig, { chainId });
+    // No receipt reader for this chain (not in the wagmi config): the tx is already sent,
+    // so keep the former behaviour (refresh at once) rather than report a false failure.
+    if (!rawProvider && !publicClient) return;
     const receipt = await waitForTransactionReceiptAny(
       rawProvider ?? undefined,
       publicClient ? (hash, timeout) => publicClient.waitForTransactionReceipt({ hash: hash as `0x${string}`, timeout }) : undefined,

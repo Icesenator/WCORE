@@ -201,13 +201,14 @@ export function GmWithdrawButton({
           }
           try {
             await onWithdraw(contract!);
-            // The withdrawal is mined and balances were re-read (onWithdraw waits for
-            // the receipt). Drop the cached read so the next render/click re-verifies
-            // instead of trusting a stale amount.
-            setWalletBalance(null);
-            lsClearBalance(contract!.chainKey, contract!.contractAddress, balanceKind);
           } catch (e) {
             setError((e as Error).message);
+          } finally {
+            // Mined, reverted, rejected or receipt timeout (the tx may still land): in every
+            // case drop the cached read so the next render/click re-verifies instead of
+            // trusting a stale amount.
+            setWalletBalance(null);
+            lsClearBalance(contract!.chainKey, contract!.contractAddress, balanceKind);
           }
         }}
         // Any pending withdrawal (this contract or another) locks every withdraw button until

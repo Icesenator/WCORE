@@ -210,7 +210,9 @@ export function GmWithdrawButton({
             setError((e as Error).message);
           }
         }}
-        disabled={withdrawing || refreshing}
+        // Any pending withdrawal (this contract or another) locks every withdraw button until
+        // its receipt arrives: withdrawingId holds one id, so starting B must not re-enable A.
+        disabled={withdrawingId !== null || refreshing}
         className={`${compact ? "rounded border px-2 py-0.5 text-[10px]" : "rounded border px-3 py-1 text-xs"} font-semibold disabled:opacity-50 transition ${colorClass} ${className}`}
         title={isBalanceUnavailable ? `Click to switch to ${contract.chainKey.replace(/_/g, " ")} network and refresh balance` : `Withdraw ${amountStr} ${symbol}`}
       >

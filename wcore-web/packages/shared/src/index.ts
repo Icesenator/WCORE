@@ -3,6 +3,7 @@
 // transpilePackages. Both tsc (moduleResolution=bundler) and Node accept
 // bare specifiers here.
 export * from "./address";
+export * from "./balance-source";
 export * from "./bridge";
 export * from "./bridge-links";
 export * from "./bridge-contracts";

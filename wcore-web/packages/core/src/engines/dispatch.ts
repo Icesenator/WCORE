@@ -1,5 +1,5 @@
 import { getChain } from "../chains/index.js";
-import { getRetiredChainCode, isRetiredChain } from "@wcore/shared";
+import { getRetiredChainCode, isAtlasBalanceChain, isRetiredChain } from "@wcore/shared";
 import type { IntraScanCache, PricingCache } from "../pricing/index.js";
 import type { EvmWalletAssets } from "./evm.js";
 import type { SvmWalletAssets } from "./svm.js";
@@ -41,6 +41,12 @@ export async function getWalletAssets(
   const chain = getChain(key);
   if (!chain) throw new Error(`unknown chain: ${chainKey}`);
   if (chain.FLAGS?.DISABLE_CHAIN === true) throw new Error(`chain disabled: ${key}`);
+
+  // Zone ATLAS (33003) : adresses EVM, mais soldes lus par l'API ATLAS, jamais par le RPC.
+  if (isAtlasBalanceChain(chain)) {
+    const { getAtlasWalletAssets } = await import("./atlas.js");
+    return getAtlasWalletAssets(address, key, opts);
+  }
 
   switch (chain.vm) {
     case "EVM": {

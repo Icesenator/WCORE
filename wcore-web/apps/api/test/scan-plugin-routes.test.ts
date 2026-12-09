@@ -130,7 +130,8 @@ function fakeWallet(chain: string, opts: EngineOptions): WalletAssets {
 
 const testEngine: NonNullable<ScanPluginDeps["engine"]> = {
   getWalletAssets: (async (address: string, chain: string, opts: EngineOptions) => {
-    if (chain !== ENGINE_CHAIN) return (await import("@wcore/core")).getWalletAssets(address, chain, opts as never);
+    // ZERO_ATLAS : enregistré ici pour prouver le chemin suivi, sans appel réseau à l'API ATLAS.
+    if (chain !== ENGINE_CHAIN && chain !== "ZERO_ATLAS") return (await import("@wcore/core")).getWalletAssets(address, chain, opts as never);
     engineCalls.push({ path: "single", address, chain });
     return fakeWallet(chain, opts);
   }) as never,
@@ -427,6 +428,21 @@ describe("POST /api/scan/batch", () => {
     } finally {
       await sharedCache.delete(scanCacheKey(ADDR_A, ENGINE_CHAIN));
       await sharedCache.delete(scanCacheKey(ADDR_B, ENGINE_CHAIN));
+    }
+  });
+
+  test("Zero ATLAS (adresses EVM, soldes par l'API ATLAS) est scannée hors du lot RPC EVM", async () => {
+    engineCalls.length = 0;
+    fakeEvmEngine.enabled = true;
+    try {
+      const res = await app.inject({ method: "POST", url: "/api/scan/batch", payload: { addresses: [ADDR_A, ADDR_B], chains: ["ZERO_ATLAS"], forceRefresh: true } });
+      assert.equal(res.statusCode, 200);
+      assert.equal(engineCalls.length, 2);
+      assert.ok(engineCalls.every((call) => call.path === "single" && call.chain === "ZERO_ATLAS"), JSON.stringify(engineCalls));
+    } finally {
+      fakeEvmEngine.enabled = false;
+      await sharedCache.delete(scanCacheKey(ADDR_A, "ZERO_ATLAS"));
+      await sharedCache.delete(scanCacheKey(ADDR_B, "ZERO_ATLAS"));
     }
   });
 

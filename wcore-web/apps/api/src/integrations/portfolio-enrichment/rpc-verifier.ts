@@ -9,6 +9,7 @@
 //   * every failure (throw, timeout, no endpoint, malformed input) returns null = UNVERIFIED.
 
 import { EvmRpc, RpcDispatcher, getChain, getRpcEndpoints, multicall, type MulticallCall, type MulticallResult } from "@wcore/core";
+import { isAtlasBalanceChain } from "@wcore/shared";
 
 import type { EnrichmentMergeDeps } from "./merge.js";
 
@@ -48,6 +49,7 @@ export function createRpcContractVerifier(deps: RpcContractVerifierDeps = {}): E
     try {
       const config = getChain(chain.toUpperCase());
       if (!config || config.vm !== "EVM") return null; // unknown / non-EVM ⇒ UNVERIFIED
+      if (isAtlasBalanceChain(config)) return null; // zone ATLAS : aucun contrat, RPC sans soldes ⇒ UNVERIFIED
       const target = contract.toLowerCase();
       const holder = address.toLowerCase();
       if (!EVM_ADDRESS.test(target) || !EVM_ADDRESS.test(holder)) return null;

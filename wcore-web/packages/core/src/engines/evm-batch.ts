@@ -42,7 +42,7 @@ import {
 import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance } from "./evm-balances.js";
 import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
-import { cacheKey } from "@wcore/shared";
+import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 
 // ÔöÇÔöÇÔöÇ Multi-Wallet Batch Scan ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ
 
@@ -95,6 +95,8 @@ export async function getEvmWalletsAssets(
   const key = normalizeChainKey(chainKey);
   const chain = getChain(key);
   if (!chain || chain.vm !== "EVM") throw new Error(`unsupported EVM chain: ${chainKey}`);
+  // Zone ATLAS : son RPC renvoie toujours 0, le solde vient de engines/atlas.ts (dispatch).
+  if (isAtlasBalanceChain(chain)) throw new Error(`ATLAS chain is not scanned by RPC: ${chainKey}`);
 
   const isDeepScan = opts.logBlockRange != null && opts.logBlockRange > 50_000;
   const rpcTimeout = isDeepScan ? 5000 : Number(chain.TIMEOUTS?.HTTP_MS ?? 2500);

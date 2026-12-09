@@ -1,4 +1,5 @@
 import { getChain } from "../chains/index.js";
+import { isAtlasBalanceChain } from "@wcore/shared";
 import { getRpcUrls, loadChainlist } from "../chainlist.js";
 import { rpcHealth } from "./rpc-health.js";
 import { EvmRpc } from "./client.js";
@@ -89,7 +90,7 @@ export async function getVerifiedEvmRpcEndpoints(
 ): Promise<string[]> {
   const key = normalizeChainKey(chainKey);
   const chain = getChain(key);
-  if (!chain || chain.vm !== "EVM") return [];
+  if (!chain || chain.vm !== "EVM" || isAtlasBalanceChain(chain)) return [];
   const expectedChainId = getChainId(key);
   if (!expectedChainId) return [];
 
@@ -158,7 +159,8 @@ export async function refreshDynamicRpcEndpoints(chainKey: string, limit = 6): P
 
   const promise = (async () => {
     const chain = getChain(key);
-    if (!chain || chain.vm !== "EVM") return [];
+    // Zone ATLAS : le RPC listé par Chainlist ne renvoie aucun solde, il n'est jamais importé.
+    if (!chain || chain.vm !== "EVM" || isAtlasBalanceChain(chain)) return [];
     const chainId = getChainId(key);
     if (!chainId) return [];
 

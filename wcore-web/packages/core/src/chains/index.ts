@@ -11,6 +11,7 @@ import {
 } from "@wcore/chains";
 import type { ChainConfig } from "@wcore/chains/types";
 import { WEB_CHAIN_OVERRIDES } from "./web-overrides.js";
+import { ZERO_ATLAS } from "../web-chains/ZERO_ATLAS.js";
 import { isRetiredChain } from "@wcore/shared";
 
 // Local web-only chains (not yet ported to wcore-gsheet/src/*.gs).
@@ -23,6 +24,13 @@ for (const [overrideKey, override] of Object.entries(WEB_CHAIN_OVERRIDES)) {
   const base = merged[overrideKey];
   if (!base) continue;
   merged[overrideKey] = { ...base, RPC: { ...base.RPC, ...override.RPC } };
+}
+// Chaînes propres au site, hors du dossier chains/ (le test Phase 3 exige un .gs pour chaque fichier
+// de ce dossier) : Zero ATLAS (33003), lue par l'API ATLAS, voir web-chains/ZERO_ATLAS.ts.
+for (const webChain of [ZERO_ATLAS]) {
+  if (isRetiredChain(webChain.key) || isRetiredChain(String(webChain.CHAIN?.CHAIN_ID))) continue;
+  if (merged[webChain.key]) throw new Error(`web-only chain ${webChain.key} collides with the registry`);
+  merged[webChain.key] = webChain;
 }
 
 export const chains = merged as typeof gsheetChains;

@@ -45,7 +45,7 @@ import {
 } from "./evm-types.js";
 import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
-import { cacheKey } from "@wcore/shared";
+import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
 
 /** A zero is only "confirmed" when it comes from a reliable live read (never a cache or failed vote). */
@@ -144,6 +144,8 @@ export async function getEvmWalletAssets(
   const key = normalizeChainKey(chainKey);
   const chain = getChain(key);
   if (!chain || chain.vm !== "EVM") throw new Error(`unsupported EVM chain: ${chainKey}`);
+  // Zone ATLAS : son RPC renvoie toujours 0, le solde vient de engines/atlas.ts (dispatch).
+  if (isAtlasBalanceChain(chain)) throw new Error(`ATLAS chain is not scanned by RPC: ${chainKey}`);
 
   const isDeepScan = opts.logBlockRange != null && opts.logBlockRange > 50_000;
   const rpcTimeout = isDeepScan ? 5000 : Number(chain.TIMEOUTS?.HTTP_MS ?? 2500);

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@wcore/db";
 import type { CircuitBreaker } from "@wcore/core";
+import { isAtlasBalanceChain } from "@wcore/shared";
 import {
   MetricsHistoryQuerySchema,
   ScamOverrideBodySchema,
@@ -30,7 +31,7 @@ type RpcAuditChain = {
   vm: string;
   CHAIN?: { CHAIN_ID?: number | string };
   RPC?: { ENDPOINTS?: readonly string[] };
-  FLAGS?: { DISABLE_CHAIN?: boolean };
+  FLAGS?: { DISABLE_CHAIN?: boolean; BALANCE_SOURCE?: unknown };
 };
 
 type RpcProbeResult = {
@@ -49,7 +50,8 @@ export async function auditEvmRpcChains(
   const fetcher = options.fetcher ?? fetch;
   const timeoutMs = options.timeoutMs ?? 8_000;
   const concurrency = options.concurrency ?? 12;
-  const evmChains = chains.filter((chain) => chain.vm === "EVM" && typeof chain.CHAIN?.CHAIN_ID === "number");
+  // Zone ATLAS : aucun RPC de solde à auditer (isAtlasBalanceChain), elle n'est pas une chaîne morte.
+  const evmChains = chains.filter((chain) => chain.vm === "EVM" && typeof chain.CHAIN?.CHAIN_ID === "number" && !isAtlasBalanceChain(chain));
   const rows: Array<{
     key: string;
     chainId: number;

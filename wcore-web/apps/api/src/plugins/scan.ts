@@ -4,7 +4,7 @@ import pLimit from "p-limit";
 import type { PrismaClient } from "@wcore/db";
 import type { CacheStore, CircuitBreaker, WalletAssets, CacheStats, IntraScanCache } from "@wcore/core";
 import { metrics } from "@wcore/core";
-import { AnyAddress } from "@wcore/shared";
+import { AnyAddress, isAtlasBalanceChain } from "@wcore/shared";
 import type { ChainScan, ScanResult } from "@wcore/shared";
 import { ScanJobParamsSchema, ScanRequestBodySchema, BatchScanRequestBodySchema } from "../schemas.js";
 import { getScanResultCacheKey, scanResultCacheFor, getEngineCacheForScan, hasCachedValue, isRetriableNonEvmResult, shouldCacheAssets, calcCleanChainValue, runWithTimeout, chainCircuitOutcome, applyChainCircuitOutcome } from "./scan-utils.js";
@@ -372,7 +372,8 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     // throws "require is not defined" under ESM ��� evmChains stayed empty and
     // every chain fell through to the non-EVM individual-scan path (no
     // Multicall3 batching, BASE timing out on multi-wallet scans).
-    const evmChains = activeChains.filter(c => getChain(c)?.vm === "EVM");
+    // Zone ATLAS (33003) : adresses EVM mais soldes lus par l'API ATLAS, donc scannée hors du lot EVM.
+    const evmChains = activeChains.filter(c => getChain(c)?.vm === "EVM" && !isAtlasBalanceChain(getChain(c)));
     const nonEvmChains = activeChains.filter(c => !evmChains.includes(c));
 
     // For EVM chains, use batched multi-wallet scan
@@ -528,7 +529,10 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
           // no consensus, so a single flaky call yields a false 0. Retry up to
           // NON_EVM_MAX_ATTEMPTS with backoff, keeping the best result seen.
           let best: WalletAssets | undefined;
-          for (let attempt = 0; attempt < NON_EVM_MAX_ATTEMPTS; attempt++) {
+          // Zone ATLAS : une seule tentative (délai de 5 s) pour ne pas retarder un lot mixte au-delà du
+          // délai du client ; un échec reste une erreur visible, jamais un solde nul.
+          const maxAttempts = isAtlasBalanceChain(getChain(chain)) ? 1 : NON_EVM_MAX_ATTEMPTS;
+          for (let attempt = 0; attempt < maxAttempts; attempt++) {
             let assets: WalletAssets;
             try {
               const chainVm = getChain(chain)?.vm;
@@ -544,7 +548,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
             if (hasCachedValue(assets)) { best = assets; break; }
             best = assets;
             // Retry only if the failure looks transient (RPC/throttle/timeout).
-            if (attempt < NON_EVM_MAX_ATTEMPTS - 1 && isRetriableNonEvmResult(assets)) {
+            if (attempt < maxAttempts - 1 && isRetriableNonEvmResult(assets)) {
               await new Promise(r => setTimeout(r, 1500 + attempt * 1500));
               continue;
             }

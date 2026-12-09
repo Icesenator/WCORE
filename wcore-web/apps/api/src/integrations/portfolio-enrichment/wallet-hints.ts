@@ -4,7 +4,7 @@ import {
   getWalletAssets,
   type WalletAssets,
 } from "@wcore/core";
-import { SvmAddress } from "@wcore/shared";
+import { SvmAddress, isAtlasBalanceChain } from "@wcore/shared";
 
 import type { ProviderWalletHint } from "./types.js";
 
@@ -128,7 +128,7 @@ function normalizeHints(hints: readonly ProviderWalletHint[]): Map<string, HintG
     const chainConfig = getChain(chain);
     const vm: HintVm | undefined = chain === "SOLANA" && chainConfig?.vm === "SVM"
       ? "SVM"
-      : chainConfig?.vm === "EVM" ? "EVM" : undefined;
+      : chainConfig?.vm === "EVM" && !isAtlasBalanceChain(chainConfig) ? "EVM" : undefined;
     if (!vm) continue;
 
     const contract = normalizeContract(vm, hint.contract);

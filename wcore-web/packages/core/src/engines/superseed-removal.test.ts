@@ -10,19 +10,21 @@ import { isRetiredChain } from '@wcore/shared';
 test('un dist amont périmé ne réactive pas la chaîne retirée dans le registre web', () => {
   const ethereum = { key: 'ETHEREUM', CHAIN: { CHAIN_ID: 1 }, TOKENS: [{ symbol: 'SUPR' }] };
   const retired = { key: 'SUPERSEED', CHAIN: { CHAIN_ID: 5330 } };
+  const webOnly = { key: 'ZERO_ATLAS', CHAIN: { CHAIN_ID: 33003 } };
   const upstream = { ETHEREUM: ethereum, SUPERSEED: retired, LEGACY_ALIAS: { key: 'LEGACY_ALIAS', CHAIN: { CHAIN_ID: 5330 } } };
   const code = ts.transpileModule(readFileSync(new URL('../chains/index.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
   const exports: any = {};
   runInNewContext(code, { exports, require(id: string) {
     if (id === '@wcore/chains') return { chains: upstream };
     if (id === './web-overrides.js') return { WEB_CHAIN_OVERRIDES: {} };
+    if (id === '../web-chains/ZERO_ATLAS.js') return { ZERO_ATLAS: webOnly };
     if (id === '@wcore/shared') return { isRetiredChain };
     throw new Error(`Unexpected import: ${id}`);
   } });
-  assert.deepEqual(Object.keys(exports.chains), ['ETHEREUM']);
+  assert.deepEqual(Object.keys(exports.chains), ['ETHEREUM', 'ZERO_ATLAS']);
   assert.equal(exports.getChain('ETHEREUM'), ethereum);
   assert.equal(exports.getChain('ETHEREUM').TOKENS[0].symbol, 'SUPR');
-  assert.equal(exports.chainList.length, 1);
+  assert.equal(exports.chainList.length, 2);
   assert.equal(upstream.SUPERSEED, retired, 'ne pas muter le dist amont');
 });
 

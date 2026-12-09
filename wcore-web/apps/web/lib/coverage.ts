@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { CEX_PROVIDERS, GM_FACTORIES, isRetiredChain } from "@wcore/shared";
+import { CEX_PROVIDERS, GM_FACTORIES, WEB_ONLY_CHAIN_KEYS, isRetiredChain } from "@wcore/shared";
 
 export interface CoverageStats {
   chainConfigCount: number;
@@ -28,12 +28,13 @@ function registryChainCount(): number {
         })
         .map((file) => file.replace(/\.(?:ts|js)$/, ""));
       const count = new Set(stems).size;
-      if (count > 0) return count;
+      // + chaînes propres au site (Zero ATLAS), servies par l'API mais absentes du registre généré.
+      if (count > 0) return count + WEB_ONLY_CHAIN_KEYS.length;
     } catch {
       continue;
     }
   }
-  return 142;
+  return 143;
 }
 
 export function getCoverageStats(): CoverageStats {

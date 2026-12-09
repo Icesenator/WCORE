@@ -135,6 +135,12 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     // La fenetre de sortie inclut le 17/12 : toute la journee reste une « action requise », jamais une recuperation.
     const lastDay = Date.parse("2026-12-17T20:00:00Z");
     expect(evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: lastDay - H })], lastDay)!.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    // Bornes exactes (le moteur tient l'instant de l'echeance pour passe) : 23:59:58Z le 17/12 encore « action requise »,
+    // gel prudent retenu a 00:00Z le 18/12.
+    const lastSecond = Date.parse("2026-12-17T23:59:58Z");
+    expect(evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: lastSecond - H })], lastSecond)!.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    const freeze = Date.parse("2026-12-18T00:00:00Z");
+    expect(evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: freeze - H })], freeze)!.code).toBe("RECOVERY_PLANNED");
     // Apres le gel, la reclamation n'est qu'annoncee (vers le 4 janvier 2027) : jamais presentee comme ouverte.
     const after = Date.parse("2026-12-19T00:00:00Z");
     const b = evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: after - H })], after)!;

@@ -166,3 +166,21 @@ test("recovery notes and source names follow the interface language, with a Fren
   assert.equal(sourcePublisherFor({ publisher: "Lisk (blog officiel)", publisherEn: "Lisk (official blog)" }, "fr"), "Lisk (blog officiel)");
   assert.equal(sourcePublisherFor({ publisher: "Galxe Help Center" }, "en"), "Galxe Help Center");
 });
+
+test("walletSentinelExposure : chaîne surveillée avec montant, tri par valeur, sans doublon", () => {
+  const reg = [chain({ chainKey: "abstract" }), chain({ chainKey: "zetachain", name: "ZetaChain" }), chain({ chainKey: "base", name: "Base", status: "ACTIVE" })];
+  const h = (chainKey: string, valueEur: number, tokenCount = 0, native: { balance: number } | null = null) => ({ chainKey, chainName: chainKey.toUpperCase(), native, totals: { valueEur, tokenCount } });
+  const r = View.walletSentinelExposure([h("ABSTRACT", 5), h("zetachain", 40), h("base", 900), h("abstract", 7)], reg);
+  assert.deepEqual(r.map((e) => [e.chain.chainKey, e.valueEur]), [["zetachain", 40], ["abstract", 12]]);
+});
+
+test("walletSentinelExposure : chaîne vide, registre absent ou sans risque = aucune alerte ; jeton non valorisé compte", () => {
+  const reg = [chain({ chainKey: "abstract" })];
+  const h = (valueEur: number, tokenCount: number, native: { balance: number } | null) => ({ chainKey: "abstract", chainName: "Abstract", native, totals: { valueEur, tokenCount } });
+  assert.equal(View.walletSentinelExposure([h(0, 0, null)], reg).length, 0);
+  assert.equal(View.walletSentinelExposure([h(0, 0, { balance: 0 })], reg).length, 0);
+  assert.equal(View.walletSentinelExposure([h(0, 2, null)], reg).length, 1);
+  assert.equal(View.walletSentinelExposure([h(0, 0, { balance: 3 })], reg).length, 1);
+  assert.equal(View.walletSentinelExposure([h(10, 1, null)], null).length, 0);
+  assert.equal(View.walletSentinelExposure([h(10, 1, null)], [chain({ status: "ACTIVE" })]).length, 0);
+});

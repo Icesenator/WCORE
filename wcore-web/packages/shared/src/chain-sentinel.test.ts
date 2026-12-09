@@ -130,8 +130,11 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
     expect(a.deadlineKind).toBe("WITHDRAW_LAST");
     expect(a.deadlineApproximate).toBe(true);
-    expect(a.actionByMs).toBe(Date.parse("2026-12-17T00:00:00Z"));
+    expect(a.actionByMs).toBe(Date.parse("2026-12-17T23:59:59Z"));
     expect(a.officialSourceUrls).toEqual(["https://www.zilliqa.com/migration.html"]);
+    // La fenetre de sortie inclut le 17/12 : toute la journee reste une « action requise », jamais une recuperation.
+    const lastDay = Date.parse("2026-12-17T20:00:00Z");
+    expect(evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: lastDay - H })], lastDay)!.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
     // Apres le gel, la reclamation n'est qu'annoncee (vers le 4 janvier 2027) : jamais presentee comme ouverte.
     const after = Date.parse("2026-12-19T00:00:00Z");
     const b = evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: after - H })], after)!;

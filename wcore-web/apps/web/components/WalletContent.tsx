@@ -6,6 +6,7 @@ import type { ChainScan } from "@wcore/shared";
 import { detectChainType } from "@wcore/shared";
 import { ChainCard } from "@/components";
 import { VmBadge } from "@/components/ChainCard";
+import { SentinelWalletAlert } from "@/components/SentinelWalletAlert";
 import { useScanOrchestrator } from "@/hooks/useScanOrchestrator";
 import { useWalletLabels } from "@/hooks/useWalletLabels";
 import { useCexHoldings } from "@/hooks/useCexHoldings";
@@ -288,6 +289,8 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
           onRetryTimedOut={scanOrch.handleRetryTimedOut}
         />
       ) : null}
+
+      {!isLoading ? <SentinelWalletAlert holdings={allChainCards} formatValue={formatValue} /> : null}
 
       <div className="space-y-4 sm:space-y-6">
         <PortfolioSummaryCard

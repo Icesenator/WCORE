@@ -278,6 +278,34 @@ export function riskIndex(chains: readonly SentinelChainView[] | null | undefine
   return m;
 }
 
+export interface WalletChainHolding {
+  chainKey: string;
+  chainName: string;
+  native?: { balance: number } | null;
+  totals: { valueEur: number; tokenCount: number };
+}
+export interface SentinelWalletExposure { chain: SentinelChainView; chainName: string; valueEur: number }
+
+/**
+ * Chaines d'un scan qui portent un montant et que Chain Sentinel surveille (statut non ACTIVE).
+ * Calcul local sur le resultat du scan : aucune adresse n'est envoyee a Sentinel. Tri : plus gros montant d'abord.
+ */
+export function walletSentinelExposure(holdings: readonly WalletChainHolding[], chains: readonly SentinelChainView[] | null | undefined): SentinelWalletExposure[] {
+  const risk = riskIndex(chains);
+  if (risk.size === 0) return [];
+  const byChain = new Map<string, SentinelWalletExposure>();
+  for (const h of holdings) {
+    const chain = risk.get(normalizeKey(h.chainKey));
+    if (!chain) continue;
+    const valueEur = Number.isFinite(h.totals.valueEur) ? h.totals.valueEur : 0;
+    const holds = valueEur > 0 || h.totals.tokenCount > 0 || (h.native?.balance ?? 0) > 0;
+    if (!holds) continue;
+    const prev = byChain.get(chain.chainKey);
+    byChain.set(chain.chainKey, { chain, chainName: prev?.chainName ?? h.chainName, valueEur: (prev?.valueEur ?? 0) + valueEur });
+  }
+  return [...byChain.values()].sort((a, b) => b.valueEur - a.valueEur);
+}
+
 /** Valide la forme minimale de GET /api/sentinel/chains ; toute autre reponse = registre indisponible (null). */
 export function asSentinelChainsResponse(json: unknown): SentinelChainsResponse | null {
   if (!json || typeof json !== "object") return null;

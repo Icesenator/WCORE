@@ -118,6 +118,26 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(b.code).toBe("RECOVERY_PLANNED");
     expect(b.severity).toBe("P0");
   });
+  it("Zilliqa : sortie des contrats avant le 17/12, gel au hard fork du 18/12, reclamation sur Ethereum seulement prevue", () => {
+    const r = get("zilliqa_evm");
+    expect(r.chainId).toBe(32769);
+    expect(r.recoveryAfterShutdown).toBe("PLANNED");
+    // Page de migration relue le 09/12 : deux echeances, toutes deux liees a des dates « expected » (bloc 42 940 800).
+    expect(r.deadlines.map((d) => d.kind)).toEqual(["WITHDRAW_LAST", "NETWORK_SHUTDOWN"]);
+    expect(r.deadlines.every((d) => d.approximate === true)).toBe(true);
+    const now = Date.parse("2026-12-09T06:00:00Z");
+    const a = evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: now - H })], now)!;
+    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(a.deadlineKind).toBe("WITHDRAW_LAST");
+    expect(a.deadlineApproximate).toBe(true);
+    expect(a.actionByMs).toBe(Date.parse("2026-12-17T00:00:00Z"));
+    expect(a.officialSourceUrls).toEqual(["https://www.zilliqa.com/migration.html"]);
+    // Apres le gel, la reclamation n'est qu'annoncee (vers le 4 janvier 2027) : jamais presentee comme ouverte.
+    const after = Date.parse("2026-12-19T00:00:00Z");
+    const b = evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: after - H })], after)!;
+    expect(b.code).toBe("RECOVERY_PLANNED");
+    expect(b.deadlineKind).toBe("NETWORK_SHUTDOWN");
+  });
   it("Neon EVM : dernier retrait avant le 31/12/2026, aucune date d arret du reseau publiee", () => {
     const r = get("neon");
     expect(r.chainId).toBe(245022934);

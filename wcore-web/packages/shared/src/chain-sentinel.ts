@@ -235,6 +235,31 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     lastVerifiedAt: "2026-12-08T06:30:00Z",
   },
   {
+    chainKey: "zilliqa_evm",
+    chainId: 32769,
+    name: "Zilliqa",
+    status: "WINDING_DOWN",
+    // 2026-12-09 : page officielle de migration (zilliqa.com/migration.html, relue) : hard fork final au bloc 42 940 800,
+    // « Expected time 18 December 2026, around 13:00 UTC » ; « Dates with ~ are expected and may move by a few days » ;
+    // apres le fork, Zilliqa 2 est gele (« no more transactions »). Echeance liee a un bloc : debut de journee UTC retenu
+    // (lecture la plus prudente), marquee approximate. Les ZIL laisses dans un contrat (Safe, liquidite PlunderSwap, WZIL)
+    // ne sont pas dans l'instantane : les sortir vers un portefeuille ordinaire pendant « 30 Nov – 17 Dec ». Les
+    // portefeuilles ordinaires et le staking sont repris un pour un, reclamation sur Ethereum vers le 4 janvier 2027, sans
+    // date limite. La page ne dit rien des jetons autres que ZIL : apres le gel, ils ne peuvent plus bouger.
+    // Relire la page avant le 17/12 : elle annonce que tout changement de date y est publie d'abord.
+    deadlines: [
+      { kind: "WITHDRAW_LAST", at: "2026-12-17T00:00:00Z", sourceIds: ["zilliqa-migration"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2026-12-18T00:00:00Z", sourceIds: ["zilliqa-migration"], approximate: true },
+    ],
+    sources: {
+      "zilliqa-migration": { url: "https://www.zilliqa.com/migration.html", publisher: "Zilliqa (page officielle de migration)", publisherEn: "Zilliqa (official migration page)", official: true, retrievedAt: "2026-12-09T05:35:00Z" },
+    },
+    recoveryAfterShutdown: "PLANNED",
+    recoveryNote: "Les ZIL d'un portefeuille ordinaire ou en staking sont repris un pour un : réclamation sur Ethereum vers le 4 janvier 2027, sans date limite. Les ZIL laissés dans un contrat (Safe, liquidité PlunderSwap, WZIL) ne sont pas repris : les sortir vers un portefeuille ordinaire avant le 17/12. La page ne dit rien des autres jetons, qui ne bougeront plus après le gel.",
+    recoveryNoteEn: "ZIL in a regular wallet or staked is recorded one to one: claim on Ethereum from around 4 January 2027, with no deadline. ZIL left in a contract (Safe, PlunderSwap liquidity, WZIL) is not recorded: move it to a regular wallet before 17 Dec. The page says nothing about other tokens, which cannot move after the freeze.",
+    lastVerifiedAt: "2026-12-09T05:35:00Z",
+  },
+  {
     chainKey: "kiteai",
     chainId: 2366,
     name: "Kite AI",

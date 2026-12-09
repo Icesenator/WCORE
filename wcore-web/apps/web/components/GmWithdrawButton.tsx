@@ -201,11 +201,10 @@ export function GmWithdrawButton({
           }
           try {
             await onWithdraw(contract!);
-            // The withdrawal was sent: show zero rather than falling back to a backend
-            // amount read before confirmation (onWithdraw does not wait for the
-            // receipt). Any later click then takes the fresh on-chain read path above
-            // instead of asking for a second signature. Drop the cached read too.
-            setWalletBalance("0");
+            // The withdrawal is mined and balances were re-read (onWithdraw waits for
+            // the receipt). Drop the cached read so the next render/click re-verifies
+            // instead of trusting a stale amount.
+            setWalletBalance(null);
             lsClearBalance(contract!.chainKey, contract!.contractAddress, balanceKind);
           } catch (e) {
             setError((e as Error).message);

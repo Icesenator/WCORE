@@ -12,3 +12,8 @@ export const WEB_ONLY_CHAIN_KEYS = ["ZERO_ATLAS"] as const;
 export function isAtlasBalanceChain(chain: { FLAGS?: Record<string, unknown> } | null | undefined): boolean {
   return chain?.FLAGS?.BALANCE_SOURCE === ATLAS_BALANCE_SOURCE;
 }
+
+/** Clé de la zone ATLAS : ses soldes viennent d'un compte authentifié, sans airdrop ni jeton inconnu possible. */
+export function isAtlasChainKey(chainKey: string | null | undefined): boolean {
+  return chainKey === "ZERO_ATLAS";
+}

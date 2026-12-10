@@ -169,18 +169,19 @@ test("recovery notes and source names follow the interface language, with a Fren
 
 test("walletSentinelExposure : chaîne surveillée avec montant, tri par valeur, sans doublon", () => {
   const reg = [chain({ chainKey: "abstract" }), chain({ chainKey: "zetachain", name: "ZetaChain" }), chain({ chainKey: "base", name: "Base", status: "ACTIVE" })];
-  const h = (chainKey: string, valueEur: number, tokenCount = 0, native: { balance: number } | null = null) => ({ chainKey, chainName: chainKey.toUpperCase(), native, totals: { valueEur, tokenCount } });
+  const h = (chainKey: string, valueEur: number) => ({ chainKey, chainName: chainKey.toUpperCase(), native: null, tokens: [], totals: { valueEur } });
   const r = View.walletSentinelExposure([h("ABSTRACT", 5), h("zetachain", 40), h("base", 900), h("abstract", 7)], reg);
   assert.deepEqual(r.map((e) => [e.chain.chainKey, e.valueEur]), [["zetachain", 40], ["abstract", 12]]);
 });
 
-test("walletSentinelExposure : chaîne vide, registre absent ou sans risque = aucune alerte ; jeton non valorisé compte", () => {
+test("walletSentinelExposure : natif à solde nul = aucune alerte, même compté dans tokenCount ; solde non valorisé compte", () => {
   const reg = [chain({ chainKey: "abstract" })];
-  const h = (valueEur: number, tokenCount: number, native: { balance: number } | null) => ({ chainKey: "abstract", chainName: "Abstract", native, totals: { valueEur, tokenCount } });
-  assert.equal(View.walletSentinelExposure([h(0, 0, null)], reg).length, 0);
-  assert.equal(View.walletSentinelExposure([h(0, 0, { balance: 0 })], reg).length, 0);
-  assert.equal(View.walletSentinelExposure([h(0, 2, null)], reg).length, 1);
-  assert.equal(View.walletSentinelExposure([h(0, 0, { balance: 3 })], reg).length, 1);
-  assert.equal(View.walletSentinelExposure([h(10, 1, null)], null).length, 0);
-  assert.equal(View.walletSentinelExposure([h(10, 1, null)], [chain({ status: "ACTIVE" })]).length, 0);
+  const h = (valueEur: number, native: number | null, tokens: number[] = []) => ({ chainKey: "abstract", chainName: "Abstract",
+    native: native === null ? null : { balance: native }, tokens: tokens.map((balance) => ({ balance })), totals: { valueEur, tokenCount: 1 } });
+  assert.equal(View.walletSentinelExposure([h(0, null)], reg).length, 0);
+  assert.equal(View.walletSentinelExposure([h(0, 0, [0])], reg).length, 0);
+  assert.equal(View.walletSentinelExposure([h(0, 0, [2])], reg).length, 1);
+  assert.equal(View.walletSentinelExposure([h(0, 3)], reg).length, 1);
+  assert.equal(View.walletSentinelExposure([h(10, null)], null).length, 0);
+  assert.equal(View.walletSentinelExposure([h(10, null)], [chain({ status: "ACTIVE" })]).length, 0);
 });

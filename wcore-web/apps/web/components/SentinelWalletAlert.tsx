@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { useSentinelChains } from "@/lib/use-sentinel";
-import { formatCountdown, nextDeadline, recoveryLabel, statusClass, statusLabel, walletSentinelExposure } from "@/lib/sentinel-view";
+import { formatDeadlineCountdown, nextDeadline, recoveryLabel, statusClass, statusLabel, walletSentinelExposure } from "@/lib/sentinel-view";
 import type { WalletChainHolding } from "@/lib/sentinel-view";
 
 /**
@@ -33,7 +33,7 @@ export function SentinelWalletAlert({ holdings, formatValue }: { holdings: reado
               <Link href={`/sentinel#chain-${chain.chainKey}`} className="font-medium underline-offset-2 hover:underline">{chainName}</Link>
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${statusClass(chain.status)}`}>{statusLabel(chain.status, language)}</span>
               {valueEur > 0 ? <span className="text-muted">{formatValue(valueEur)}</span> : null}
-              {d ? <span className="text-muted">{formatCountdown(d.countdownMs, language)}</span> : null}
+              {d ? <span className="text-muted">{formatDeadlineCountdown(d.countdownMs, d.approximate, language)}</span> : null}
               <span className="text-muted">{fr ? "Récupération après l'arrêt : " : "Recovery after shutdown: "}{recoveryLabel(chain.recoveryAfterShutdown, language)}</span>
             </li>
           );

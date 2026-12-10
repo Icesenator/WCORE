@@ -281,8 +281,9 @@ export function riskIndex(chains: readonly SentinelChainView[] | null | undefine
 export interface WalletChainHolding {
   chainKey: string;
   chainName: string;
-  native?: { balance: number } | null;
-  totals: { valueEur: number; tokenCount: number };
+  native: { balance: number } | null;
+  tokens: readonly { balance: number }[];
+  totals: { valueEur: number };
 }
 export interface SentinelWalletExposure { chain: SentinelChainView; chainName: string; valueEur: number }
 
@@ -298,7 +299,8 @@ export function walletSentinelExposure(holdings: readonly WalletChainHolding[], 
     const chain = risk.get(normalizeKey(h.chainKey));
     if (!chain) continue;
     const valueEur = Number.isFinite(h.totals.valueEur) ? h.totals.valueEur : 0;
-    const holds = valueEur > 0 || h.totals.tokenCount > 0 || (h.native?.balance ?? 0) > 0;
+    // Pas totals.tokenCount : l'API compte le natif meme a solde nul.
+    const holds = valueEur > 0 || (h.native?.balance ?? 0) > 0 || h.tokens.some((t) => t.balance > 0);
     if (!holds) continue;
     const prev = byChain.get(chain.chainKey);
     byChain.set(chain.chainKey, { chain, chainName: prev?.chainName ?? h.chainName, valueEur: (prev?.valueEur ?? 0) + valueEur });

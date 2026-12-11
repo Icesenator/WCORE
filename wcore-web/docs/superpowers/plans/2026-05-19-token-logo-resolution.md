@@ -539,7 +539,7 @@ Expected: Railway upload starts and build logs URL appears.
 
 - [ ] **Step 4: Verify API result for known problematic tokens**
 
-Run a POST scan against `https://api-production-b5bf.up.railway.app/api/scan` for address `0x17d518736ee9341dcdc0a2498e013d33cfcdd080` and chain `ETHEREUM`.
+Run a POST scan against `https://api-production-b5bf.up.railway.app/api/scan` for address `<portefeuille-proprietaire>` and chain `ETHEREUM`.
 
 Expected:
 - `H`, `L3`, `ZKP`, `ERA` return usable non-TrustWallet-404 logos.

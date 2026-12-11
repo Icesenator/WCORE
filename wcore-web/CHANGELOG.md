@@ -274,7 +274,7 @@ Implementation du design docs/superpowers/specs/2026-08-23-scam-detector-auto-bl
 - **Fix cache scan utile mais d├®grad├®** : `shouldCacheAssets()` accepte maintenant les scans qui contiennent de la valeur exploitable malgr├® des erreurs non critiques (`NO_PRICE` long-tail, cooldown explorer/RPC), apr├¿s les garde-fous critiques existants. Cela permet ├á un `forceRefresh=true` de remplacer un ancien snapshot sans prix au lieu de laisser l'UI resservir un vieux cache.
 - **Garde-fous conserv├®s** : refus de cache si natif positif sans prix, token majeur priceable positif sans prix (`WBTC`, `WETH`, `USDC`, `USDT`, `stETH`, etc.), wallet vide douteux, ou erreurs critiques SVM/Cosmos (`token accounts: no data`, balances fetch/HTTP, native balance failed on all).
 - **Namespace Redis renomm├®** : cache r├®sultat haut niveau `scan:v2:{address}:{chain}` ÔåÆ `scan:result:{address}:{chain}` via `packages/shared/src/cache-key-registry.ts`. Les docs/UI/tests ont ├®t├® align├®s.
-- **Validation Ethereum prod** : wallet `0x17d518736ee9341dcdc0a2498e013d33cfcdd080`, `forceRefresh=true` puis scan normal. `WBTC` valoris├® (`<montant>`, prix `<montant>`), `stETH`, `PENDLE`, `ETHFI` pric├®s, scan non-forc├® servi depuis cache en `256 ms` puis `791 ms` apr├¿s red├®ploiement final API.
+- **Validation Ethereum prod** : wallet `<portefeuille-proprietaire>`, `forceRefresh=true` puis scan normal. `WBTC` valoris├® (`<montant>`, prix `<montant>`), `stETH`, `PENDLE`, `ETHFI` pric├®s, scan non-forc├® servi depuis cache en `256 ms` puis `791 ms` apr├¿s red├®ploiement final API.
 - **Validation Base prod** : m├¬me wallet, Base natif `ETH` confirm├® pric├® apr├¿s red├®ploiement final (`priceEur=1486.27`, `valueEur=1.59`) et scan non-forc├® servi en `267 ms`. Si l'UI affiche encore `ÔÇö` pour Base native apr├¿s ce d├®ploiement, rafra├«chir la carte/onglet pour recharger le cache serveur `scan:result`.
 - **Railway parent-context** : le repo actif est le parent `C:\Users\strau\WCORE\wcore-web` contenant `wcore-web/` et `wcore-gsheet/`. `scripts/deploy.ps1` ├®crit le `railway.json` parent, lance `railway up <parent> --path-as-root --service api|web --ci`, restaure le JSON et propage le code de sortie.
 - **Dockerfiles Railway d├®di├®s** : `apps/api/Dockerfile.railway` et `apps/web/Dockerfile.railway` incluent `wcore-gsheet/dist`, compilent `@wcore/chains` en JS, puis patchent aussi `node_modules/@wcore/chains/package.json`. Sans ├ºa, Node 22 crashe en prod avec `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING` sur `node_modules/@wcore/chains/chains/index.ts`.
@@ -1512,7 +1512,7 @@ Audit transversal post-v0.2.29 (correctness, s├®curit├®, tests, hygi├¿n
 ### Security
 - **Gamification authorization audit**: `/api/gm/contracts/:id/balance` now enforces strict role-based access
   - Contract owners see `creatorBalance` only (platformBalance returns "0")
-  - Platform owner (`0x17d518736Ee9341dcDc0A2498e013D33CFCDD080`) sees `platformBalance` for ANY contract (creatorBalance returns "0")
+  - Platform owner (`<portefeuille-proprietaire>`) sees `platformBalance` for ANY contract (creatorBalance returns "0")
   - Unauthorized users receive `403 Forbidden`
   - Rate limiting now covers all `/api/gm/*` endpoints via `path.startsWith("/api/gm")`
 - **Gamification security tests**: 5 new API security tests covering authorization, balance filtering, and rate limiting
@@ -1576,7 +1576,7 @@ Audit transversal post-v0.2.29 (correctness, s├®curit├®, tests, hygi├¿n
 ### Profile
 - **Merge Platform Earnings into My GM Contracts**: single section shows both Creator and Platform balances per deployed contract
 - **API balance endpoint**: `/api/gm/contracts/:id/balance` now returns `{ creatorBalance, platformBalance }` (selectors `0x62a5dbbc` for platform, existing for creator)
-- **Dual withdraw buttons**: "Withdraw Creator" (green, visible to all) and "Withdraw Platform" (yellow, visible only to `0x17d518736Ee9341dcDc0A2498e013D33CFCDD080`)
+- **Dual withdraw buttons**: "Withdraw Creator" (green, visible to all) and "Withdraw Platform" (yellow, visible only to `<portefeuille-proprietaire>`)
 - **Section reordering**: My GM Contracts now appears before Points breakdown and Linked Wallets
 - **Text style consistency**: removed emojis from Points breakdown, replaced em-dashes and sentence dashes with periods
 

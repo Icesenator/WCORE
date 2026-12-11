@@ -144,7 +144,7 @@ Document unique de suivi de la migration de WCORE (Google Apps Script) vers une 
 - **Cause racine** : les prix Ethereum live ├®taient corrects en `forceRefresh=true`, mais le cache r├®sultat n'├®tait pas r├®├®crit quand un scan utile contenait des erreurs non critiques (`NO_PRICE` long-tail, rate-limit RPC). R├®sultat : l'UI pouvait continuer ├á servir un ancien snapshot sans prix pour `WBTC`, `stETH`, `PENDLE`, `ETHFI`.
 - **Fix API** : `shouldCacheAssets()` accepte maintenant les scans d├®grad├®s mais utiles apr├¿s les garde-fous critiques existants. Les scans avec wallet vide douteux, natif positif sans prix, token majeur positif sans prix, ou erreurs critiques SVM/Cosmos restent refus├®s.
 - **Namespace Redis** : le cache r├®sultat haut niveau est renomm├® de `scan:v2:{address}:{chain}` vers `scan:result:{address}:{chain}` via la cache-key registry. `forceRefresh=true` bypass ce cache haut niveau.
-- **Validation prod** : scan Ethereum `0x17d518736ee9341dcdc0a2498e013d33cfcdd080` apr├¿s d├®ploiement : `WBTC` price `<montant>`, value `<montant>`; total Ethereum `<montant>`; scan non-forc├® suivant servi en `791 ms` avec `tokenCount=65`, `pricedCount=39`.
+- **Validation prod** : scan Ethereum `<portefeuille-proprietaire>` apr├¿s d├®ploiement : `WBTC` price `<montant>`, value `<montant>`; total Ethereum `<montant>`; scan non-forc├® suivant servi en `791 ms` avec `tokenCount=65`, `pricedCount=39`.
 
 ### Ô£à D├®ploiement Railway parent-context stabilis├®
 
@@ -986,7 +986,7 @@ Audit transversal sur 4 axes : structure, s├®curit├®, qualit├® du code,
 - **Cause racine** : le breakdown Profile utilisait historiquement `user_chain_gms.gmStreak`, puis un seul champ `streak` d├®riv├® des events. Cela masquait la diff├®rence entre streak courant et meilleur run historique, surtout apr├¿s une coupure (`METAL_L2` = 8 jours puis 2 jours).
 - **Fix API** (`apps/api/src/auth.ts`, `apps/api/src/gamification/gm-points.ts`) : `/api/auth/me` d├®rive maintenant `count`, `points`, `streak` courant et `bestStreak` depuis `onchain_gms`. Les points historiques restent conserv├®s, mais `streak` tombe ├á `0` si le dernier GM est plus vieux qu'hier.
 - **Fix Web** (`apps/web/app/profile/ProfileClient.tsx`) : le Profile affiche `N GM ┬À X pts` puis `current Yd ┬À best Zd`, tri├® par points.
-- **Audit on-chain** : v├®rification chunk├®e `eth_getLogs` des events `GmCheckedIn` pour le wallet `0x17d518736ee9341dcdc0a2498e013d33cfcdd080`. Les cha├«nes split-run v├®rifi├®es matchent les attentes : `METAL_L2 10 GM ┬À 87 pts ┬À current 2d ┬À best 8d`, `CYBER`/`DUCKCHAIN`/`APPCHAIN 9 GM ┬À 74 pts ┬À current 2d ┬À best 7d`, `ETHEREUM 4 GM ┬À 29 pts`.
+- **Audit on-chain** : v├®rification chunk├®e `eth_getLogs` des events `GmCheckedIn` pour le wallet `<portefeuille-proprietaire>`. Les cha├«nes split-run v├®rifi├®es matchent les attentes : `METAL_L2 10 GM ┬À 87 pts ┬À current 2d ┬À best 8d`, `CYBER`/`DUCKCHAIN`/`APPCHAIN 9 GM ┬À 74 pts ┬À current 2d ┬À best 7d`, `ETHEREUM 4 GM ┬À 29 pts`.
 
 ### Ô£à Fix GM Contracts / GM Status ÔÇö casing et doublons prod
 - **GM Contracts** (`apps/api/src/gamification/gm-contracts.ts`) : `/api/gm/my-contracts` d├®duplique les rows prod par `(chainKey.toLowerCase(), contractAddress.toLowerCase())`, fusionne `creatorBalance` + `platformBalance`, et masque les rows `role="platform"` sans balance retirable pour le platform owner.
@@ -1379,7 +1379,7 @@ Sources consolid├®es : `docs/audit-2026-05-21.md`, `docs/audit-2026-05-21-com
 ### Ô£à RealT ÔÇö registry Redis stale utilisable
 - **Probl├¿me** : `realt:registry:v2` ├®tait ignor├® d├¿s que son timestamp d├®passait 6h. Si l'API RealToken ├®tait bloqu├®e c├┤t├® Railway, `isKnownRealTContract=false` et la cascade retombait sur DEX/GT, avec des prix RealToken faux (`6-14Ôé¼` au lieu de `~50Ôé¼`).
 - **Fix** : `RealTPriceSource` charge le registry Redis m├¬me stale, tente un refresh, puis garde le stale actif si l'API ├®choue. Test de garde : `RealT source serves stale Redis registry when API refresh fails`.
-- **Validation prod** : scan Gnosis non-force sur `0x17d518736ee9341dcdc0a2498e013d33cfcdd080` retourne Vervana `8 ├ù 46.17Ôé¼ = 369.32Ôé¼`.
+- **Validation prod** : scan Gnosis non-force sur `<portefeuille-proprietaire>` retourne Vervana `8 ├ù 46.17Ôé¼ = 369.32Ôé¼`.
 
 ### Ô£à Tests de privil├¿ges ÔÇö Admin + Wallet
 - **`apps/api/test/admin-plugins.test.ts`** : 13 tests ÔÇö 401 sans token, token invalide, cookie admin bypass retir├®, CORS headers, happy path conditionnel (si `ADMIN_TOKEN` set).
@@ -1561,7 +1561,7 @@ Sources consolid├®es : `docs/audit-2026-05-21.md`, `docs/audit-2026-05-21-com
 ### Ô£à Validation prod
 - **Build** : `pnpm --filter "@wcore/core" build` OK.
 - **Tests cibl├®s** : 24/24 OK (`token-logo-resolver`, `metadata`, `explorer-discovery`, `evm`).
-- **API Railway d├®ploy├®e** : scan Ethereum du wallet `0x17d518736ee9341dcdc0a2498e013d33cfcdd080` v├®rifi├®.
+- **API Railway d├®ploy├®e** : scan Ethereum du wallet `<portefeuille-proprietaire>` v├®rifi├®.
 - **R├®sultat API prod sur 60 tokens** : 17 logos Blockscout/`assets.coingecko.com`, 38 TrustWallet, 3 CMC, 2 spothq, 0 URL `coin-images.coingecko.com`.
 - **Tokens probl├®matiques corrig├®s** : H, L3, ZKP, ERA viennent maintenant de Blockscout `icon_url` et ne d├®pendent plus de logos TrustWallet 404 ni d'un mapping symbole fragile.
 

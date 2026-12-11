@@ -6,7 +6,7 @@ const vm = require('vm');
 const core = fs.readFileSync(path.join(__dirname, '..', 'src', '04A_CACHE_CORE.gs'), 'utf8');
 const wallet = fs.readFileSync(path.join(__dirname, '..', 'src', '04B_CACHE_WALLET.gs'), 'utf8');
 
-const key = 'ETHEREUM_CACHE_WALLET_0x17d518736ee9341dcdc0a2498e013d33cfcdd080';
+const key = 'ETHEREUM_CACHE_WALLET_0x1111111111111111111111111111111111111111';
 const context = {
   console, Date, JSON, Math, Number, String, Array, Object, RegExp,
   isFinite, parseInt, parseFloat,

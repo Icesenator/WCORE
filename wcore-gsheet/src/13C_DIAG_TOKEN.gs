@@ -18,7 +18,7 @@
 // ============================================================
 function DIAG_MISSING_METADATA() {
  var config = _BASE.getConfig();
- var wallet = "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
+ var wallet = "0x1111111111111111111111111111111111111111";
  
  // Tokens problematiques
  var problemTokens = [
@@ -225,7 +225,7 @@ function FIX_MISSING_METADATA() {
 function DIAG_META_SAVE_TRACE_BASE() {
  var out = [["Step", "Value", "Details"]];
  
- var wallet = "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
+ var wallet = "0x1111111111111111111111111111111111111111";
  var testToken = "0xb3b32f9f8827d4634fe7d973fa1034ec9fddb3b3"; // B3
  
  try {

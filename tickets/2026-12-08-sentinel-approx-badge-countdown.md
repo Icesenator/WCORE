@@ -1,6 +1,6 @@
 ---
 type: ticket
-status: open
+status: closed
 priority: low
 project: WCORE
 date: 2026-12-08
@@ -17,3 +17,8 @@ Le défaut est antérieur à la PR 276.
 - Faire passer l'infobulle et le libellé accessible du badge par `formatDeadlineCountdown(ms, approximate)`.
 - Ajouter un test.
 - Revoir aussi le libellé « attendu ces jours-ci », pensé pour un arrêt de réseau, quand l'échéance est une date limite de retrait (« before December 31 »).
+
+## Résolution (11/12/2026)
+
+- L'infobulle et le libellé accessible du badge passent par `formatDeadlineCountdown` (fonction `sentinelBadgeTitle`, testée).
+- Pendant les deux jours qui suivent une échéance approximative, une date limite pour agir (retrait, unstake, réclamation) affiche « date limite atteinte » ; « attendu ces jours-ci » reste réservé à l'arrêt du réseau.

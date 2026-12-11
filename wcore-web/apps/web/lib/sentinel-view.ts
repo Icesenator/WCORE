@@ -52,12 +52,17 @@ export function formatDeadlineAt(at: string, approximate: boolean | null | undef
 /**
  * Compte a rebours d'une echeance. Approximative : « ≈ » avant le jour annonce ; pendant les deux jours
  * qui suivent son debut, ni « depassee » ni heure (la hauteur de bloc effective n'est pas connue) ;
- * ensuite un retard en jours seulement, jamais a l'heure pres.
+ * ensuite un retard en jours seulement, jamais a l'heure pres. Pendant ces deux jours, « attendu ces
+ * jours-ci » ne vaut que pour un evenement (arret du reseau, ou type inconnu) ; une date limite pour agir
+ * (retrait, unstake, reclamation : « before December 31 ») est dite atteinte.
  */
-export function formatDeadlineCountdown(ms: number | null, approximate: boolean | null | undefined, lang: SentinelLang = "fr"): string {
+export function formatDeadlineCountdown(ms: number | null, approximate: boolean | null | undefined, lang: SentinelLang = "fr", kind?: string | null): string {
   if (!approximate || ms === null || !Number.isFinite(ms)) return formatCountdown(ms, lang);
   if (ms > 0) return `≈ ${formatCountdown(ms, lang)}`;
-  if (ms > -2 * DAY) return lang === "en" ? "expected around now (exact time not published)" : "attendu ces jours-ci (heure exacte non publiée)";
+  if (ms > -2 * DAY) {
+    if (kind && kind !== "NETWORK_SHUTDOWN") return lang === "en" ? "deadline reached (exact time not published)" : "date limite atteinte (heure exacte non publiée)";
+    return lang === "en" ? "expected around now (exact time not published)" : "attendu ces jours-ci (heure exacte non publiée)";
+  }
   const days = Math.floor(-ms / DAY);
   return lang === "en" ? `announced day passed (about ${days} d ago)` : `jour annoncé passé (il y a environ ${days} j)`;
 }
@@ -265,6 +270,12 @@ export function nextDeadline(chain: SentinelChainView): SentinelDeadlineView | n
   const future = chain.deadlines.filter((d) => d.countdownMs > 0).sort((a, b) => a.countdownMs - b.countdownMs);
   if (future.length) return future[0] ?? null;
   return [...chain.deadlines].sort((a, b) => b.countdownMs - a.countdownMs)[0] ?? null;
+}
+
+/** Infobulle et libelle accessible du badge : meme compte a rebours que la page (jamais a l'heure pres sur une echeance approximative). */
+export function sentinelBadgeTitle(chain: SentinelChainView, lang: SentinelLang = "fr"): string {
+  const d = nextDeadline(chain);
+  return `${chain.name} — ${statusLabel(chain.status, lang)}${d ? `${lang === "fr" ? " :" : ":"} ${formatDeadlineCountdown(d.countdownMs, d.approximate, lang, d.kind)}` : ""}`;
 }
 
 export function normalizeKey(k: string): string { return String(k || "").trim().toLowerCase().replace(/[\s-]+/g, "_"); }

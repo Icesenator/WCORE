@@ -33,7 +33,7 @@ export function SentinelWalletAlert({ holdings, formatValue }: { holdings: reado
               <Link href={`/sentinel#chain-${chain.chainKey}`} className="font-medium underline-offset-2 hover:underline">{chainName}</Link>
               <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${statusClass(chain.status)}`}>{statusLabel(chain.status, language)}</span>
               {valueEur > 0 ? <span className="text-muted">{formatValue(valueEur)}</span> : null}
-              {d ? <span className="text-muted">{formatDeadlineCountdown(d.countdownMs, d.approximate, language)}</span> : null}
+              {d ? <span className="text-muted">{formatDeadlineCountdown(d.countdownMs, d.approximate, language, d.kind)}</span> : null}
               <span className="text-muted">{fr ? "Récupération après l'arrêt : " : "Recovery after shutdown: "}{recoveryLabel(chain.recoveryAfterShutdown, language)}</span>
             </li>
           );

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { VERIFIED_LIFECYCLE_REGISTRY } from "@wcore/shared";
-import { formatDeadlineAt, formatDeadlineCountdown } from "../lib/sentinel-view";
+import { formatDeadlineAt, formatDeadlineCountdown, sentinelBadgeTitle, statusLabel, type SentinelChainView } from "../lib/sentinel-view";
 
 // Signal WCORE CM du 18/11 : la fiche ZetaChain affichait « 2026-12-09 00:00 UTC » alors que le blog
 // officiel n'annonce qu'un arret « around Dec 9 », sans heure. L'heure interne (debut de journee UTC,
@@ -40,4 +40,25 @@ test("an approximate deadline is never shown as overdue on the announced days", 
 test("a precise deadline keeps the usual countdown", () => {
   assert.match(formatDeadlineCountdown(-1 * H, false, "en"), /^overdue by/);
   assert.match(formatDeadlineCountdown(2 * H, undefined, "fr"), /^dans 2 h/);
+});
+
+// Ticket 2026-12-08-sentinel-approx-badge-countdown : une date limite pour agir (« before December 31 »)
+// n'est pas un evenement « attendu ces jours-ci » ; un arret du reseau, si.
+test("an approximate action deadline is reached, not expected, on the announced days", () => {
+  assert.equal(formatDeadlineCountdown(-1 * H, true, "fr", "WITHDRAW_LAST"), "date limite atteinte (heure exacte non publiée)");
+  assert.equal(formatDeadlineCountdown(-30 * H, true, "en", "BRIDGE_WITHDRAW_LAST"), "deadline reached (exact time not published)");
+  assert.equal(formatDeadlineCountdown(-1 * H, true, "en", "NETWORK_SHUTDOWN"), "expected around now (exact time not published)");
+  assert.match(formatDeadlineCountdown(5 * 24 * H, true, "fr", "WITHDRAW_LAST"), /^≈ dans 5 j/);
+});
+
+test("the badge tooltip uses the approximate countdown, never a to-the-hour one", () => {
+  const chain = (kind: string, countdownMs: number, approximate: boolean) => ({
+    chainKey: "kite", chainId: 1, name: "Kite", status: "WINDING_DOWN", successorChainId: null,
+    recoveryAfterShutdown: "UNKNOWN", recoveryNote: null, lastVerifiedAt: "2026-12-11T00:00:00Z",
+    deadlines: [{ kind, at: "2026-12-15T00:00:00Z", assets: null, countdownMs, sources: [], approximate }],
+  }) as unknown as SentinelChainView;
+  assert.equal(sentinelBadgeTitle(chain("BRIDGE_WITHDRAW_LAST", -1 * H, true), "fr"), `Kite — ${statusLabel("WINDING_DOWN", "fr")} : date limite atteinte (heure exacte non publiée)`);
+  assert.doesNotMatch(sentinelBadgeTitle(chain("BRIDGE_WITHDRAW_LAST", -1 * H, true), "en"), /overdue/);
+  assert.match(sentinelBadgeTitle(chain("BRIDGE_WITHDRAW_LAST", (3 * 24 + 5) * H, true), "en"), /: ≈ in 3 d/);
+  assert.match(sentinelBadgeTitle(chain("BRIDGE_WITHDRAW_LAST", -1 * H, false), "en"), /: overdue by 1 h/);
 });

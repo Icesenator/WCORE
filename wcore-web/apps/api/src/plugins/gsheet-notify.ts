@@ -130,8 +130,11 @@ export function composeNotifyText(body: NotifyBody): string {
   // One amount only: the smaller side of the rebalancing, the part that can really be exchanged.
   const amounts = [body.sell.eur, body.buy.eur].filter((n): n is number => n !== undefined);
   const trade = amounts.length ? " : trade" + euros(Math.min(...amounts)) : "";
+  // With a route, the text matches the private page: one platform per side, chosen by the route. The candidate lines
+  // (sorted by holding) would contradict it, so they are shown only without a route (fallback). The body is unchanged:
+  // the workbook still sends them; only the displayed text changes (Finances, 2026-12-11).
   const route = body.route?.length ? " Marche : " + body.route.join(" · ") + "." : "";
-  return "WCORE : " + label + " : alléger " + body.sell.symbol + ", renforcer " + body.buy.symbol + trade + "." + composeLinesText(body) + route;
+  return "WCORE : " + label + " : alléger " + body.sell.symbol + ", renforcer " + body.buy.symbol + trade + "." + (route || composeLinesText(body));
 }
 
 /** Deduplication key: HMAC of the occurrence (never of the text or the amounts). */

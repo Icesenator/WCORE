@@ -219,7 +219,7 @@ Expected: 200, `access-control-allow-origin` présent et non-vide.
 
 - [ ] **Step 1: Construire l'URL de test**
 
-URL: `https://wcore.xyz/?addresses=0x17d518736ee9341dcdc0a2498e013d33cfcdd080,0x00000000000000000000000000000000000d0007,0x00000000000000000000000000000000000d0004,0x00000000000000000000000000000000000d0006,AxU68jEGjXMj3YGRPSPVXg4qpYmUWhoBUfsbuhrFyDe4,11111111111111111111111111111114k,11111111111111111111111111111114n,cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxuuq9rsa,terra1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxa8jtk00`
+URL: `https://wcore.xyz/?addresses=<portefeuille-proprietaire>,0x00000000000000000000000000000000000d0007,0x00000000000000000000000000000000000d0004,0x00000000000000000000000000000000000d0006,<portefeuille-proprietaire-solana>,11111111111111111111111111111114k,11111111111111111111111111111114n,cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxuuq9rsa,terra1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxa8jtk00`
 
 - [ ] **Step 2: Ouvrir dans Chrome CDP et observer**
 

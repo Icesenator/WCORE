@@ -341,7 +341,7 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       await cacheStore.delete(nonceKey);
 
       const normalizedAddress = address.toLowerCase();
-      const isPlatformOwner = normalizedAddress === "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
+      const isPlatformOwner = normalizedAddress === "<portefeuille-proprietaire>";
       const referralCode = body.ref?.trim()?.toLowerCase();
 
       const user = await prisma.user.upsert({
@@ -361,7 +361,7 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
           if (referrer) referrerId = referrer.id;
         }
         if (!referrerId) {
-          const platformOwner = await prisma.user.findUnique({ where: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080" }, select: { id: true } });
+          const platformOwner = await prisma.user.findUnique({ where: { address: "<portefeuille-proprietaire>" }, select: { id: true } });
           if (platformOwner) referrerId = platformOwner.id;
         }
         if (referrerId) {

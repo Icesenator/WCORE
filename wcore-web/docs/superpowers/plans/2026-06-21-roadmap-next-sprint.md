@@ -142,7 +142,7 @@ import { createRoot } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { useScanOrchestrator } from "../hooks/useScanOrchestrator";
 
-const EVM = "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
+const EVM = "<portefeuille-proprietaire>";
 
 type HookState = ReturnType<typeof useScanOrchestrator>;
 

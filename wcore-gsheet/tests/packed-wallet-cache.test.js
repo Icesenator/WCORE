@@ -115,7 +115,7 @@ vm.runInContext(source, context);
   // car filtree scam/zero-balance) par l'entree stockee (cache direct-RPC riche en
   // tokens zombies) des que celle-ci avait plus d'assets. La regle doit privilegier
   // la fraicheur (ts), le nombre d'assets ne servant que de tie-breaker.
-  const key = 'CELO_CACHE_WALLET_0x17d518736ee9341dcdc0a2498e013d33cfcdd080';
+  const key = 'CELO_CACHE_WALLET_0x1111111111111111111111111111111111111111';
   const nowSec = Math.floor(Date.now() / 1000);
   const staleTs = nowSec - 55 * 24 * 3600;
 

@@ -27,7 +27,7 @@
  * Compare RPC direct vs Cache vs ce que GET_WALLET_ASSETS retourne
  * 
  * @param {string} chain - Ex: "BASE"
- * @param {string} wallet - Ex: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080"
+ * @param {string} wallet - Ex: "0x1111111111111111111111111111111111111111"
  * @param {string} contract - Ex: "0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf" ou "native"
  * @customfunction
  */

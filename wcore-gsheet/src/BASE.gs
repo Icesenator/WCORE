@@ -223,7 +223,7 @@ function DIAG_BASE_SCAN_TOKEN(wallet, tokenContract) {
  */
 function DIAG_BASE_USDC_CBBTC_BALANCE() {
   try {
-    const wallet = '0x17d518736ee9341dcdc0a2498e013d33cfcdd080';
+    const wallet = '0x1111111111111111111111111111111111111111';
     const tokens = [
       { symbol: 'USDC', addr: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', decimals: 6 },
       { symbol: 'cbBTC', addr: '0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf', decimals: 8 }
@@ -368,7 +368,7 @@ function DIAG_BASE_USDC_CBBTC_BALANCE() {
 function DIAG_BASE_SIMPLE_RPC_TEST() {
   try {
     const rpc = 'https://mainnet.base.org';
-    const wallet = '0x17d518736ee9341dcdc0a2498e013d33cfcdd080';
+    const wallet = '0x1111111111111111111111111111111111111111';
     const usdcAddr = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
     
     // Test 1: eth_blockNumber
@@ -440,7 +440,7 @@ function DIAG_BASE_SIMPLE_RPC_TEST() {
  */
 function DIAG_BASE_PURGE_USDC_CBBTC() {
   try {
-    const wallet = '0x17d518736ee9341dcdc0a2498e013d33cfcdd080';
+    const wallet = '0x1111111111111111111111111111111111111111';
     const contracts = [
       { addr: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', symbol: 'USDC' },
       { addr: '0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf', symbol: 'cbBTC' }

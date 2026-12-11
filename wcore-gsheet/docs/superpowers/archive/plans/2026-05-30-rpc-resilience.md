@@ -317,7 +317,7 @@ npx @google/clasp run CLEAR_DYNAMIC_RPCS
 ```
 Puis (PowerShell, JSON échappé) :
 ```
-$p='["0x17d518736Ee9341dcDc0A2498e013D33cFcDD080","","",false,"manual"]'; npx @google/clasp run GET_WALLET_ASSETS_CORN -p $p
+$p='["0x1111111111111111111111111111111111111111","","",false,"manual"]'; npx @google/clasp run GET_WALLET_ASSETS_CORN -p $p
 ```
 Expected: `INFO_NATIVE` contient `rpc` (pas `rpc-fail`), `INFO_HTTP hosts` montre `maizenet-rpc.usecorn.com`, balance native > 0.
 
@@ -397,7 +397,7 @@ Note: `forceBypass` est déjà calculé ligne 1675 (`forceBypass = true` quand f
 Procédure de déploiement (voir header).
 Validation fonctionnelle normale (système non busy) :
 ```
-$p='["0x17d518736Ee9341dcDc0A2498e013D33cFcDD080","","",false,"manual"]'; npx @google/clasp run METAL_L2_REFRESH_STATUS -p $p
+$p='["0x1111111111111111111111111111111111111111","","",false,"manual"]'; npx @google/clasp run METAL_L2_REFRESH_STATUS -p $p
 ```
 Expected: retourne un timestamp normal (`2026-...`) car le système n'est pas busy en run isolé. Le `[BUSY]` n'apparaît que sous charge réelle.
 
@@ -566,7 +566,7 @@ node scripts/oauth-auto.js
 - [ ] **Step 2: Valider les 3 chaînes cibles**
 
 ```
-$p='["0x17d518736Ee9341dcDc0A2498e013D33cFcDD080","","",false,"manual"]'
+$p='["0x1111111111111111111111111111111111111111","","",false,"manual"]'
 npx @google/clasp run GET_WALLET_ASSETS_CAMP -p $p
 npx @google/clasp run GET_WALLET_ASSETS_CORN -p $p
 npx @google/clasp run GET_WALLET_ASSETS_METAL_L2 -p $p
@@ -579,7 +579,7 @@ Expected:
 - [ ] **Step 3: Non-régression chaîne saine multi-RPC**
 
 ```
-$p='["0x17d518736Ee9341dcDc0A2498e013D33cFcDD080","","",false,"manual"]'; npx @google/clasp run GET_WALLET_ASSETS_BASE -p $p
+$p='["0x1111111111111111111111111111111111111111","","",false,"manual"]'; npx @google/clasp run GET_WALLET_ASSETS_BASE -p $p
 ```
 Expected: scan normal, consensus, aucune sonde superflue ne casse le flux (balance + tokens habituels).
 

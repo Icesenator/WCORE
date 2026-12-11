@@ -44,7 +44,7 @@ LlamaRPC, NodeReal, blastapi). Aucun ne sert ces chaînes.
 
 ## Wallet
 
-`0x17d518736ee9341dcdc0a2498e013d33cfcdd080` (inchangé).
+`0x1111111111111111111111111111111111111111` (inchangé).
 
 ## Ce qui a été supprimé
 

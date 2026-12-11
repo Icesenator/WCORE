@@ -196,7 +196,7 @@ function makeContext(props, fetchBody) {
     GSHEET_WEB_SCAN_ALLOWLIST: 'ALL',
     __saveResult: { preserved: false, written: false, reason: 'packed_lock_miss' },
   }, failedWritePayload);
-  const res = ctx._webScanWallet_('0x17d518736Ee9341dcDc0A2498e013D33CFCDD080', [], true, { CHAIN: { KEY: 'ETHEREUM', NAME: 'Ethereum', NATIVE_SYMBOL: 'ETH' } }, 'eth_cache_key');
+  const res = ctx._webScanWallet_('0x1111111111111111111111111111111111111111', [], true, { CHAIN: { KEY: 'ETHEREUM', NAME: 'Ethereum', NATIVE_SYMBOL: 'ETH' } }, 'eth_cache_key');
   assert.equal(res.ok, true);
   assert.doesNotMatch(res.status, /^WEB_SCAN_OK/, 'failed cache persistence must never be reported as WEB_SCAN_OK');
   assert.match(res.status, /WEB_SCAN_ERROR|WEB_SCAN_DEGRADED/, 'failed persistence must stay retryable/visible');
@@ -748,7 +748,7 @@ const samplePayload = JSON.stringify({
     GSHEET_API_TOKEN: 'secret',
     GSHEET_WEB_SCAN_ALLOWLIST: 'ALL',
   }, baseUsefulDegradedPayload);
-  const res = ctx._webScanWallet_('0x17d518736Ee9341dcDc0A2498e013D33CFCDD080', [], false, { CHAIN: { KEY: 'BASE', NAME: 'Base', NATIVE_SYMBOL: 'ETH' } }, 'base_cache_key');
+  const res = ctx._webScanWallet_('0x1111111111111111111111111111111111111111', [], false, { CHAIN: { KEY: 'BASE', NAME: 'Base', NATIVE_SYMBOL: 'ETH' } }, 'base_cache_key');
   assert.equal(res.ok, true);
   assert.match(res.status, /WEB_SCAN_DEGRADED/, 'useful Base degraded scans with cache-backed balances must save refreshed DeFi labels');
   assert.equal(ctx.__saved.length, 1, 'useful Base degraded scan must overwrite stale DeFi labels in wallet cache');
@@ -839,7 +839,7 @@ const samplePayload = JSON.stringify({
     GSHEET_WEB_SCAN_ALLOWLIST: 'ALL',
     __walletCache: oldCache,
   }, partialPayload);
-  const res = ctx._webScanWallet_('0x17d518736Ee9341dcDc0A2498e013D33CFCDD080', [], false, { CHAIN: { KEY: 'BASE', NAME: 'Base', NATIVE_SYMBOL: 'ETH' } }, 'base_cache_key');
+  const res = ctx._webScanWallet_('0x1111111111111111111111111111111111111111', [], false, { CHAIN: { KEY: 'BASE', NAME: 'Base', NATIVE_SYMBOL: 'ETH' } }, 'base_cache_key');
   assert.equal(res.ok, true);
   assert.match(res.status, /WEB_SCAN_DEGRADED/, 'useful but unsafe degraded scan should save a conservative merged cache');
   assert.equal(ctx.__saved.length, 1, 'merged degraded scan must write one cache update');
@@ -898,7 +898,7 @@ const samplePayload = JSON.stringify({
     GSHEET_WEB_SCAN_ALLOWLIST: 'ALL',
     __walletCache: oldCache,
   }, ethPartialPayload);
-  const res = ctx._webScanWallet_('0x17d518736Ee9341dcDc0A2498e013D33CFCDD080', [], false, { CHAIN: { KEY: 'ETHEREUM', NAME: 'Ethereum', NATIVE_SYMBOL: 'ETH' } }, 'eth_cache_key');
+  const res = ctx._webScanWallet_('0x1111111111111111111111111111111111111111', [], false, { CHAIN: { KEY: 'ETHEREUM', NAME: 'Ethereum', NATIVE_SYMBOL: 'ETH' } }, 'eth_cache_key');
   assert.equal(res.ok, true);
   assert.match(res.status, /WEB_SCAN_DEGRADED/);
   const merged = ctx.__saved[0].cache.assets;
@@ -1120,7 +1120,7 @@ const samplePayload = JSON.stringify({
     GSHEET_WEB_SCAN_ALLOWLIST: 'ALL',
     __walletCache: oldCache,
   }, degradedUsefulNativeZeroPayload);
-  const res = ctx._webScanWallet_('0x17d518736ee9341dcdc0a2498e013d33cfcdd080', [], false, { CHAIN: { KEY: 'BSC', NAME: 'BNB Chain', NATIVE_SYMBOL: 'BNB' } }, 'bsc_cache_key');
+  const res = ctx._webScanWallet_('0x1111111111111111111111111111111111111111', [], false, { CHAIN: { KEY: 'BSC', NAME: 'BNB Chain', NATIVE_SYMBOL: 'BNB' } }, 'bsc_cache_key');
   assert.equal(res.ok, true);
   assert.match(res.status, /WEB_SCAN_DEGRADED/, 'degraded BSC scan should merge instead of overwriting native with zero');
   assert.equal(ctx.__saved.length, 1);

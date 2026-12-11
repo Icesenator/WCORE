@@ -19,7 +19,7 @@
 // FROM: DIAG_ANKR.gs
 // ============================================================
 function DIAG_ANKR_TEST_BASE() {
- return DIAG_ANKR_TEST("0x17d518736Ee9341dcDc0A2498e013D33cFcDD080", "base");
+ return DIAG_ANKR_TEST("0x1111111111111111111111111111111111111111", "base");
 }
 
 function DIAG_ANKR_TEST(wallet, chainId) {
@@ -118,7 +118,7 @@ function DIAG_ANKR_TEST(wallet, chainId) {
 function DIAG_ANKR_ENDPOINTS() {
  var out = [["Endpoint", "Status", "Assets"]];
  
- var wallet = "0x17d518736Ee9341dcDc0A2498e013D33cFcDD080".toLowerCase();
+ var wallet = "0x1111111111111111111111111111111111111111".toLowerCase();
  
  var endpoints = [
  "https://rpc.ankr.com/multichain",
@@ -161,7 +161,7 @@ function DIAG_ANKR_ENDPOINTS() {
 // FROM: DIAG_BLOCKSCOUT.gs
 // ============================================================
 function DIAG_BLOCKSCOUT_TEST_BASE() {
- return DIAG_BLOCKSCOUT_TEST("0x17d518736Ee9341dcDc0A2498e013D33cFcDD080", "base");
+ return DIAG_BLOCKSCOUT_TEST("0x1111111111111111111111111111111111111111", "base");
 }
 
 function DIAG_BLOCKSCOUT_TEST(wallet, chain) {
@@ -274,7 +274,7 @@ function DIAG_BLOCKSCOUT_TEST(wallet, chain) {
 function DIAG_BLOCKSCOUT_CHAINS() {
  var out = [["Chain", "Status", "Tokens"]];
  
- var wallet = "0x17d518736Ee9341dcDc0A2498e013D33cFcDD080".toLowerCase();
+ var wallet = "0x1111111111111111111111111111111111111111".toLowerCase();
  
  var chains = {
  "base": "https://base.blockscout.com",
@@ -395,7 +395,7 @@ function REPAIR_INJECT_METADATA_BASE() {
  
  try {
  var config = _BASE.getConfig();
- var wallet = "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
+ var wallet = "0x1111111111111111111111111111111111111111";
  
  // Load cache
  var cache = WalletCache.load(wallet, null, config);

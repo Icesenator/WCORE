@@ -260,7 +260,7 @@ function DIAG_CACHE_META_BASE() {
  
  try {
  var config = _BASE.getConfig();
- var wallet = "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
+ var wallet = "0x1111111111111111111111111111111111111111";
  
  // Load wallet cache
  var cache = WalletCache.load(wallet, null, config);

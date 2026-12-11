@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
-import { TRANSLATIONS, type Language as Lang } from "@/lib/i18n";
+import { TRANSLATIONS, defaultLanguage, type Language as Lang } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 
 export type Currency = "EUR" | "USD" | "GBP" | "CHF" | "JPY";
@@ -15,6 +15,8 @@ interface Preferences {
   formatValue: (valueEur: number) => string;
   /** EUR → USD rate (1 EUR = eurUsd USD), to convert USD prices to EUR. */
   eurUsd: number;
+  /** EUR → selected currency rate (1 EUR = fxRate units). */
+  fxRate: number;
   t: (key: string) => string;
 }
 
@@ -29,6 +31,11 @@ export function usePreferences(): Preferences {
   const ctx = useContext(Ctx);
   if (!ctx) throw new Error("usePreferences must be inside PreferencesProvider");
   return ctx;
+}
+
+/** Same as usePreferences, but null on the bare Bubbles pages (embed, popup), which have no provider. */
+export function useOptionalPreferences(): Preferences | null {
+  return useContext(Ctx);
 }
 
 const VALID_CURRENCIES: Currency[] = ["EUR", "USD", "GBP", "CHF", "JPY"];
@@ -60,7 +67,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setCurrencyState(readStored("wcore_currency", VALID_CURRENCIES, "EUR"));
-    setLanguageState(readStored("wcore_language", VALID_LANGUAGES, "fr"));
+    // Sans choix enregistre, la langue du navigateur (l'interface est en anglais : seul un navigateur francais donne fr).
+    setLanguageState(readStored("wcore_language", VALID_LANGUAGES, defaultLanguage(typeof navigator === "undefined" ? undefined : navigator.languages ?? [navigator.language])));
   }, []);
 
   // Dynamic FX rates: EUR is always 1, USD from API, others as cross-rates
@@ -94,7 +102,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   }, [language]);
 
   return (
-    <Ctx.Provider value={{ currency, language, setCurrency, setLanguage, formatValue, eurUsd: eurUsdRate, t }}>
+    <Ctx.Provider value={{ currency, language, setCurrency, setLanguage, formatValue, eurUsd: eurUsdRate, fxRate: fxRates[currency] || 1, t }}>
       {children}
     </Ctx.Provider>
   );

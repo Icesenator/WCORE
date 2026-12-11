@@ -169,11 +169,33 @@ export function sharpLogoUrl(url: string, pixels: number): string {
  * Prix écrit dans une bulle assez grande : court, en euros, avec le nombre de décimales que l'ordre de
  * grandeur justifie (58 439, 148,20, 0,0845, 0,000012). Rien pour un prix absent, nul, négatif ou non fini.
  */
-export function formatBubblePrice(price: number | null | undefined): string | null {
-  if (price === null || price === undefined || !Number.isFinite(price) || price <= 0) return null;
-  if (price < 0.000001) return "<€0.000001";
+/** Devise d'affichage choisie dans les reglages du site ; `rate` convertit l'euro (1 EUR = rate unites). */
+export interface BubbleMoney { currency: string; rate: number }
+export const EUR_MONEY: BubbleMoney = { currency: "EUR", rate: 1 };
+const BUBBLE_SYMBOLS: Record<string, string> = { EUR: "€", USD: "$", GBP: "£", CHF: "CHF ", JPY: "¥" };
+
+/** Devise utilisable : inconnue ou taux invalide, l'euro (les prix arrivent en euros). */
+export function bubbleMoney(currency: string | null | undefined, rate: number | null | undefined): BubbleMoney {
+  if (!currency || !(currency in BUBBLE_SYMBOLS) || currency === "EUR") return EUR_MONEY;
+  return typeof rate === "number" && Number.isFinite(rate) && rate > 0 ? { currency, rate } : EUR_MONEY;
+}
+
+/** Prix ecrit dans une bulle : le prix (en euros) est converti dans la devise choisie. */
+export function formatBubblePrice(priceEur: number | null | undefined, money: BubbleMoney = EUR_MONEY): string | null {
+  if (priceEur === null || priceEur === undefined || !Number.isFinite(priceEur) || priceEur <= 0) return null;
+  const m = bubbleMoney(money.currency, money.rate);
+  const symbol = BUBBLE_SYMBOLS[m.currency];
+  const price = priceEur * m.rate;
+  if (price < 0.000001) return `<${symbol}0.000001`;
   const digits = price >= 1000 ? 0 : price >= 1 ? 2 : price >= 0.01 ? 4 : 6;
-  return "€" + price.toLocaleString("en", { minimumFractionDigits: digits === 0 ? 0 : Math.min(2, digits), maximumFractionDigits: digits });
+  return symbol + price.toLocaleString("en", { minimumFractionDigits: digits === 0 ? 0 : Math.min(2, digits), maximumFractionDigits: digits });
+}
+
+/** Montant compact (infobulle : prix, capitalisation) dans la devise choisie. */
+export function formatCompactMoney(valueEur: number | null, money: BubbleMoney = EUR_MONEY): string {
+  if (valueEur === null || !Number.isFinite(valueEur)) return "-";
+  const m = bubbleMoney(money.currency, money.rate);
+  return new Intl.NumberFormat("en", { style: "currency", currency: m.currency, notation: "compact", maximumFractionDigits: 2 }).format(valueEur * m.rate);
 }
 
 export function formatChange(change: number | null): string {

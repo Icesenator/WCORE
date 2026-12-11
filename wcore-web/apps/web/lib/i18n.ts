@@ -1,5 +1,11 @@
 export type Language = "en" | "fr";
 
+/** Langue par defaut sans choix enregistre : fr seulement si le navigateur prefere le francais, sinon en. */
+export function defaultLanguage(browserLanguages: readonly (string | undefined)[] | undefined): Language {
+  const first = browserLanguages?.find((l) => typeof l === "string" && l.trim() !== "");
+  return first && first.trim().toLowerCase().startsWith("fr") ? "fr" : "en";
+}
+
 export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   portfolio: { en: "Portfolio", fr: "Portefeuille" },
   wallet: { en: "Wallet", fr: "Portefeuille" },
@@ -82,6 +88,7 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   scanningWallet: { en: "Scanning wallet", fr: "Scan du wallet" },
   of: { en: "of", fr: "sur" },
   refreshWallet: { en: "Re-scan", fr: "Re-scanner" },
+  refreshAll: { en: "Re-scan all", fr: "Re-scanner tout" },
   refreshChain: { en: "Re-scan", fr: "Re-scanner" },
   error: { en: "error", fr: "erreur" },
   errors: { en: "errors", fr: "erreurs" },

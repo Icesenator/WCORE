@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getApiUrl } from "@/lib/api";
 import {
-  animationDone, bubbleFill, bubbleGlow, isDarkLogo, bubbleKey, bubbleMetric, bubbleSymbolSize, bubblesSettled, freshnessNote, computeRadii, createBubbles, formatBubblePrice, formatChange, frameDue, isStablecoinRow, periodChange, selectBubbleRows, sharpLogoUrl, stepBubbles,
-  type Bubble, type BubbleMode, type BubblePeriod,
+  animationDone, bubbleFill, bubbleGlow, bubbleMoney, isDarkLogo, bubbleKey, bubbleMetric, bubbleSymbolSize, bubblesSettled, freshnessNote, computeRadii, createBubbles, formatBubblePrice, formatChange, formatCompactMoney, frameDue, isStablecoinRow, periodChange, selectBubbleRows, sharpLogoUrl, stepBubbles,
+  type Bubble, type BubbleMode, type BubbleMoney, type BubblePeriod,
 } from "@/lib/market-bubbles";
+import { useOptionalPreferences } from "@/components/PreferencesProvider";
 import { parseMarketCapResponse, type MarketCapResponse, type MarketCapRow, type MarketKind } from "./market-cap";
 
 interface BubblesClientProps {
@@ -47,10 +48,9 @@ const DRIFT_MS = 6_000;
 const SETTLE_MS = 4_000;
 const PHYSICS_STEPS_PER_FRAME = 2;
 
-const eur = new Intl.NumberFormat("en", { style: "currency", currency: "EUR", notation: "compact", maximumFractionDigits: 2 });
-const formatEur = (v: number | null) => (v !== null && Number.isFinite(v) ? eur.format(v) : "-");
 
 interface Hover { row: MarketCapRow; left: number; top: number }
+interface BubbleView { period: BubblePeriod; search: string; money: BubbleMoney }
 
 export function BubblesClient({ endpoint, title, kind, tablePath, popup = false, popupPath, startCollapsed = false, initialCount, initialPeriod, initialStables }: BubblesClientProps) {
   const periods: BubblePeriod[] = kind === "stock" ? ["d1", "w1", "m1"] : ["h1", "d1", "w1", "m1"];
@@ -67,6 +67,9 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
   const [controlsHidden, setControlsHidden] = useState(popup && startCollapsed);
   const [hover, setHover] = useState<Hover | null>(null);
   const [frameHeight, setFrameHeight] = useState(480);
+  // Devise des reglages du site (pages integrables sans reglages : l'euro).
+  const prefs = useOptionalPreferences();
+  const money = useMemo(() => bubbleMoney(prefs?.currency, prefs?.fxRate), [prefs?.currency, prefs?.fxRate]);
 
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -75,7 +78,7 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
   const sizeRef = useRef({ w: 800, h: 560 });
   const dragRef = useRef<{ id: string; dx: number; dy: number } | null>(null);
   const logosRef = useRef<Map<string, HTMLImageElement | null>>(new Map());
-  const viewRef = useRef({ period, search: "" });
+  const viewRef = useRef<BubbleView>({ period, search: "", money });
   const hasDataRef = useRef(false);
   const spritesRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
   // Relance l'animation (drift = vrai : nouvelle periode de derive douce). Remplacee par la boucle.
@@ -97,7 +100,7 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
       requestAnimationFrame(() => { logoPaintPending.current = false; paint(); });
     };
   }, [paint]);
-  useEffect(() => { viewRef.current = { period, search: search.trim().toLowerCase() }; paint(); }, [period, search, paint]);
+  useEffect(() => { viewRef.current = { period, search: search.trim().toLowerCase(), money }; paint(); }, [period, search, money, paint]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -379,9 +382,9 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
           <div className="pointer-events-none absolute z-10 min-w-44 rounded-lg border border-border bg-bg/95 p-3 text-xs shadow-lg"
             style={{ left: hover.left, top: hover.top }}>
             <p className="font-semibold text-fg">#{hover.row.rank} {hover.row.name} <span className="text-muted">{hover.row.symbol}</span></p>
-            <p className="mt-1 text-muted">Price <span className="text-fg">{formatEur(hover.row.priceEur)}</span>
+            <p className="mt-1 text-muted">Price <span className="text-fg">{formatCompactMoney(hover.row.priceEur, money)}</span>
               {hover.row.stale ? <span className="ml-1 text-amber-500">(last known)</span> : null}</p>
-            <p className="text-muted">Market cap <span className="text-fg">{formatEur(hover.row.marketCapEur)}</span></p>
+            <p className="text-muted">Market cap <span className="text-fg">{formatCompactMoney(hover.row.marketCapEur, money)}</span></p>
             <p className="text-muted">{PERIOD_LABELS[period]}{" "}
               <span className={hoverChange === null ? "text-muted" : hoverChange >= 0 ? "text-green-500" : "text-red-500"}>{formatChange(hoverChange)}</span>
             </p>
@@ -425,7 +428,7 @@ function Segmented({ label, value, options, onChange, compact = false }: {
 
 function paintBubbles(
   ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, size: { w: number; h: number }, bubbles: readonly Bubble[],
-  rows: Map<string, MarketCapRow>, view: { period: BubblePeriod; search: string }, dragId: string | null,
+  rows: Map<string, MarketCapRow>, view: BubbleView, dragId: string | null,
   logos: Map<string, HTMLImageElement | null>, sprites: Map<string, HTMLCanvasElement>, onLogo: () => void,
   snap: boolean,
 ) {
@@ -439,7 +442,8 @@ function paintBubbles(
     const change = periodChange(row, view.period);
     const q = view.search;
     const dim = q !== "" && !row.symbol.toLowerCase().includes(q) && !row.name.toLowerCase().includes(q);
-    const sprite = bubbleSprite(b, row, change, dim, dragId === b.id, dpr, logos, sprites, onLogo);
+    const priceText = b.r >= PRICE_MIN_RADIUS ? formatBubblePrice(row.priceEur, view.money) : null;
+    const sprite = bubbleSprite(b, row, change, priceText, dim, dragId === b.id, dpr, logos, sprites, onLogo);
     if (!sprite) continue;
     used.add(sprite.key);
     // Recopie a l'echelle 1 (position non arrondie : glissement fluide meme lent).
@@ -454,7 +458,7 @@ function paintBubbles(
 
 // Une bulle dessinee une fois dans sa propre image, a la definition de l'ecran.
 function bubbleSprite(
-  b: Bubble, row: MarketCapRow, change: number | null, dim: boolean, dragged: boolean, dpr: number,
+  b: Bubble, row: MarketCapRow, change: number | null, priceText: string | null, dim: boolean, dragged: boolean, dpr: number,
   logos: Map<string, HTMLImageElement | null>, sprites: Map<string, HTMLCanvasElement>, onLogo: () => void,
 ): { canvas: HTMLCanvasElement; half: number; key: string } | null {
   if (!(b.r > 0)) return null;
@@ -463,7 +467,7 @@ function bubbleSprite(
   const style = bubbleGlow(change);
   // Marge autour du disque pour le halo lumineux du bord.
   const half = b.r + style.glow + 3;
-  const key = `${b.id}|${b.r.toFixed(2)}|${dpr}|${formatChange(change)}|${b.r >= PRICE_MIN_RADIUS ? formatBubblePrice(row.priceEur) ?? "" : ""}|${dim ? 1 : 0}|${dragged ? 1 : 0}|${logo?.src ?? ""}|${logoDark.get(row.logoUrl ?? "") === true ? 1 : 0}`;
+  const key = `${b.id}|${b.r.toFixed(2)}|${dpr}|${formatChange(change)}|${priceText ?? ""}|${dim ? 1 : 0}|${dragged ? 1 : 0}|${logo?.src ?? ""}|${logoDark.get(row.logoUrl ?? "") === true ? 1 : 0}`;
   let canvas = sprites.get(key);
   if (!canvas) {
     canvas = document.createElement("canvas");
@@ -493,7 +497,7 @@ function bubbleSprite(
     sctx.stroke();
     sctx.shadowBlur = 0;
     sctx.shadowColor = "transparent";
-    drawLabel(sctx, at, row, change, logo);
+    drawLabel(sctx, at, row, change, priceText, logo);
     sprites.set(key, canvas);
   }
   return { canvas, half, key };
@@ -592,7 +596,7 @@ function drawLogo(ctx: CanvasRenderingContext2D, logo: HTMLImageElement, x: numb
   ctx.drawImage(logo, x, y, size, size);
 }
 
-function drawLabel(ctx: CanvasRenderingContext2D, b: Bubble, row: MarketCapRow, change: number | null, logo: HTMLImageElement | null) {
+function drawLabel(ctx: CanvasRenderingContext2D, b: Bubble, row: MarketCapRow, change: number | null, priceLabel: string | null, logo: HTMLImageElement | null) {
   if (b.r < 14) {
     // Trop petite pour un texte lisible : le logo seul, plutôt qu'un disque muet.
     if (logo && b.r >= 7) {
@@ -617,7 +621,7 @@ function drawLabel(ctx: CanvasRenderingContext2D, b: Bubble, row: MarketCapRow, 
   }
   const changeSize = Math.max(8, Math.min(symbolSize * 0.66, b.r * 0.3));
   // Prix : seulement si la bulle a la place de le loger sous la variation sans sortir du disque.
-  const priceText = b.r >= PRICE_MIN_RADIUS ? formatBubblePrice(row.priceEur) : null;
+  const priceText = b.r >= PRICE_MIN_RADIUS ? priceLabel : null;
   const priceBase = Math.max(8, Math.min(changeSize * 0.85, b.r * 0.24));
   const tryPrice = (symbolY: number): { size: number; y: number } | null => {
     if (!priceText) return null;

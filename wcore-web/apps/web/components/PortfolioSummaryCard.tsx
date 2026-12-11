@@ -72,7 +72,7 @@ export function PortfolioSummaryCard({
             onClick={() => { trackAction("refresh"); onRefreshAll(); }}
             disabled={refreshingAll}
             className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${refreshingAll ? "cursor-not-allowed text-accent border-accent/30 bg-accent/10 animate-pulse" : "text-accent border-accent/30 hover:bg-accent/10"}`}
-            title={t("refreshWallet") + " all"}
+            title={t("refreshAll")}
           >↻ Refresh All</button>
           <button
             type="button"

@@ -121,12 +121,16 @@ test("the route is a closed shape: 1 to 3 plain steps, accents allowed, no link 
   assert.equal(notifyBodySchema.safeParse({ ...BASE_BODY, routes: ["x"] }).success, false, "unknown field still refused");
 });
 
-test("the route is appended after the lines; absent route changes nothing", () => {
+test("a route replaces the candidate lines in the text; absent route keeps the lines (fallback)", () => {
   const base = composeNotifyText(BASE_BODY as never);
   assert.equal(composeNotifyText({ ...BASE_BODY, route: ["échanger AAVE contre CRO sur Jumper (depuis Base)", "envoyer vers Cronos"] } as never),
     base + " Marche : échanger AAVE contre CRO sur Jumper (depuis Base) · envoyer vers Cronos.");
-  const withLines = composeNotifyText({ ...BASE_BODY, sellLines: ["CEX - OKX"], route: ["vendre"] } as never);
-  assert.match(withLines, /Vendre depuis : CEX - OKX\. Marche : vendre\.$/);
+  const lines = { sellLines: ["CEX - Bitpanda Stocks", "CEX - Kraken Stocks"], sellEnough: true, buyLines: ["CEX - Kraken Stocks", "CEX - Bitpanda Stocks"] };
+  const withRoute = composeNotifyText({ ...BASE_BODY, ...lines, route: ["vendre AAVE sur Bitpanda"] } as never);
+  assert.equal(withRoute, base + " Marche : vendre AAVE sur Bitpanda.");
+  assert.doesNotMatch(withRoute, /Vendre depuis|Renforcer sur|Aucune ligne/);
+  const withoutRoute = composeNotifyText({ ...BASE_BODY, ...lines } as never);
+  assert.equal(withoutRoute, base + " Vendre depuis : CEX - Bitpanda Stocks (suffit seule), ou CEX - Kraken Stocks. Renforcer sur : CEX - Kraken Stocks, CEX - Bitpanda Stocks.");
   assert.equal(composeNotifyText({ ...BASE_BODY } as never), base);
 });
 

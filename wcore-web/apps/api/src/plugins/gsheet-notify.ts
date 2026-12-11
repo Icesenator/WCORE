@@ -131,8 +131,8 @@ export function composeNotifyText(body: NotifyBody): string {
   const amounts = [body.sell.eur, body.buy.eur].filter((n): n is number => n !== undefined);
   const trade = amounts.length ? " : trade" + euros(Math.min(...amounts)) : "";
   // With a route, the text matches the private page: one platform per side, chosen by the route. The candidate lines
-  // (sorted by holding) would contradict it, so they are shown only without a route (fallback). They still reach the
-  // server and still serve the "Trade fait" button; only the displayed text changes (Finances, 2026-12-11).
+  // (sorted by holding) would contradict it, so they are shown only without a route (fallback). The body is unchanged:
+  // the workbook still sends them; only the displayed text changes (Finances, 2026-12-11).
   const route = body.route?.length ? " Marche : " + body.route.join(" · ") + "." : "";
   return "WCORE : " + label + " : alléger " + body.sell.symbol + ", renforcer " + body.buy.symbol + trade + "." + (route || composeLinesText(body));
 }

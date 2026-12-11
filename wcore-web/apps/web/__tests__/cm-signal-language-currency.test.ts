@@ -31,7 +31,8 @@ test("bubble prices are converted into the selected currency", () => {
   const usd = bubbleMoney("USD", 1.1);
   assert.equal(formatBubblePrice(100, usd), "$110.00");
   assert.equal(formatBubblePrice(0.0000001, usd), "<$0.000001");
-  assert.equal(formatCompactMoney(2_000_000_000, usd), "$2.2B");
+  // Les versions d'ICU ecrivent « $2.2B » ou « $2.20B » : seule la devise et la valeur comptent ici.
+  assert.match(formatCompactMoney(2_000_000_000, usd), /^\$2\.20?B$/);
   assert.equal(formatCompactMoney(null, usd), "-");
 });
 

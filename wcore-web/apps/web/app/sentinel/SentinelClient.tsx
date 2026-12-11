@@ -108,7 +108,7 @@ function AlertCard({ a, chain, onAck, now, generatedAt, lang, tx, anchorId }: { 
       </div>
       <div className="mt-1 text-sm opacity-90">
         {a.deadlineKind ? `${deadlineLabel(a.deadlineKind, lang)}${lang === "fr" ? " :" : ":"} ` : ""}
-        {a.actionByMs !== null ? `${formatDeadlineAt(new Date(a.actionByMs).toISOString(), a.deadlineApproximate, lang)} — ${formatDeadlineCountdown(countdown, a.deadlineApproximate, lang)}` : ""}
+        {a.actionByMs !== null ? `${formatDeadlineAt(new Date(a.actionByMs).toISOString(), a.deadlineApproximate, lang)} — ${formatDeadlineCountdown(countdown, a.deadlineApproximate, lang, a.deadlineKind)}` : ""}
         {a.exposure !== "AUTH_REQUIRED" && <span className="ml-2">· {tx.exposure}{lang === "fr" ? " :" : ":"} {a.exposure}</span>}
       </div>
       {chain && recoveryNoteFor(chain, lang) && <p className="mt-1 text-xs opacity-80">{recoveryNoteFor(chain, lang)}</p>}
@@ -220,7 +220,7 @@ export function SentinelClient() {
                     <span className="font-mono text-xs text-muted">{e.kind === "RECOVERY_OPENS" ? opensAtLabel(e, lang) : formatDeadlineAt(e.at, e.approximate, lang)}</span>
                     <a href={`#${alertAnchorId(e.chainKey)}`} className="font-medium underline decoration-dotted">{e.name}</a>
                     <span>{e.kind === "RECOVERY_OPENS" ? tx.recoveryOpens : deadlineLabel(e.kind, lang)}</span>
-                    <span className="text-xs text-muted">{formatDeadlineCountdown(e.atMs - now, e.approximate, lang)}</span>
+                    <span className="text-xs text-muted">{formatDeadlineCountdown(e.atMs - now, e.approximate, lang, e.kind)}</span>
                   </li>
                 ))}
               </ol>
@@ -271,7 +271,7 @@ export function SentinelClient() {
                   <tr key={c.chainKey} id={`chain-${c.chainKey}`} className="border-t border-border align-top">
                     <td className="px-3 py-2"><div className="font-medium">{c.name}</div><div className="text-xs text-muted">chain ID {c.chainId}{c.successorChainId ? ` · ${tx.successor(c.successorChainId)}` : ""}</div></td>
                     <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${statusClass(c.status)}`}>{statusLabel(c.status, lang)}</span></td>
-                    <td className="px-3 py-2">{d ? <><div>{deadlineLabel(d.kind, lang)}</div><div className="text-xs text-muted">{formatDeadlineAt(d.at, d.approximate, lang)} · {formatDeadlineCountdown(Date.parse(d.at) - now, d.approximate, lang)}</div></> : "—"}</td>
+                    <td className="px-3 py-2">{d ? <><div>{deadlineLabel(d.kind, lang)}</div><div className="text-xs text-muted">{formatDeadlineAt(d.at, d.approximate, lang)} · {formatDeadlineCountdown(Date.parse(d.at) - now, d.approximate, lang, d.kind)}</div></> : "—"}</td>
                     <td className="px-3 py-2 text-xs"><SourceLinks urls={Array.from(new Map([...c.deadlines.flatMap((x) => x.sources), ...(c.sources ?? [])].map((s) => [s.url, s])).values())} tx={tx} lang={lang} /></td>
                   </tr>
                 );

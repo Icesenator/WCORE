@@ -1,6 +1,6 @@
 ﻿- Project: WCORE (wcore)
 - Language: French
-- Stack: Google Apps Script (clasp), Node.js, PostgreSQL (GSheet)
+- Stack: Node.js, TypeScript, Next.js, Fastify, Prisma (PostgreSQL), Redis, Railway (wcore-web). Le classeur GSheet et ses scripts Apps Script relèvent de Finances.
 - Commands: npm test, npm run lint, npm run typecheck
 - Conventions: Respect Karpathy Raw/Wiki workflow. All data local first.
 

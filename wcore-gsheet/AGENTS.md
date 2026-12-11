@@ -1,4 +1,6 @@
-﻿# WCORE â€” Wallet CORE
+﻿> **Hors du périmètre de l'agent WCORE (règle de Florian du 04/12/2026).** Le classeur Invest 2.0 et ses scripts Apps Script relèvent du projet Finances : WCORE ne les lit, ne les modifie ni ne les publie (`clasp push`, safe-push compris). Voir la section « Séparation WCORE / Finances » de `../AGENTS.md`. Toute demande sur le classeur va à Finances. Le reste de ce fichier est historique.
+
+# WCORE â€” Wallet CORE
 
 SystÃ¨me de suivi de portefeuilles crypto multi-chaÃ®nes sur **Google Sheets + Apps Script**.
 - **163 chaÃ®nes** (EVM, SVM/Solana, Cosmos SDK, TON) â€” **120 combinaisons wallet-chaÃ®ne**

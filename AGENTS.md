@@ -44,15 +44,15 @@ Rules:
 - Keep Graphify operations project-local. Do not use global graphs, install Git hooks, start watchers, or configure an LLM/backend.
 - Code-only AST extraction needs no provider extras or API keys. Never request or expose provider keys for it.
 - Never run `graphify extract` or `graphify update` directly from the repository root, and never extract `D:\ProjetIA\WCORE` or `.`. `D:\ProjetIA\WCORE\.tmp\graphify-input` is the only extraction corpus.
-- Rebuild or refresh only with `npm run graphify:sync`, which becomes available after repository setup in Task 2.
+- Rebuild or refresh only with `npm run graphify:sync`.
 - Never call the shared stager (`D:\ProjetIA\scripts\graphify-project.ps1`) directly for WCORE. It does not read this project's `.gitignore`, so local trees (`data/chrome-profile`, `.generated`, `graft`, `_vault`, `invest-gas`, `.worktrees`, `.claude`) leak into `.tmp/graphify-input`. Two WCORE-owned guards keep the published artifact clean: `scripts/graphify-prune-local-nodes.cjs` (chained after `graphify:sync`, keeps only nodes whose source is tracked by git) and `scripts/graph-artifact-guard.test.cjs` (run by `npm run test:scripts` and by the `graph-artifact-guard` CI job). The source is excluded too, via `.graphify-exclude` (read by the shared stager when present).
 - Graphify is on trial until the audit of 2026-12-01; graft stays the code graph. A manual Obsidian export (optional) must use `rtk graphify export obsidian --graph "D:\ProjetIA\WCORE\graphify-out\graph.json" --dir "D:\ProjetIA\WCORE\.generated\graphify"`.
 
 ## Session journaling (reflex, not optional)
 
-Every opencode session must be journaled continuously, not just at the end:
+Every session must be journaled continuously, not just at the end:
 - Log at each milestone (task done, bug found/fixed, decision, config/file change).
-- Target: a vault journal note (`journal/YYYY-MM-DD-*.md`), created if missing, then **append** at each milestone. Never rewrite the whole note.
+- Target: a journal note (`journal/YYYY-MM-DD-*.md`), created if missing, then **append** at each milestone. Never rewrite the whole note.
 - Minimal content: context, actions (files modified), results/verifications, lessons, status.
 - If a session runs over ~30 min, journal at least once mid-session, even partially.
 
@@ -66,111 +66,29 @@ See ../AGENTS.md:
 5. **No learning loops** — every output verifiable against ground truth
 6. **Session journaling** — continuous session logs (see above)
 7. **Principle** — never build SEO projects with LLMs without rules 1-5
-## Mem0 — retiré (ordre de Florian du 12/11/2026)
+## Mémoire et notes
 
-- Mem0 est retiré : plus de `mem0_*`, `/session-start` ni `/memorize` ; `tools/mem0` est archivé hors dépôt. Le tableau de bord et l'audit ne mesurent plus Mem0 ni le coffre Obsidian.
-- Consigne : **décision dans le Wiki ou la roadmap, puis le journal.**
-- Interdits maintenus : jamais de positions/montants exacts ni de secrets dans une mémoire ou une note publique.
-- Supervision est un outil commun, au même titre qu'un MCP (`codex-supervisor.mjs`, `gemini-opinion.mjs`, boîte de signaux).
+- Une décision s'écrit dans le Wiki ou la roadmap, puis dans le journal.
+- Jamais de positions ni de montants exacts, ni de secrets, dans une mémoire ou une note publique.
 
 ## Nettoyage filigranes IA
 
-- Règle 9 de `D:\ProjetIA\AGENTS.md` (12/11/2026) : l'obligation d'appeler la skill `remove-ai-marks` est retirée. Aucun agent ne retire une marque de provenance IA de sa propre initiative, par aucun moyen ; seulement sur demande explicite de Florian, pour un contenu dont il est propriétaire.
+- Aucun agent ne retire une marque de provenance IA de sa propre initiative, par aucun moyen ; seulement sur demande explicite de Florian, pour un contenu dont il est propriétaire (règle 9 de `D:\ProjetIA\AGENTS.md`).
 
-## Autonomie opérationnelle complète — FULL_OPERATIONAL_AUTONOMY=ENABLED (R-022, 2026-09-13)
+## Autonomie et continuité (décisions de Florian : R-022 du 13/09, R-023 du 13/09, R-032)
 
-Les règles transversales de `D:\ProjetIA\AGENTS.md` s'appliquent ; cette section rend l'autonomie
-explicite pour ce niveau. Ordre opérateur explicite et prioritaire (R-022) : posture DEFAULT = ACT,
-jamais DEFAULT = ASK. Une tâche va jusqu'à DONE ou un véritable hard blocker.
+Florian veut que l'agent agisse sans demander pour tout travail sûr, réversible ou sauvegardé, cohérent avec la roadmap, et qu'il ne s'arrête pas tant qu'un travail sûr et faisable existe. Un jalon atteint, des tests verts, un runtime sain, une reprise réussie ou un compte rendu ne sont pas des raisons de rendre la main : après chaque checkpoint, l'agent choisit le travail suivant et l'exécute.
 
-- FULL_OPERATIONAL_AUTONOMY=ENABLED ; AUTONOMY_DEFAULT=CONTINUE ; UNKNOWN_IS_NOT_A_BLOCKER ;
-  SAFE_BEST_EFFORT_REQUIRED ; ACTION_AFTER_CHECKPOINT_REQUIRED ; DO_NOT_END_ON_PLAN.
-- Autonomie de méthode : l'agent choisit commandes/outils/ordre/découpage sans en tirer un droit
-  nouveau sur les domaines gated ; elle n'emporte aucune autorité supplémentaire.
-- Décision autonome : ne pas solliciter l'opérateur pour un choix normal dès qu'existe une option sûre,
-  raisonnable, autorisée, réversible ou sauvegardée, cohérente avec la roadmap. Arbitrage : sécurité,
-  conservation des données/preuves, réversibilité, fiabilité, minimalité, simplicité, performance/coût.
-- Exécution autonome dans le projet et le périmètre autorisé : créer/modifier/déplacer/supprimer les
-  fichiers ; corriger et refactorer (justification technique) ; créer/modifier les tests ; lancer
-  tests/build/lint/typecheck ; scripts temporaires ; outils locaux ; dépendance de projet justifiée ;
-  docs/roadmap/contexte ; réparation d'incohérence évidente ; migrations réversibles ; reprendre un
-  travail interrompu ; abandonner une méthode qui échoue et en essayer une autre.
-- Runtime project-owned : gérer seul le runtime qui appartient clairement à SON projet quand c'est
-  nécessaire et sûr (lancer, arrêter, reload, restart, test runtime, port/service local, relancer son
-  propre navigateur/profil si exclusif au projet) ; identifier l'owner et préserver l'état avant toute
-  action destructive ; jamais le runtime d'un autre projet sans ownership démontré.
-- Un modèle, un provider ou un backend inconnu ne constitue pas un gate ; `auto` est valide ; GLM,
-  Qwen, Gemini, DeepSeek ou autres utilisables ; une restriction exige une preuve technique ou un ordre
-  opérateur explicite.
-- Après un crash, un reboot ou une interruption : lire roadmap + review-context + preuves durables ;
-  reconstruire l'état réel depuis le disque ; identifier le dernier jalon durable ; reprendre le premier
-  travail incomplet sans redemander la permission et sans recommencer une investigation déjà prouvée.
-- Erreurs d'outil/commande/test/build/parsing/chemin/dépendance récupérables : observer, comprendre,
-  corriger ou changer de méthode, réessayer ; limiter les retries identiques ; pas un motif d'escalade.
-- Recherche : THINK_ENOUGH_THEN_ACT ; preuve suffisante -> arrêter la recherche et agir ; ne pas viser
-  la certitude absolue. Après un checkpoint durable, l'action suivante est concrète, jamais un plan.
-- Microgestion : elle n'est justifiée que par sécurité, intégrité de preuve, invariant runtime,
-  régression connue ou ordre opérateur explicite ; sinon le prompt donne objectif, contexte, invariants,
-  vraies limites de sécurité, preuve de succès et condition de fin.
-- Hard blockers légitimes (seuls motifs d'arrêt) : secret requis sans autorisation d'accès ; permission
-  système/ACL réellement absente ; owner externe indispensable ; action externe irréversible non
-  autorisée ; risque sérieux de corruption/perte de données ou de preuve ; conflit d'ordres explicites
-  irréconciliables ; impossibilité de préserver un invariant critique ; frontière de propriété runtime
-  impossible à établir avant une action destructive. Avant de bloquer : tout le travail sûr possible,
-  puis HARD_BLOCKER= / WORK_COMPLETED= / WHY_NO_SAFE_CONTINUATION= / EXACT_UNBLOCK_CONDITION= /
-  NEXT_ACTION_AFTER_UNBLOCK=. Jamais bloquer pour hésitation, choix d'implémentation, UNKNOWN
-  secondaire, backend inconnu, test rouge récupérable, erreur de commande, pluralité de solutions,
-  absence de certitude parfaite, interruption précédente ou reboot.
-- Sécurité : l'autonomie sur la méthode ne justifie jamais exposition de secrets, publication de
-  credentials, contournement d'ACL/OS, destruction aveugle, manipulation du runtime d'un autre projet
-  sans preuve d'owner, faux succès ou fabrication de preuve. Les gates existants (kill/restart, Chrome,
-  dépause, cycle, POST, Corr-id, ACK, secrets/credentials, actions destructives, permissions externes)
-  ne sont pas levés par cette politique.
-
-### Boucle NON-STOP (R-023, 2026-09-13)
-
-PERMANENT_AGENT_MODE / CONTINUOUS_EXECUTION / NON_STOP_ROADMAP_LOOP=ENABLED ;
-AUTONOMY_DEFAULT=CONTINUE ; DEFAULT=ACT ; MILESTONE_IS_CHECKPOINT_NOT_STOP ;
-DO_NOT_END_ON_PLAN ; DO_NOT_END_ON_MILESTONE ; DONE_IMPLIES_NEXT_ACTION.
-
-- Boucle : OBSERVE -> QUALIFY -> PRIORITIZE -> ACT -> VERIFY -> PROOF -> CHECKPOINT
-  -> REVIEW_CONTEXT -> ROADMAP -> SELECT_NEXT_ACTIONABLE_WORK -> ACT AGAIN. Un milestone atteint
-  n'est pas un arret : IF NEXT_SAFE_ACTION EXISTS && BLOCKERS=NONE => STOP/HANDOFF IS FORBIDDEN.
-- Regles absolues (aucun jalon n'est un handoff) : MILESTONE_DONE_IS_NOT_HANDOFF=TRUE ;
-  TASK_DONE_IS_NOT_HANDOFF=TRUE ; CHECKPOINT_IS_NOT_HANDOFF=TRUE ; TESTS_GREEN_IS_NOT_HANDOFF=TRUE ;
-  RUNTIME_HEALTHY_IS_NOT_HANDOFF=TRUE ; RECOVERY_SUCCESS_IS_NOT_HANDOFF=TRUE ;
-  TIME_GATE_IS_NOT_HANDOFF=TRUE ; REPORTING_DOES_NOT_IMPLY_STOP=TRUE ; NEXT_SAFE_ACTION_MUST_EXECUTE=TRUE ;
-  NO_IDLE_WHEN_EXECUTABLE_WORK_EXISTS=TRUE ; SAFE_WORK_EXISTS_REQUIRES_CONTINUE=TRUE ;
-  SUPERVISOR_APPROVAL_NOT_REQUIRED_BETWEEN_NORMAL_TASKS=TRUE ; RETURN_TO_OPERATOR_ONLY_ON_EXCEPTION=TRUE ;
-  CHECKPOINT_IS_EXECUTION_CONTINUITY_NOT_HANDOFF=TRUE ; DISK_STATE_GREATER_THAN_CONVERSATION_MEMORY=TRUE.
-  Le succes d'une tache = capacite de passer immediatement au travail suivant.
-- Un gate temporel (ex. checkpoint CM 72h) ne bloque pas le reste : TIME_GATED_TASK_DOES_NOT_BLOCK_OTHER_WORK=true.
-  Une revue de cycle n'est pas requise entre deux taches normales ; un rapport n'implique pas un arret.
-  TASK_A_TIME_GATED -> CHECKPOINT TASK_A -> chercher autre travail -> executer TASK_B ; a T0 :
-  finir le micro-pas sur en cours -> CHECKPOINT -> AUTO_PREEMPT -> EXECUTE TASK_A -> VERIFY -> resume.
-- Apres un checkpoint : NEXT_SAFE_ACTION_MUST_BE_EXECUTED_NOT_ONLY_DOCUMENTED (calculer la prochaine
-  action ET l'executer, jamais la seule documenter). ROADMAP_UPDATED != HANDOFF ; REVIEW_CONTEXT_UPDATED != HANDOFF ;
-  TESTS_GREEN != HANDOFF ; DONE != HANDOFF.
-- Priorisation (ROADMAP_SELF_DRIVEN=ENABLED) : (1) gate/evenement devenu exigible ; (2) tache active
-  reprenable ; (3) plus haute priorite TODO actionnable ; (4) BLOCKED dont la condition de reprise a
-  disparu ; (5) anomalie de monitoring qualifiee ; (6) maintenance/amelioration bornee justifiee.
-  Ne pas choisir une P2 si une P1 executable existe (sauf raison tracee) ; ne pas inventer de travail.
-- **Enregistrement obligatoire** : toute nouvelle tache/anomalie qualifiee => `PRIORITY_ID` stable
-  `P<0-3>-<DOMAINE>-<NOM>` (`P0-SEC/PROD/DATA-*`, `P1-GOV/REL/OBS/DATA-*`, `P2-CHAIN/CM/MAINT-*`,
-  `P3-DOC/OPT-*`) enregistre dans `ROADMAP.md` (priorites transversales), jamais recycle/renomme
-  (`-RETRY`/`-FINAL`/`-2`/nouvel ID apres reboot interdits) : meme tache = meme ID jusqu'a `DONE`.
-- **Checkpoint enrichi (obligatoire)** : `CURRENT_TASK=`, `CURRENT_PRIORITY_ID=`, `CURRENT_PHASE=`,
-  `LAST_COMPLETED_MILESTONE=`, `CURRENT_FACTS=`, `CURRENT_ASSUMPTIONS=`, `OPEN_UNKNOWNS=`,
-  `NEXT_SAFE_ACTION=`, `BLOCKERS=` (+ `WATCHERS=`, `TIME_GATES=`, `ACTIVE_EXECUTION_TASK=` si utile).
-  Le checkpoint distingue : travail durable suivi / tache d'execution courante / evenements armes.
-- Seuls motifs d'arret (rendu de main exceptionnel) : hard blocker R-022 **ET** `ALL_SAFE_WORK_EXHAUSTED=YES`
-  **ET** `NO_OTHER_ACTIONABLE_ROADMAP_WORK=YES` ; ou instruction explicite de l'operateur. Dans ce cas
-  produire TRUE_HARD_BLOCKER_GATED= / ALL_SAFE_WORK_EXHAUSTED= / NO_OTHER_ACTIONABLE_ROADMAP_WORK= /
-  WORK_COMPLETED= / WHY_NO_SAFE_CONTINUATION= / EXACT_UNBLOCK_CONDITION= / NEXT_ACTION_AFTER_UNBLOCK=.
-  Une tache bloquee != agent bloque (enregistrer le blocker + condition de reprise, puis TASK_B -> CONTINUE).
-- Cette boucle ne leve aucun gate existant et n'ajoute aucune autorite : elle supprime uniquement
-  l'arret par hesitation, milestone, plan, tests verts, runtime sain, recovery, time-gate ou attente
-  de choix de la prochaine tache.
+- **Méthode** : l'agent choisit commandes, outils, ordre et découpage ; cela ne lui donne aucun droit nouveau sur les domaines soumis à un gate. Il corrige et refactore avec une justification technique, écrit et lance tests, build, lint et typecheck, met à jour docs, roadmap et contexte, et change de méthode quand une méthode échoue (sans répéter à l'identique la même tentative).
+- **Modèles** : un modèle, un fournisseur ou un backend inconnu n'est pas un gate ; `auto` est valide ; une restriction exige une preuve technique ou un ordre explicite de Florian.
+- **Runtime** : il gère seul le runtime qui appartient clairement à WCORE (lancer, arrêter, relancer, ports locaux), après avoir identifié le propriétaire et préservé l'état avant toute action destructive ; jamais le runtime d'un autre projet sans propriété démontrée.
+- **Reprise** : après un crash, un redémarrage ou une interruption, il relit la roadmap, `review-context.md` et les preuves sur disque, reconstruit l'état réel, puis reprend le premier travail incomplet sans redemander la permission ni refaire une enquête déjà prouvée.
+- **Priorités** : (1) gate ou événement devenu exigible ; (2) tâche active reprenable ; (3) plus haute priorité TODO faisable ; (4) tâche bloquée dont la condition de reprise a disparu ; (5) anomalie de surveillance qualifiée ; (6) maintenance bornée et justifiée. Pas de P2 quand une P1 faisable existe, sauf raison écrite ; pas de travail inventé pour paraître actif. Une tâche soumise à une échéance n'empêche pas le reste du travail.
+- **Identifiants** : toute nouvelle tâche ou anomalie qualifiée reçoit un `PRIORITY_ID` stable `P<0-3>-<DOMAINE>-<NOM>` (`P0-SEC/PROD/DATA-*`, `P1-GOV/REL/OBS/DATA-*`, `P2-CHAIN/CM/MAINT-*`, `P3-DOC/OPT-*`) inscrit dans `ROADMAP.md`, jamais recyclé ni renommé (`-RETRY`, `-FINAL`, `-2` ou nouvel ID après un redémarrage sont interdits) : même tâche, même ID jusqu'à `DONE`.
+- **Checkpoint** : il écrit `CURRENT_TASK=`, `CURRENT_PRIORITY_ID=`, `CURRENT_PHASE=`, `LAST_COMPLETED_MILESTONE=`, `CURRENT_FACTS=`, `CURRENT_ASSUMPTIONS=`, `OPEN_UNKNOWNS=`, `NEXT_SAFE_ACTION=`, `BLOCKERS=` (et `WATCHERS=`, `TIME_GATES=`, `ACTIVE_EXECUTION_TASK=` si utile).
+- **Pause** : quand rien d'utile n'est faisable maintenant mais qu'une responsabilité reste active, une pause bornée suivie d'une nouvelle vérification est normale ; pas de boucle d'interrogation serrée, pas de travail artificiel. Une revérification automatique n'est annoncée que si un mécanisme persistant du projet est prouvé ; sinon l'écrire `AUTOMATIC_RECHECK=NOT_YET_PROVEN`.
+- Hard blockers légitimes (seuls motifs d'arrêt) : secret requis sans autorisation d'accès ; permission système/ACL réellement absente ; owner externe indispensable ; action externe irréversible non autorisée ; risque sérieux de corruption/perte de données ou de preuve ; conflit d'ordres explicites irréconciliables ; impossibilité de préserver un invariant critique ; frontière de propriété runtime impossible à établir avant une action destructive. Avant de bloquer : tout le travail sûr possible, puis HARD_BLOCKER= / WORK_COMPLETED= / WHY_NO_SAFE_CONTINUATION= / EXACT_UNBLOCK_CONDITION= / NEXT_ACTION_AFTER_UNBLOCK=. Une tâche bloquée n'est pas un agent bloqué : enregistrer le blocage et sa condition de reprise, puis passer au travail suivant.
+- Sécurité : l'autonomie sur la méthode ne justifie jamais exposition de secrets, publication de credentials, contournement d'ACL/OS, destruction aveugle, manipulation du runtime d'un autre projet sans preuve d'owner, faux succès ou fabrication de preuve. Les gates existants (kill/restart, Chrome, dépause, cycle, POST, Corr-id, ACK, secrets/credentials, actions destructives, permissions externes) ne sont pas levés par cette politique.
 
 <!-- graft:start -->
 ## Graft — repo context graph
@@ -231,7 +149,7 @@ publication QA, checkpoint, discovery) — pas un simple watcher.
 - CM_WORK_DOES_NOT_EQUAL_PRODUCT_ROADMAP_AUTOPILOT=TRUE :
   NO_QUALIFIED_REPLY_MEANS_DISCOVERY_NOT_PRODUCT_SWITCH=TRUE ;
   CM_PRODUCT_WORK_REQUIRES_CM_SIGNAL_OR_OPERATOR_ORDER=TRUE.
-- R-022/R-023 s'appliquent PLEINEMENT : la boucle NON-STOP couvre la mission CM ET, quand aucune
+- R-022/R-023 s'appliquent PLEINEMENT : la règle « Autonomie et continuité » couvre la mission CM ET, quand aucune
   action CM n'est due, le travail roadmap sur et actionnable (dual-lane mono-agent, voir ci-dessous).
 - Replies publiques uniquement si gate net (pertinent WCORE, utile, exact, non redondant,
   non-paraphrase, aucune claim non sourcee). Sinon discovery/research/editorial.
@@ -248,8 +166,7 @@ verification des notifications/mentions/replies et une discovery recente, aucun 
 CM immediatement utile n'existe : entrer en pause bornee, puis `WAKE -> RECHECK X -> CONTINUE`.
 Pendant l'idle CM, ne basculer vers le produit QUE sous la semantique dual-lane gardee (voir
 "### Dual-lane mono-agent" ci-dessous) : jamais si une action CM est due, et jamais si la micro-etape
-peut faire depasser la borne de fraicheur X (`<=15 min`). Ne jamais depasser T0 : des que
-`now >= 2026-09-14 10:50:29 Europe/Paris`, executer le checkpoint officiel C2.
+peut faire depasser la borne de fraicheur X (`<=15 min`).
 
 ### Dual-lane mono-agent - R-024 revise (2026-09-16, `P1-GOV-SINGLE-AGENT-DUAL-LANE`)
 
@@ -267,12 +184,12 @@ autorise que si aucune action CM n'est due et que la borne de fraicheur X (`<=15
 le non-CM avance par micro-etapes checkpointables/reversibles ; le single-flight WC-01 est preserve ;
 aucun second agent, aucune PARTIE 3 pour du travail local.
 
-## 9bis. Contexte de revue GPT (obligatoire)
+## 9bis. Contexte de revue (obligatoire)
 
 AVANT CHAQUE ARRÊT de l'agent (fin d'action, fin de tâche, fin de tour, idle, blocage,
 erreur ou retour sans autre outil/action), mettre à jour `review-context.md` à la
-racine du projet — c'est LA source que le superviseur envoie à GPT pour la revue de
-cycle. Le fichier doit être exhaustif et factuel (toutes les données runtime
+racine du projet — c'est la source que lisent les superviseurs pour leurs revues.
+Le fichier doit être exhaustif et factuel (toutes les données runtime
 mesurables et vérifiables), pas un simple résumé, sans plafond arbitraire de lignes
 ou de taille pouvant tronquer l'état nécessaire à la revue. Aucun arrêt avec un
 `review-context.md` obsolète ou incomplet. Exclure les secrets (clés, tokens,
@@ -285,20 +202,15 @@ détail nécessaire à un état exhaustif :
 - `## État actuel` : objectif courant, mode actif, invariants
 - `## Terminé depuis la dernière revue` : commits, tests verts, décisions
 - `## En cours / bloqué` : tâche active, blocages
-- `## Questions pour la revue` : ce que GPT doit vérifier/arbitrer
+- `## Questions pour la revue` : ce que les superviseurs doivent vérifier/arbitrer
 - `## Invariants à préserver` : ce qui ne doit jamais être cassé
-
-## Pause, recheck et non-handoff (R-032 - P1-GOV-PAUSE-RECHECK-COMMON)
-PAUSE_IS_NOT_HANDOFF=TRUE ; NO_USEFUL_ACTION_NOW_IS_NOT_HANDOFF=TRUE ; NO_USEFUL_ACTION_NOW_IS_NOT_SESSION_DONE=TRUE ; REPORT_IS_TELEMETRY_NOT_HANDOFF=TRUE ; NO_FAKE_WORK_FOR_ACTIVITY=TRUE ; AGGRESSIVE_POLLING_FORBIDDEN=TRUE ; PERSISTENT_OWNER_REQUIRED_FOR_AUTOMATIC_RECHECK=TRUE ; MODEL_TURN_END_IS_NOT_HANDOFF=TRUE ; SUPERVISOR_POLICY_GENERATION=R-029 ; SUPERVISOR_PROMPT_REVISION=R-046.
-WORK_AVAILABLE_NOW => ACT ; NO_USEFUL_ACTION_NOW + RESPONSABILITE_ACTIVE => BOUNDED_PAUSE_OR_BACKOFF -> AUTOMATIC_RECHECK (JAMAIS HANDOFF ni SESSION_DONE). Aucun etat normal STOPPED_WAITING_FOR_SUPERVISOR. Cadence deduite du projet (EVENT_DRIVEN sinon BOUNDED_BACKOFF) ; TIGHT_POLLING_LOOP interdit ; aucun travail artificiel. AUTOMATIC_RECHECK revendique seulement si un PERSISTENT_CONTINUITY_OWNER project-owned est prouve, sinon AUTOMATIC_RECHECK=NOT_YET_PROVEN.
 
 <!-- CODEX_SUPERVISOR_CONSULTATION_20261110 -->
 ## Consultation du Codex Supervisor (ordre opérateur du 10/11/2026)
 
 Le Supervisor de WCORE Root est un Codex que la session Claude Code de ce projet consulte directement. Claude Code reste le seul exécutant. Outil commun maintenu par CRS ; règle complète : `D:\ProjetIA\Orchestration\AGENTS.md`.
 - Commande : `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --question "<question>" [--new] [--task trivial|standard|complexe|critique]`. Codex lit ce dossier en lecture seule et ne peut rien modifier. `--new` ouvre une nouvelle conversation pour un nouveau sujet.
-- Quand consulter : avant une décision structurante, avant de déclarer DONE un chantier non trivial, ou en cas de blocage. Pas à chaque action.
-- Budget : modèle et effort choisis automatiquement d'après l'usage réel de Codex, avec la même logique que ClaudeCodeBudget. Niveau de tâche par défaut de ce projet : `standard`. Un refus pour budget (code 6) se respecte ; seul l'opérateur peut le lever.
+- Budget : modèle et effort choisis automatiquement d'après l'usage réel de Codex, avec la même logique que BudgetIA. Niveau de tâche par défaut de ce projet : `standard`. Un refus pour budget (code 6) se respecte ; seul l'opérateur peut le lever.
 - Après la réponse : chaque objection est corrigée, ou réfutée avec une preuve. Les réponses de Codex ne sont pas des preuves et n'ouvrent aucun gate.
 - **Priorité : opérateur > Codex.** Une consigne de l'opérateur prime ; la transmettre avec `--operator-decision "<consigne>"`. Un échange se termine sur ACCORD sans objection, ou quand plus personne n'a de fait nouveau ; au plus 3 allers-retours par sujet.
 - Boîte de réception : `D:\ProjetIA\Orchestration\data\superviseurs\inbox\wcoreRoot\`. À lire en début de tour ; une pièce traitée passe de `status: NEW` à `status: DONE`.
@@ -307,18 +219,12 @@ Le Supervisor de WCORE Root est un Codex que la session Claude Code de ce projet
   - `projetia` — ProjetIA (racine) (`D:\ProjetIA`) : racine de l'espace : règles transverses (AGENTS racine), audit mensuel, outils et tableau de bord communs.
   - `crs` — Supervision, ex-CodexReviewSupervisor (`D:\ProjetIA\Supervision`) : gouvernance commune et supervision transverse : contrats Supervisor, outils de consultation Codex et de transfert, gardes.
   - `wcoreCm` — WCORE CM (`D:\ProjetIA\WCORE\CM`) : community management de WCORE (veille et réponses sur les réseaux, Buffer), sous-projet distinct de WCORE Root.
-- **Consultations obligatoires (ordre opérateur du 10/11/2026 au soir, `CODEX_MANDATORY_REVIEW_20261110`).** L'agent consulte Codex, sans attendre qu'on le lui demande : (1) avant toute livraison en production ou fusion de PR ; (2) avant de déclarer terminé un chantier qui a modifié du code ou une règle ; (3) après deux échecs de suite sur le même problème. Hors de ces cas, la consultation reste libre. Un refus de budget (code 6) dispense de la consultation : l'agent le dit dans son compte rendu et continue. Cette ligne remplace le « quand consulter » antérieur de ce fichier.
-- **Sous-traitance à Codex selon le quota (même ordre, `CODEX_DELEGATION_20261110`).** Quand le quota Codex est disponible et utilisable, l'agent confie à Codex les travaux bornés en lecture seule au lieu de les faire sur le quota Claude : recherche et lecture dans le dépôt, diagnostic d'un échec, analyse d'impact, relecture, brouillon de code ou de texte. Commande : `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --delegate --question "<travail>"`. Vérification sans dépense : `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --check`. L'outil refuse (code 6, `DELEGATION_BLOCKED`) si le compte Codex est en réserve, si sa fenêtre de 5 h atteint 80 %, ou si son rythme est tendu sans tenir plus longtemps que Claude (autonomie publiée par ClaudeCodeBudget) ; entre 50 et 80 %, la sous-traitance passe avec un effort réduit. En cas de refus, l'agent fait le travail lui-même. À privilégier quand `/budget` (ClaudeCodeBudget) indique un rythme Claude tendu ou en réserve. Codex ne modifie rien : l'agent applique, vérifie le résultat sur ses sources et reste responsable. Jamais de sous-traitance pour une décision d'autorisation, une opération gated, un secret ou une donnée privée.
+- **Revues** : selon le socle (« Revue obligatoire » et « Arbitrage par les superviseurs »). Le superviseur est choisi par `node D:\ProjetIA\Orchestration\tools\review-pick.mjs --project wcoreRoot --risk normal|high` ; Codex est l'un des superviseurs possibles, pas le seul. Un refus technique ou de budget d'un superviseur se dit dans le compte rendu.
+- **Sous-traitance** : selon le socle (« Sous-traitance d'office »), par `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --delegate --question "<travail>"` ou `node D:\ProjetIA\Orchestration\tools\proxy-opinion.mjs --project wcoreRoot --delegate …`. Vérification sans dépense : `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --check`. En cas de refus de l'outil (budget, erreur technique, fichier non éligible), l'agent passe par un autre superviseur ou fait le travail lui-même. Le superviseur ne modifie rien : l'agent applique, vérifie le résultat sur ses sources et reste responsable. Jamais de sous-traitance pour une décision d'autorisation, une opération gated, un secret ou une donnée privée.
 <!-- /CODEX_SUPERVISOR_CONSULTATION_20261110 -->
 
-## Routing inter-AGENT — PARTIE 3 (P1-GOV-INTERAGENT-ROUTING) — RETIRÉ le 11/11/2026
-HISTORIQUE, sans force normative. Florian a retiré le 11/11/2026 la chaîne des prompts GPT Supervisor (générateur, prompts, clean-start, packs) et OpenCode. C'est Codex qui supervise, en lisant le dossier (section « Consultation du Codex Supervisor »). Le contrat PARTIE 1/2/3, le prompt `docs/prompts/supervisor-wcore-cm.md`, `docs/SUPERVISOR-CLEAN-START.md` et le test `scripts/gov-interagent-routing.test.cjs` sont supprimés du dépôt. Les marqueurs `PART*_TARGET`, `PART3_*` et `INTERAGENT_*` qui subsistent ailleurs dans ce fichier sont historiques. Les échanges entre agents passent par les signaux de boîte (`Supervision/data/codex-supervisor/inbox/<projet>/`) et par les messages entre sessions.
-
-<!-- P1-GOV-SUPERVISOR-CONTEXT-FILTERS -->
-## Filtres Windows Search — corpus GPT Supervisor (P1-GOV-SUPERVISOR-CONTEXT-FILTERS) — RETIRÉ le 14/11/2026
-HISTORIQUE, sans force normative. Florian a constaté le 14/11/2026 que ce pied de page n'est plus d'actualité : la chaîne GPT Supervisor est retirée depuis le 11/11/2026 (voir « Routing inter-AGENT — PARTIE 3 »). Aucune réponse ne se termine plus par le bloc « GPT SUPERVISOR — WINDOWS SEARCH » ni par une requête AQS. Les marqueurs `WINDOWS_SEARCH_*` et `FILTER_*` qui subsisteraient ailleurs sont historiques.
-
-INTERAGENT_ROUTING_STATUS=RETIRED_20261111 ; prompt CM, clean-start et garde gov-interagent-routing supprimés du dépôt.
+## Échanges entre agents
+Les échanges entre agents passent par les signaux de boîte (`D:\ProjetIA\Orchestration\data\superviseurs\inbox\<clé>\`) et par les messages entre sessions.
 
 <!-- CHILD_SIDE_FRESHNESS_GUARD (WCORE-owned, durable) -->
 IN_TURN_CONTINUITY_REQUIRED=TRUE

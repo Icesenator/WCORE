@@ -192,7 +192,10 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainKey: "zetachain",
     chainId: 7000,
     name: "ZetaChain",
-    status: "WINDING_DOWN",
+    status: "RETIRED",
+    // 2026-12-11 : arret constate (dernier bloc 20 755 000 du 10/12/2026 04:57 UTC, RPC public relu le 11/12) ; les portails
+    // hub.zetachain.com/migrate et /bridged-assets sont ouverts (relus le 11/12) : recuperation AVAILABLE, sans date limite publiee.
+    // L'echeance garde la date annoncee par la source officielle (jour approximatif), pas l'heure observee.
     // 2026-11-12 : « The ZetaChain L1 halts around Dec 9, 2026 [...] and is not restarted » (blog officiel du 04/11/2026,
     // proposition de gouvernance 2 adoptee le 07/11/2026). L'arret est lie a une hauteur de bloc publiee, « expected around
     // Dec 9 » ; heure non precisee : debut de journee UTC retenu (lecture la plus prudente), marque approximate.
@@ -205,14 +208,14 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     ],
     sources: {
       "zeta-blog": { url: "https://www.zetachain.com/blog/zeta-moves-to-solana-dec-9", publisher: "ZetaChain (blog officiel)", publisherEn: "ZetaChain (official blog)", official: true, retrievedAt: "2026-11-18T19:50:00Z" },
-      "zeta-hub-migrate": { url: "https://hub.zetachain.com/migrate", publisher: "ZetaHub (portail officiel de migration ZETA vers Solana)", publisherEn: "ZetaHub (official ZETA-to-Solana migration portal)", official: true, retrievedAt: "2026-11-14T10:15:00Z" },
-      "zeta-hub-bridged": { url: "https://hub.zetachain.com/bridged-assets", publisher: "ZetaHub (portail officiel des actifs pontés)", publisherEn: "ZetaHub (official bridged-assets portal)", official: true, retrievedAt: "2026-11-14T10:15:00Z" },
+      "zeta-hub-migrate": { url: "https://hub.zetachain.com/migrate", publisher: "ZetaHub (portail officiel de migration ZETA vers Solana)", publisherEn: "ZetaHub (official ZETA-to-Solana migration portal)", official: true, retrievedAt: "2026-12-11T09:00:00Z" },
+      "zeta-hub-bridged": { url: "https://hub.zetachain.com/bridged-assets", publisher: "ZetaHub (portail officiel des actifs pontés)", publisherEn: "ZetaHub (official bridged-assets portal)", official: true, retrievedAt: "2026-12-11T09:00:00Z" },
     },
-    // PLANNED : la reclamation est annoncee pour le jour de l'arret, elle n'est pas encore ouverte.
-    recoveryAfterShutdown: "PLANNED",
-    recoveryNote: "« Unwrap and exit pools before the snapshot. ZETA inside contracts and pools cannot be claimed by a key. » Avant l'instantane : sortir des pools et defaire l'emballage des ZETA ; aucune reclamation a faire avant le 9 decembre. Selon le plan officiel annonce (recuperation prevue, sans garantie) : le 9 decembre le portail hub.zetachain.com/migrate doit ouvrir ; on connecte le portefeuille qui detenait les ZETA et on signe un message (le plan precise : aucun frais, pas de SOL, jamais de phrase secrete) nommant un portefeuille Solana ; le solde complet est annonce livre en ZETA natif sur Solana (au moins 10 ZETA a l'instantane ; ZETA stake ou en cours de retrait credite a l'instantane selon le plan). Actifs encore detenus en ZRC-20 : hub.zetachain.com/bridged-assets, annonces payes sur leur chaine d'origine (minimum de 5 $ par jeton). Selon le plan, les reclamations sont verifiees sur l'instantane publie, donc possibles apres l'arret, sans date limite indiquee a ce jour.",
-    recoveryNoteEn: "“Unwrap and exit pools before the snapshot. ZETA inside contracts and pools cannot be claimed by a key.” Before the snapshot: exit pools and unwrap ZETA; no claim to make before December 9. Per the announced official plan (recovery planned, no guarantee): on December 9 the portal at hub.zetachain.com/migrate is due to open; connect the wallet that held the ZETA and sign a message (the plan states: no fee, no SOL, never a seed phrase) naming a Solana wallet; the full balance is announced to be delivered as native ZETA on Solana (at least 10 ZETA at the snapshot; staked or unbonding ZETA is credited at the snapshot, per the plan). Assets still held as ZRC-20: hub.zetachain.com/bridged-assets, announced to be paid on their original chain (minimum of $5 per token). Per the plan, claims are checked against the published snapshot, so they are possible after the halt, with no deadline stated to date.",
-    lastVerifiedAt: "2026-11-18T19:50:00Z",
+    // AVAILABLE : les deux portails officiels sont ouverts depuis l'arret (relus le 11/12/2026).
+    recoveryAfterShutdown: "AVAILABLE",
+    recoveryNote: "Reseau arrete (dernier bloc le 10/12/2026). Les reclamations sont ouvertes, sans date limite publiee a ce jour, et verifiees sur l'instantane. ZETA : sur hub.zetachain.com/migrate, connecter le portefeuille qui detenait les ZETA et signer un message nommant un portefeuille Solana que l'on controle (jamais une adresse de depot d'exchange) ; le solde complet de l'instantane est envoye, sans choix du montant, minimum 10 ZETA. Actifs restes en ZRC-20 : sur hub.zetachain.com/bridged-assets, signer une reclamation, paiement sur leur chaine d'origine. Les deux portails : aucun frais, pas de SOL, des signatures seulement, jamais de phrase secrete ni de transfert. Les ZETA restes dans des contrats ou des pools ne se reclament pas avec une cle.",
+    recoveryNoteEn: "Network halted (last block on 2026-12-10). Claims are open, with no deadline published to date, and checked against the snapshot. ZETA: on hub.zetachain.com/migrate, connect the wallet that held the ZETA and sign a message naming a Solana wallet you control (never an exchange deposit address); the full snapshot balance is sent, the amount cannot be chosen, minimum 10 ZETA. Assets left as ZRC-20: on hub.zetachain.com/bridged-assets, sign a claim, paid out on their origin network. Both portals: no fee, no SOL, signatures only, never a seed phrase or a transfer. ZETA left inside contracts or pools cannot be claimed by a key.",
+    lastVerifiedAt: "2026-12-11T09:00:00Z",
   },
   {
     chainKey: "neon",

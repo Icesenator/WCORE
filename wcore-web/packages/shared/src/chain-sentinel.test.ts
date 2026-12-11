@@ -98,10 +98,12 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
   it("couverture : les 6 chaines du registre ont une echeance de source officielle (Sophon confirme le 08/11)", () => {
     expect(officialSourceCoverage(["sophon", "abstract", "cronos_zkevm", "lisk", "blast", "gravity"]).withOfficialSource).toBe(6);
   });
-  it("ZetaChain : arret vers le 09/12/2026, sortie des pools avant, reclamation seulement annoncee", () => {
+  it("ZetaChain : arret vers le 09/12/2026, reclamation ouverte apres l'arret", () => {
     const r = get("zetachain");
     expect(r.chainId).toBe(7000);
-    expect(r.recoveryAfterShutdown).toBe("PLANNED");
+    // Portails relus le 11/12 : la reclamation est ouverte.
+    expect(r.status).toBe("RETIRED");
+    expect(r.recoveryAfterShutdown).toBe("AVAILABLE");
     // Blog relu le 18/11 : seul l'arret (instantane a la meme hauteur) est une echeance, jour approximatif sans heure.
     expect(r.deadlines.map((d) => d.kind)).toEqual(["NETWORK_SHUTDOWN"]);
     expect(r.deadlines.every((d) => d.approximate === true)).toBe(true);
@@ -112,10 +114,10 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(a.deadlineApproximate).toBe(true);
     expect(a.actionByMs).toBe(Date.parse("2026-12-09T00:00:00Z"));
     expect(a.officialSourceUrls).toEqual(["https://www.zetachain.com/blog/zeta-moves-to-solana-dec-9"]);
-    // Apres l'arret, la reclamation n'est qu'annoncee : jamais presentee comme ouverte.
-    const after = Date.parse("2026-12-10T00:00:00Z");
+    // Apres l'arret, la fenetre de reclamation est ouverte, sans fin publiee.
+    const after = Date.parse("2026-12-11T00:00:00Z");
     const b = evaluateChain(r, [native({ asset: "ZETA", balanceObservedAt: after - H })], after)!;
-    expect(b.code).toBe("RECOVERY_PLANNED");
+    expect(b.code).toBe("RECOVERY_WINDOW_OPEN");
     expect(b.severity).toBe("P0");
   });
   it("Zilliqa : sortie des contrats avant le 17/12, gel au hard fork du 18/12, reclamation sur Ethereum seulement prevue", () => {

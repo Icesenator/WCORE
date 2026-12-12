@@ -241,7 +241,7 @@ async function readSheet({ fetchImpl, sheetId, token }) {
 
 async function run({
   fetchImpl = globalThis.fetch, nowMs = Date.now(), env = process.env, home = os.homedir(),
-  statePath = DEFAULT_STATE, inboxDir = defaultInbox(), dryRun = false, log = console.log,
+  statePath = DEFAULT_STATE, inboxDir, resolveInbox = defaultInbox, dryRun = false, log = console.log,
 } = {}) {
   const sheetId = readSheetId(env, home);
   if (!sheetId) throw new Error('identifiant du classeur absent : WCORE_SHEET_ID ou ~/.config/projetia/wcore.json');
@@ -260,7 +260,8 @@ async function run({
     log(`déjà signalé (${problems.length} problème(s))`);
     return { code: 2, problems, action: d.action };
   }
-  const signalPath = path.join(inboxDir, `${stampUtc(nowMs).replace(/:/g, '-')}-from-${TASK_ID}.md`);
+  // Boite choisie au moment d'ecrire : le dossier peut etre renomme pendant la lecture.
+  const signalPath = path.join(inboxDir || resolveInbox(), `${stampUtc(nowMs).replace(/:/g, '-')}-from-${TASK_ID}.md`);
   const signal = renderSignal(problems, dates, nowMs);
   if (dryRun) {
     log(`[dry-run] signal qui serait déposé : ${signalPath}`);
@@ -278,7 +279,7 @@ module.exports = { defaultInbox, parisWallToUtcMs, cleanCell, safeTab, safeState
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
-  run({ dryRun: argv.includes('--dry-run'), statePath: opt('--state') || DEFAULT_STATE, inboxDir: opt('--inbox') || defaultInbox() })
+  run({ dryRun: argv.includes('--dry-run'), statePath: opt('--state') || DEFAULT_STATE, inboxDir: opt('--inbox') })
     .then((r) => process.exit(r.code))
     .catch((e) => {
       const msg = String((e && e.message) || '');

@@ -283,3 +283,15 @@ test('the default inbox is data\\orchestration when it exists, data\\superviseur
   assert.match(defaultInbox((d) => d.includes('superviseurs')), /Orchestration\\data\\superviseurs\\inbox\\wcoreRoot$/);
   assert.match(defaultInbox(() => false), /data\\superviseurs\\inbox\\wcoreRoot$/);
 });
+
+test('the inbox is chosen when the signal is written, not before the read', async (t) => {
+  const h = harness(t, vr({ ...healthy, BK1: 'X' }));
+  const renamed = path.join(h.dir, 'renamed');
+  const fetchImpl = async (...args) => {
+    if (fs.existsSync(h.inbox)) fs.renameSync(h.inbox, renamed);
+    return h.opts.fetchImpl(...args);
+  };
+  const r = await run({ ...h.opts, fetchImpl, inboxDir: undefined, resolveInbox: () => (fs.existsSync(renamed) ? renamed : h.inbox) });
+  assert.equal(r.code, 3);
+  assert.equal(fs.readdirSync(renamed).length, 1);
+});

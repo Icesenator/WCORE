@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PrismaClient } from "@wcore/db";
-import { ACK_TAKE_MAX_AGE_MS, createPrismaAckStore } from "./gsheet-trade-ack.js";
+import { createPrismaAckStore } from "./gsheet-trade-ack.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const OCC = "AY1-1794470000000";
@@ -87,7 +87,7 @@ test("an old acknowledgement is not delivered, and rows past retention are purge
     let clock = Date.now();
     const store = createPrismaAckStore(prisma, () => clock);
     await store.record(key("old"), "action", nk, OCC);
-    clock += ACK_TAKE_MAX_AGE_MS + 60_000;
+    clock += 2 * 60 * 60 * 1000 + 60_000; // literal on purpose: locks the 2 h take window
     assert.deepEqual(await store.take(), [], "older than the take window: not replayed");
     clock += 3 * 24 * 60 * 60 * 1000;
     await seedSent(prisma, nk + "x");

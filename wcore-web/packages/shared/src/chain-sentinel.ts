@@ -526,8 +526,8 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
       "cyber-l2-sunset": { url: "https://x.com/BuildOnCyber/status/2130500271138910661", publisher: "Cyber (compte X officiel, article du 09/12/2026)", publisherEn: "Cyber (official X account, article of 2026-12-09)", official: true, retrievedAt: "2026-12-12T16:00:00Z" },
     },
     recoveryAfterShutdown: "PLANNED",
-    recoveryNote: "ETH, WETH, USDT, USDC et ALT restes sur Cyber L2 : reclamation annoncee sur Ethereum (cyber.co/l2-migration/recovery) du 15/01/2027 au 15/01/2028. CYBER de Cyber L2 fige au bloc 41 678 300 : reclamation 1:1 sur BNB Chain du 11/12/2026 au 11/12/2027.",
-    recoveryNoteEn: "ETH, WETH, USDT, USDC and ALT left on Cyber L2: claim announced on Ethereum (cyber.co/l2-migration/recovery) from 2027-01-15 to 2028-01-15. CYBER on Cyber L2 was snapshotted at block 41,678,300: 1:1 claim on BNB Chain from 2026-12-11 to 2027-12-11.",
+    recoveryNote: "CYBER de Cyber L2 (instantané du 09/12/2026, bloc 41 678 300) : réclamation 1:1 sur BNB Chain ouverte du 11/12/2026 au 11/12/2027, sans rien faire sur Cyber L2. ETH, WETH, USDT, USDC, ALT : un retrait déjà engagé et encore en attente à l'arrêt sera finalisé par Cyber, vers le 15/01/2027 ; ce qui n'a pas été retiré se réclamera sur Ethereum (cyber.co/l2-migration/recovery) du 15/01/2027 au 15/01/2028.",
+    recoveryNoteEn: "CYBER on Cyber L2 (snapshot of 2026-12-09, block 41,678,300): 1:1 claim on BNB Chain open from 2026-12-11 to 2027-12-11, nothing to do on Cyber L2. ETH, WETH, USDT, USDC, ALT: a withdrawal already started and still pending at the halt will be completed by Cyber, expected around 2027-01-15; whatever was not withdrawn will be claimable on Ethereum (cyber.co/l2-migration/recovery) from 2027-01-15 to 2028-01-15.",
     lastVerifiedAt: "2026-12-12T16:00:00Z",
   },
 ];

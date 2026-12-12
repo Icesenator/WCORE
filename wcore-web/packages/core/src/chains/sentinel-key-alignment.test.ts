@@ -21,5 +21,6 @@ test("la couverture des scans pour le registre est explicite", () => {
   const scanned = VERIFIED_LIFECYCLE_REGISTRY.filter((r) => ids.has(r.chainId)).map((r) => r.chainKey).sort();
   // Etat au 2026-12-09 : Cronos zkEVM (388), Blast (81457) et Sophon (50104) ne sont pas scannees par WCORE-web.
   // Zilliqa EVM (32769) ajoutee le 09/12 avec sa fiche (hard fork final du 18/12).
-  assert.deepEqual(scanned, ["abstract", "forma", "gravity", "kiteai", "lisk", "neon", "zetachain", "zilliqa_evm", "zklinknova"]);
+  // Cyber (7560) ajoutee le 12/12 avec sa fiche (fin de Cyber L2).
+  assert.deepEqual(scanned, ["abstract", "cyber", "forma", "gravity", "kiteai", "lisk", "neon", "zetachain", "zilliqa_evm", "zklinknova"]);
 });

@@ -87,7 +87,7 @@ test("an old acknowledgement is not delivered, and rows past retention are purge
     let clock = Date.now();
     const store = createPrismaAckStore(prisma, () => clock);
     await store.record(key("old"), "action", nk, OCC);
-    clock += 6 * 60 * 60 * 1000 + 60_000;
+    clock += 2 * 60 * 60 * 1000 + 60_000; // literal on purpose: locks the 2 h take window
     assert.deepEqual(await store.take(), [], "older than the take window: not replayed");
     clock += 3 * 24 * 60 * 60 * 1000;
     await seedSent(prisma, nk + "x");

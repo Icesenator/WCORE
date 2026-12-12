@@ -36,7 +36,7 @@ function memoryStore(clock: { now: number } = { now: 1_000_000 }, known: (notify
 }
 
 const NOW = 1_794_470_000_000;
-const EXP = Math.floor((NOW + 6 * 60 * 60 * 1000) / 1000);
+const EXP = Math.floor((NOW + 12 * 60 * 60 * 1000) / 1000);
 
 function query(category: AckCategory = "crypto", occ = OCC, token?: string, expiry = EXP) {
   return { c: category, o: occ, e: String(expiry), t: token ?? ackToken(TOPIC, category, occ, expiry) };
@@ -44,7 +44,7 @@ function query(category: AckCategory = "crypto", occ = OCC, token?: string, expi
 
 test("the button header is one http action with a per-notification token and no secret", () => {
   const h = buildAckActionHeader(BASE, TOPIC, "crypto", OCC, NOW);
-  assert.match(h, /^http, Trade fait, https:\/\/api\.example\.test\/api\/trade-ack\?c=crypto&o=AY1-1794470000000&e=1794491600&t=[0-9a-f]{32}, method=POST, clear=true$/);
+  assert.match(h, /^http, Trade fait, https:\/\/api\.example\.test\/api\/trade-ack\?c=crypto&o=AY1-1794470000000&e=1794513200&t=[0-9a-f]{32}, method=POST, clear=true$/);
   assert.ok(!h.includes(TOPIC));
   assert.notEqual(ackToken(TOPIC, "crypto", OCC, EXP), ackToken(TOPIC, "action", OCC, EXP));
   assert.notEqual(ackToken(TOPIC, "crypto", OCC, EXP), ackToken(TOPIC, "crypto", "AY1-1794470000001", EXP));
@@ -71,7 +71,7 @@ test("a rebalancing notification is sent with the Actions header", async () => {
   const headers = calls[0]!.init.headers as Record<string, string>;
   const url = new URL(String(headers.Actions).split(", ")[2]!);
   const expiry = Number(url.searchParams.get("e"));
-  assert.ok(expiry * 1000 > Date.now() && expiry * 1000 <= Date.now() + 6 * 60 * 60 * 1000 + 1000);
+  assert.ok(expiry * 1000 > Date.now() && expiry * 1000 <= Date.now() + 12 * 60 * 60 * 1000 + 1000);
   assert.equal(url.searchParams.get("t"), ackToken(TOPIC, "crypto", OCC, expiry));
 });
 
@@ -103,7 +103,7 @@ test("a wrong, truncated, swapped or forged token is refused and stores nothing"
 
 test("an expired link is refused for good, even after its stored acknowledgement was purged", async () => {
   const store = memoryStore();
-  const late = NOW + 6 * 60 * 60 * 1000 + 2000;
+  const late = NOW + 12 * 60 * 60 * 1000 + 2000;
   const r = await handleTradeAck(query(), { topic: TOPIC, store }, late);
   assert.deepEqual(r, { status: 403, body: { ok: false, error: "forbidden" } });
   assert.equal(store.rows.length, 0);

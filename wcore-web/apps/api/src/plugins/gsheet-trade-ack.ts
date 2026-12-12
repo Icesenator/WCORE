@@ -6,7 +6,7 @@
 //   secret), so it is valid for that one notification only and forges nothing else. Whoever can
 //   read the topic can click it once: the only effect is one CEX refresh, never data or money.
 // - One acknowledgement per occurrence (second click = "already taken into account"); it expires
-//   after 6 h; the workbook takes it at most once (a lost take is a lost refresh, never two,
+//   after 12 h; the workbook takes it at most once (a lost take is a lost refresh, never two,
 //   because a second refresh could lock the Kraken key).
 // - Rows live in ops_events (type "trade_ack"), under a PostgreSQL advisory lock. No amount, no
 //   symbol, no topic is stored or logged.
@@ -15,10 +15,10 @@ import { z } from "zod";
 import type { PrismaClient } from "@wcore/db";
 
 const ACK_LOCK_KEY = 74_210_612;
-export const ACK_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+export const ACK_MAX_AGE_MS = 12 * 60 * 60 * 1000;
 /** An acknowledgement not taken within 2 h of the tap is dropped: the workbook polls every 10 min, an older refresh request is moot. */
 export const ACK_TAKE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
-/** The notification table keeps rows for 2 days; an acknowledgement link lives 6 h, so a day is ample. */
+/** The notification table keeps rows for 2 days; an acknowledgement link lives 12 h, so a day is ample. */
 const NOTIFY_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const RETENTION_MS = 2 * 24 * 60 * 60 * 1000;
 
@@ -166,7 +166,7 @@ const PAGE_SRC = "page";
 
 /** State of one notification, from its original link expiry and its acknowledgement row (if any). */
 export type TradeAckState =
-  /** Unknown, incomplete (no expiry kept) or past its original 6 h expiry: never listed, mark refused. */
+  /** Unknown, incomplete (no expiry kept) or past its original 12 h expiry: never listed, mark refused. */
   | { kind: "refused" }
   /** Listed in `pending`; mark records it (`revive`: an expired, never taken acknowledgement is revived, like the ntfy button). */
   | { kind: "pending"; revive: boolean }

@@ -24,13 +24,13 @@ const GSHEET = "g".repeat(40);
 
 // --- 1. Truth table, boundaries to the second ------------------------------------------------------------------------
 
-test("expiry (6 h): eligible up to the exact second of the original link expiry, refused after, even if already taken", () => {
-  const e = ackExpiry(T0); // sent at T0, link valid 6 h
+test("expiry (12 h): eligible up to the exact second of the original link expiry, refused after, even if already taken", () => {
+  const e = ackExpiry(T0); // sent at T0, link valid 12 h
   const at = (now: number, ack?: { createdAtMs: number; taken: boolean }) => tradeAckState({ expiry: e, now, ack }).kind;
-  assert.equal(at(T0 + ACK_MAX_AGE_MS - 1 * S), "pending", "6 h - 1 s");
+  assert.equal(at(T0 + ACK_MAX_AGE_MS - 1 * S), "pending", "12 h - 1 s");
   assert.equal(at(e * S), "pending", "exactly at the expiry second");
   assert.equal(at(e * S + 999), "pending", "still inside the expiry second");
-  assert.equal(at(e * S + 1 * S), "refused", "6 h + 1 s");
+  assert.equal(at(e * S + 1 * S), "refused", "12 h + 1 s");
   assert.equal(at(e * S + 1 * S, { createdAtMs: e * S - 10 * S, taken: true }), "refused", "refused after the expiry even when the acknowledgement was taken");
   assert.equal(at(T0 + ACK_MAX_AGE_MS + 61 * S), "refused");
 });

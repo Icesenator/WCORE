@@ -261,7 +261,7 @@ test("end to end with the real notification path: notify -> button -> take -> du
       const d = r.data as { c?: string; o?: string; e?: number; s?: string };
       assert.equal(d.s, "sent");
       assert.ok(d.c && d.o && typeof d.e === "number");
-      assert.ok(Math.abs(d.e - ackExpiry(Date.now())) <= 5, "expiry = sent time + 6 h");
+      assert.ok(Math.abs(d.e - ackExpiry(Date.now())) <= 5, "expiry = sent time + 12 h");
     }
     assert.deepEqual((await page.pending())?.map((x) => x.occurrence).sort(), [viaButton, viaPage].sort());
 

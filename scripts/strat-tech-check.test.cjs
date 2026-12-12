@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parisWallToUtcMs, cleanCell, safeTab, safeState, evaluate, decide, renderSignal, run, RANGES } = require('./strat-tech-check.cjs');
+const { parisWallToUtcMs, cleanCell, safeTab, safeState, evaluate, decide, renderSignal, run, RANGES, defaultInbox } = require('./strat-tech-check.cjs');
 
 const H = 3600 * 1000;
 // 12/11/2026 20:00 a Paris = 19:00 UTC (heure d'hiver).
@@ -276,4 +276,22 @@ test('a failed or incomplete read is an error, never « no problem »', async (t
   assert.equal(fs.existsSync(partial.opts.statePath), false, 'the state is not reset by a failed read');
   const noId = harness(t, vr(healthy));
   await assert.rejects(run({ ...noId.opts, env: {} }), /identifiant du classeur absent/);
+});
+
+test('the default inbox is data\\orchestration when it exists, data\\superviseurs otherwise', () => {
+  assert.match(defaultInbox(() => true), /Orchestration\\data\\orchestration\\inbox\\wcoreRoot$/);
+  assert.match(defaultInbox((d) => d.includes('superviseurs')), /Orchestration\\data\\superviseurs\\inbox\\wcoreRoot$/);
+  assert.match(defaultInbox(() => false), /data\\superviseurs\\inbox\\wcoreRoot$/);
+});
+
+test('the inbox is chosen when the signal is written, not before the read', async (t) => {
+  const h = harness(t, vr({ ...healthy, BK1: 'X' }));
+  const renamed = path.join(h.dir, 'renamed');
+  const fetchImpl = async (...args) => {
+    if (fs.existsSync(h.inbox)) fs.renameSync(h.inbox, renamed);
+    return h.opts.fetchImpl(...args);
+  };
+  const r = await run({ ...h.opts, fetchImpl, inboxDir: undefined, resolveInbox: () => (fs.existsSync(renamed) ? renamed : h.inbox) });
+  assert.equal(r.code, 3);
+  assert.equal(fs.readdirSync(renamed).length, 1);
 });

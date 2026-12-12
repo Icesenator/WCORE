@@ -36,7 +36,9 @@ const path = require('node:path');
 
 const TASK_ID = 'task-wcore-controle-strat-d1';
 const DEFAULT_STATE = path.join(os.homedir(), '.claude', 'scheduled-tasks', 'wcore-controle-strat-d1', 'state.json');
-const DEFAULT_INBOX = 'D:\\ProjetIA\\Supervision\\data\\superviseurs\\inbox\\wcoreRoot';
+// Boite de la session WCORE : data\orchestration apres la bascule N4, data\superviseurs avant.
+const INBOXES = ['orchestration', 'superviseurs'].map((d) => `D:\\ProjetIA\\Orchestration\\data\\${d}\\inbox\\wcoreRoot`);
+const defaultInbox = (exists = fs.existsSync) => INBOXES.find((dir) => exists(dir)) || INBOXES[1];
 const RANGES = ['Strat!BK1', 'Strat!BQ1', 'Strat!AZ1', 'Strat!BF1', 'Strat!BL1', "'Recap Portfolio'!A2:A200", "'Recap Portfolio'!CA2:CA200"];
 const H = 3600 * 1000;
 const REPEAT_AFTER_MS = 24 * H;
@@ -239,7 +241,7 @@ async function readSheet({ fetchImpl, sheetId, token }) {
 
 async function run({
   fetchImpl = globalThis.fetch, nowMs = Date.now(), env = process.env, home = os.homedir(),
-  statePath = DEFAULT_STATE, inboxDir = DEFAULT_INBOX, dryRun = false, log = console.log,
+  statePath = DEFAULT_STATE, inboxDir, resolveInbox = defaultInbox, dryRun = false, log = console.log,
 } = {}) {
   const sheetId = readSheetId(env, home);
   if (!sheetId) throw new Error('identifiant du classeur absent : WCORE_SHEET_ID ou ~/.config/projetia/wcore.json');
@@ -258,7 +260,8 @@ async function run({
     log(`déjà signalé (${problems.length} problème(s))`);
     return { code: 2, problems, action: d.action };
   }
-  const signalPath = path.join(inboxDir, `${stampUtc(nowMs).replace(/:/g, '-')}-from-${TASK_ID}.md`);
+  // Boite choisie au moment d'ecrire : le dossier peut etre renomme pendant la lecture.
+  const signalPath = path.join(inboxDir || resolveInbox(), `${stampUtc(nowMs).replace(/:/g, '-')}-from-${TASK_ID}.md`);
   const signal = renderSignal(problems, dates, nowMs);
   if (dryRun) {
     log(`[dry-run] signal qui serait déposé : ${signalPath}`);
@@ -271,12 +274,12 @@ async function run({
   return { code: 3, problems, action: d.action, signalPath };
 }
 
-module.exports = { parisWallToUtcMs, cleanCell, safeTab, safeState, wallText, evaluate, decide, renderSignal, renderMessage, readSheetId, readSheet, run, RANGES };
+module.exports = { defaultInbox, parisWallToUtcMs, cleanCell, safeTab, safeState, wallText, evaluate, decide, renderSignal, renderMessage, readSheetId, readSheet, run, RANGES };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
-  run({ dryRun: argv.includes('--dry-run'), statePath: opt('--state') || DEFAULT_STATE, inboxDir: opt('--inbox') || DEFAULT_INBOX })
+  run({ dryRun: argv.includes('--dry-run'), statePath: opt('--state') || DEFAULT_STATE, inboxDir: opt('--inbox') })
     .then((r) => process.exit(r.code))
     .catch((e) => {
       const msg = String((e && e.message) || '');

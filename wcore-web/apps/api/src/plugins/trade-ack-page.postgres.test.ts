@@ -52,7 +52,7 @@ test("pending lists only complete, sent, unexpired, unacknowledged notifications
     const page = createPrismaPageAckStore(prisma, topic, c.now);
     const a = occ("A"), b = occ("B"), d = occ("D"), e = occ("E"), f = occ("F");
     await seedNotification(prisma, "crypto", a);                                        // listed
-    await seedNotification(prisma, "action", b, { expiry: ackExpiry(T0) - 7 * 3600 });  // link already expired
+    await seedNotification(prisma, "action", b, { expiry: ackExpiry(T0) - 13 * 3600 }); // link already expired (sent 13 h ago)
     await seedNotification(prisma, "crypto", d, { state: "pending" });                   // never confirmed sent
     await seedNotification(prisma, "action", e, { complete: false });                    // an older row: no category, occurrence, expiry kept
     await seedNotification(prisma, "crypto", f);                                         // already acknowledged (fresh)

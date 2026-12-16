@@ -25,12 +25,15 @@ test("public site copy advertises selected DeFi coverage without stale claims", 
   // Le texte de l'accueil vit dans lib/i18n.ts (FR et EN) ; la page et HomeHero n'en gardent que les cles.
   const home = [source("app/page.tsx"), source("app/HomeHero.tsx")].join("\n");
   const homeCopy = source("lib/i18n.ts");
+  // Seules les cles de l'accueil (home*) sont du texte public de cette page : elles passent les memes controles.
+  const homeKeys = homeCopy.split(/\r?\n/).filter((line) => /^\s*home[A-Za-z]*: \{/.test(line)).join("\n");
+  assert.ok(homeKeys.includes("homeTrackBody"), "home copy keys are found in lib/i18n.ts");
   const homeClient = source("app/HomePageClient.tsx");
   const about = source("app/about/page.tsx");
   const layout = source("app/layout.tsx");
   const footer = source("components/SidebarLayout.tsx");
   const welcome = source("components/WelcomeModal.tsx");
-  const all = [home, homeClient, about, layout, footer, welcome].join("\n");
+  const all = [home, homeKeys, homeClient, about, layout, footer, welcome].join("\n");
 
   assert.match(home, /t\("homeDefi"\)/);
   assert.match(homeCopy, /homeDefi: \{ en: "Selected DeFi positions", fr: "Positions DeFi sélectionnées" \}/);
@@ -46,8 +49,8 @@ test("public site copy advertises selected DeFi coverage without stale claims", 
   assert.match(footer, /coverage\.gmEnabledChainCount} GM chains/);
 
   // No page may advertise a different count from the one the registry ships.
-  for (const [name, text] of [["home", home], ["homeClient", homeClient], ["about", about], ["welcome", welcome]] as const) {
-    const claims = [...text.matchAll(/(\d{2,4})\s+(?:tracked\s+)?chains/g)].map((m) => Number(m[1]));
+  for (const [name, text] of [["home", home], ["homeCopy", homeKeys], ["homeClient", homeClient], ["about", about], ["welcome", welcome]] as const) {
+    const claims = [...text.matchAll(/(\d{2,4})\s+(?:tracked\s+)?(?:chains|chaînes)/g)].map((m) => Number(m[1]));
     for (const claim of claims) {
       assert.equal(claim, chains, `${name} advertises ${claim} chains but the registry ships ${chains}`);
     }

@@ -232,7 +232,10 @@ test.describe("Scan Flow — Chain Selector", () => {
     await mockChainsApi(page);
     await page.goto(WEB);
 
-    // Select all button should be visible (advanced is open by default)
+    // Les options (chaines, portefeuilles) sont repliees par defaut depuis la PR 305.
+    await page.getByRole("button", { name: /chains, wallets/i }).click();
+
+    // Select all button should be visible once the options are open
     const selectAll = page.getByRole("button", { name: /Select all/i });
     await expect(selectAll).toBeVisible();
     await selectAll.click();
@@ -245,6 +248,9 @@ test.describe("Scan Flow — Chain Selector", () => {
     await mockAuthApi(page);
     await mockChainsApi(page);
     await page.goto(WEB);
+
+    // Les options (chaines, portefeuilles) sont repliees par defaut depuis la PR 305.
+    await page.getByRole("button", { name: /chains, wallets/i }).click();
 
     // Find search input in chain selector
     const searchInput = page.locator('input[placeholder*="Search"]').first();
@@ -260,6 +266,9 @@ test.describe("Scan Flow — Wallet Manager", () => {
     await mockAuthApi(page);
     await mockChainsApi(page);
     await page.goto(WEB);
+
+    // Les options (chaines, portefeuilles) sont repliees par defaut depuis la PR 305.
+    await page.getByRole("button", { name: /chains, wallets/i }).click();
 
     // The wallet manager "Add another wallet" has its own input (NOT the main address input)
     // The main input#address has placeholder "0x... / cosmos1... / Solana base58" which also matches "0x"

@@ -25,6 +25,7 @@ Aucun plan actif.
 ## Guides
 
 - [[wcore-web/docs/guides/TROUBLESHOOTING|Dépannage]]
+- [[wcore-web/docs/guides/STYLE-GUIDE|Guide de style du site]]
 
 ## Références
 

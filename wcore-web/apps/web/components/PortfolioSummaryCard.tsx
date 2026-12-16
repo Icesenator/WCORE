@@ -61,19 +61,19 @@ export function PortfolioSummaryCard({
         <div>
           <div className="flex items-baseline gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">{t("portfolio")}</p>
-            {timeAgo ? <span className="text-[10px] text-muted/60">Updated {timeAgo}</span> : null}
+            {timeAgo ? <span className="text-[10px] text-muted/60">{t("walletUpdated")} {timeAgo}</span> : null}
           </div>
           <p className="mt-1 text-3xl font-bold">{formatValue(totalEur)}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href={`/?campaign=${campaign}`} onClick={() => trackAction("add")} className="flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted hover:text-fg hover:border-accent/30 transition" title="Add another wallet to scan">＋ Add</Link>
+          <Link href={`/?campaign=${campaign}`} onClick={() => trackAction("add")} className="flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted hover:text-fg hover:border-accent/30 transition" title={t("walletAddTitle")}>＋ {t("walletAdd")}</Link>
           <button
             type="button"
             onClick={() => { trackAction("refresh"); onRefreshAll(); }}
             disabled={refreshingAll}
             className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${refreshingAll ? "cursor-not-allowed text-accent border-accent/30 bg-accent/10 animate-pulse" : "text-accent border-accent/30 hover:bg-accent/10"}`}
             title={t("refreshAll")}
-          >↻ Refresh All</button>
+          >↻ {t("walletRefreshAll")}</button>
           <button
             type="button"
             onClick={() => {
@@ -88,7 +88,7 @@ export function PortfolioSummaryCard({
             disabled={!outputs.export}
             className={`flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium transition ${outputs.export ? "text-accent hover:bg-accent/10" : "cursor-not-allowed text-muted opacity-50"}`}
             title={outputs.export ? exportTitle : blockedTitle}
-          >{exportPartial ? "⬇ Export (partial)" : "⬇ Export"}</button>
+          >{exportPartial ? `⬇ ${t("walletExportPartial")}` : `⬇ ${t("walletExport")}`}</button>
           {shareHref ? (
             <a
               href={shareHref}
@@ -96,8 +96,8 @@ export function PortfolioSummaryCard({
               rel="noopener noreferrer"
               onClick={() => trackAction("share")}
               className="flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 transition"
-              title="Share your clean portfolio card (rounded total, no address)"
-            >↗ Share</a>
+              title={t("walletShareTitle")}
+            >↗ {t("walletShare")}</a>
           ) : (
             <button
               type="button"
@@ -105,7 +105,7 @@ export function PortfolioSummaryCard({
               className="flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium cursor-not-allowed text-muted opacity-50"
               title={blockedTitle}
               aria-label={`Share unavailable: ${blockedTitle}`}
-            >↗ Share</button>
+            >↗ {t("walletShare")}</button>
           )}
         </div>
       </div>
@@ -139,7 +139,7 @@ export function PortfolioSummaryCard({
         </span>
         <span className="flex items-center gap-1">
           <span className="w-1.5 h-1.5 rounded-full bg-yellow-500"/>
-          {allChainCards.filter((c) => c.degraded).length} Partial
+          {allChainCards.filter((c) => c.degraded).length} {t("walletPartial")}
         </span>
       </div>
 

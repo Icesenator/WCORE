@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AnyAddress } from "@wcore/shared";
+import { useOptionalPreferences } from "@/components/PreferencesProvider";
 
 interface LinkedWallet {
   address: string;
@@ -20,6 +21,7 @@ export interface WalletManagerProps {
 }
 
 export function WalletManager({ wallets, onAdd, onRemove, connectedAddress }: WalletManagerProps) {
+  const fr = useOptionalPreferences()?.language === "fr";
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState("");
   const [addressError, setAddressError] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export function WalletManager({ wallets, onAdd, onRemove, connectedAddress }: Wa
     const trimmed = address.trim();
     if (!trimmed) return;
     if (!AnyAddress.safeParse(trimmed).success) {
-      setAddressError("Enter a valid EVM, Solana, Cosmos, or TON address.");
+      setAddressError(fr ? "Saisissez une adresse EVM, Solana, Cosmos ou TON valide." : "Enter a valid EVM, Solana, Cosmos, or TON address.");
       return;
     }
     onAdd(trimmed, label.trim() || trimmed.slice(0, 10));
@@ -53,7 +55,7 @@ export function WalletManager({ wallets, onAdd, onRemove, connectedAddress }: Wa
           type="text"
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder="Label (optional)"
+          placeholder={fr ? "Nom (facultatif)" : "Label (optional)"}
           className="w-36 rounded-lg border border-border bg-card px-3 py-2 text-sm text-fg outline-none focus:border-accent"
           autoComplete="off"
         />
@@ -63,7 +65,7 @@ export function WalletManager({ wallets, onAdd, onRemove, connectedAddress }: Wa
           disabled={!address.trim()}
           className="rounded-lg bg-accent/20 px-4 py-2 text-sm font-medium text-accent transition hover:bg-accent/30 disabled:opacity-40"
         >
-          + Add
+          {fr ? "+ Ajouter" : "+ Add"}
         </button>
       </div>
       {addressError ? <p className="text-xs text-red-400">{addressError}</p> : null}
@@ -82,7 +84,7 @@ export function WalletManager({ wallets, onAdd, onRemove, connectedAddress }: Wa
                       <span className="text-xs text-muted inline-flex items-center gap-1">
                         {w.isCex ? "Exchange account" : w.label}
                         {isConnected ? (
-                          <span className="w-1.5 h-1.5 rounded-full bg-accent inline-block" title="Connected" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-accent inline-block" title={fr ? "Connecté" : "Connected"} />
                         ) : null}
                       </span>
                     ) : null}

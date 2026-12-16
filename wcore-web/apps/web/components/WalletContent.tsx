@@ -28,16 +28,17 @@ import { AllTokensTable } from "./AllTokensTable";
 import { getCexProviderMeta, parseCexWalletAddress, sortWalletResultsByValueDesc } from "@/lib/cex-display";
 import { trackFunnelEvent, type FunnelCampaign, type PortfolioAction } from "@/lib/funnel-analytics";
 
-function formatTimeAgo(ms: number): string {
+function formatTimeAgo(ms: number, lang: "en" | "fr" = "en"): string {
   const sec = Math.round((Date.now() - ms) / 1000);
-  if (sec < 10) return "just now";
-  if (sec < 60) return `${sec}s ago`;
+  const fr = lang === "fr";
+  if (sec < 10) return fr ? "à l'instant" : "just now";
+  if (sec < 60) return fr ? `il y a ${sec} s` : `${sec}s ago`;
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
+  if (min < 60) return fr ? `il y a ${min} min` : `${min}m ago`;
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
+  if (hr < 24) return fr ? `il y a ${hr} h` : `${hr}h ago`;
   const d = Math.floor(hr / 24);
-  return `${d}d ago`;
+  return fr ? `il y a ${d} j` : `${d}d ago`;
 }
 
 export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains, deepScan, customTokens: ct, walletLabels, campaign }: {
@@ -55,7 +56,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
   );
   const linkedSet = new Set((linkedAddrs ?? []).map((a) => a.toLowerCase()));
   const [enabledAddresses, setEnabledAddresses] = useState<string[]>([...addresses]);
-  const { formatValue, t } = usePreferences();
+  const { formatValue, t, language } = usePreferences();
   const { address: walletAddress, authStep } = useWallet();
   const connectedAddress = authStep === "authenticated" ? walletAddress : null;
   const { contractsByChain, withdrawingId, withdrawCreator, withdrawPlatform } = useGmContracts(connectedAddress);
@@ -137,11 +138,11 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
   // Update time-ago display every 30s after a scan completes
   useEffect(() => {
     if (scanOrch.lastScanCompleteTime === 0) { setTimeAgo(""); return; }
-    const update = () => setTimeAgo(formatTimeAgo(scanOrch.lastScanCompleteTime));
+    const update = () => setTimeAgo(formatTimeAgo(scanOrch.lastScanCompleteTime, language));
     update();
     const timer = setInterval(update, 30_000);
     return () => clearInterval(timer);
-  }, [scanOrch.lastScanCompleteTime]);
+  }, [scanOrch.lastScanCompleteTime, language]);
 
   // Re-apply scam adjustments when admin overrides change (cross-component event)
   const [scamVersion, setScamVersion] = useState(0);
@@ -334,7 +335,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                 }`}
               >
                 <span className="opacity-60">&#x1F517;</span>
-                <span>{chainFilterActive ? `${chainFilter.length} chain${chainFilter.length > 1 ? "s" : ""}` : "All chains"}</span>
+                <span>{chainFilterActive ? `${chainFilter.length} chain${chainFilter.length > 1 ? "s" : ""}` : t("walletAllChains")}</span>
                 <span className="text-[9px] opacity-50">{chainDropdownOpen ? "▲" : "▼"}</span>
               </button>
               {chainDropdownOpen ? (
@@ -342,7 +343,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                   <div className="sticky top-0 bg-card border-b border-border/50 px-2 py-1.5">
                     <input
                       type="text"
-                      placeholder="Filter chains..."
+                      placeholder={t("walletFilterChains")}
                       value={chainSearch}
                       onChange={e => setChainSearch(e.target.value)}
                       className="w-full rounded border border-border/60 bg-bg px-2 py-1 text-[11px] text-fg placeholder:text-muted/50 outline-none focus:border-accent/50"
@@ -382,7 +383,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
             <div className="relative">
               <input
                 type="text"
-                placeholder="Search asset..."
+                placeholder={t("walletSearchAsset")}
                 value={assetFilter}
                 onChange={e => setAssetFilter(e.target.value)}
                 className="rounded-lg border border-border/60 bg-transparent px-2.5 py-1.5 text-xs text-fg placeholder:text-muted/50 outline-none focus:border-accent/50 w-28 sm:w-36"

@@ -1,6 +1,7 @@
 "use client";
 import { getApiUrl } from "@/lib/api";
 import { useState, useEffect, useMemo, type ChangeEvent } from "react";
+import { useOptionalPreferences } from "@/components/PreferencesProvider";
 
 const API_URL = getApiUrl();
 
@@ -20,6 +21,8 @@ export interface ChainSelectorProps {
 export function ChainSelector({ selected, onChange }: ChainSelectorProps) {
   const [allChains, setAllChains] = useState<ChainInfo[]>([]);
   const [search, setSearch] = useState("");
+  const prefs = useOptionalPreferences();
+  const t = (key: string, fallback: string) => prefs?.t(key) ?? fallback;
 
   useEffect(() => {
     fetch(API_URL + "/api/chains")
@@ -78,13 +81,13 @@ export function ChainSelector({ selected, onChange }: ChainSelectorProps) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <label className="text-xs text-muted">Chains ({selected.length}/{allChains.length || 0})</label>
+        <label className="text-xs text-muted">{t("chains", "Chains")} ({selected.length}/{allChains.length || 0})</label>
         <div className="flex items-center gap-1.5">
           <button type="button" onClick={toggleDefault} className="rounded-md border border-border bg-bg px-2 py-0.5 text-[10px] font-medium text-muted hover:text-fg hover:border-accent/30 transition">
-            {topAllSelected ? "Deselect default" : "Default"}
+            {topAllSelected ? t("chainsDeselectDefault", "Deselect default") : t("chainsDefault", "Default")}
           </button>
           <button type="button" onClick={toggleAll} className="rounded-md border border-border bg-bg px-2 py-0.5 text-[10px] font-medium text-muted hover:text-fg hover:border-accent/30 transition">
-            {allSelected ? "Deselect all" : "All"}
+            {allSelected ? t("chainsDeselectAll", "Deselect all") : t("chainsAll", "All")}
           </button>
         </div>
       </div>
@@ -93,7 +96,7 @@ export function ChainSelector({ selected, onChange }: ChainSelectorProps) {
         type="text"
         value={search}
         onChange={(e: ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-        placeholder="Search chains..."
+        placeholder={t("searchChains", "Search chains...")}
         className="w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg outline-none focus:border-accent"
         autoComplete="off"
       />

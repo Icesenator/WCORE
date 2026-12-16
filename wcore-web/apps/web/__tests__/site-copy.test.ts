@@ -22,7 +22,9 @@ function registryChainCount(): number {
 }
 
 test("public site copy advertises selected DeFi coverage without stale claims", () => {
-  const home = source("app/page.tsx");
+  // Le texte de l'accueil vit dans lib/i18n.ts (FR et EN) ; la page et HomeHero n'en gardent que les cles.
+  const home = [source("app/page.tsx"), source("app/HomeHero.tsx")].join("\n");
+  const homeCopy = source("lib/i18n.ts");
   const homeClient = source("app/HomePageClient.tsx");
   const about = source("app/about/page.tsx");
   const layout = source("app/layout.tsx");
@@ -30,8 +32,10 @@ test("public site copy advertises selected DeFi coverage without stale claims", 
   const welcome = source("components/WelcomeModal.tsx");
   const all = [home, homeClient, about, layout, footer, welcome].join("\n");
 
-  assert.match(home, /Selected DeFi positions/);
-  assert.match(homeClient, /Compound V3 collateral and debt/);
+  assert.match(home, /t\("homeDefi"\)/);
+  assert.match(homeCopy, /homeDefi: \{ en: "Selected DeFi positions", fr: "Positions DeFi sélectionnées" \}/);
+  assert.match(homeClient, /t\("homeDefiBody"\)/);
+  assert.match(homeCopy, /Compound V3 collateral and debt/);
   assert.match(about, /Selected DeFi positions/);
   assert.match(about, /Coinbase, Kraken and OKX/);
   const chains = registryChainCount();

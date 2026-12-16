@@ -156,16 +156,16 @@ test.describe("Scan Flow — Home Page", () => {
     await mockChainsApi(page);
     await page.goto(WEB);
 
-    // Advanced section is visible by default (showAdvanced=true)
-    await expect(page.getByText(/Deep scan recent blocks/i)).toBeVisible();
-    await expect(page.getByText("Add another wallet")).toBeVisible();
+    // Advanced section is collapsed by default (showAdvanced=false): the address field stays the first thing seen
+    await expect(page.getByText("Add another wallet")).not.toBeVisible();
 
-    // Collapse it
+    // Expand it
     const toggle = page.getByRole("button", { name: /chains, wallets/ });
     await toggle.click();
+    await expect(page.getByText("Add another wallet")).toBeVisible();
 
-    // Verify advanced options are now hidden
-    await expect(page.getByText(/Deep scan recent blocks/i)).not.toBeVisible();
+    // Collapse it again
+    await toggle.click();
     await expect(page.getByText("Add another wallet")).not.toBeVisible();
   });
 

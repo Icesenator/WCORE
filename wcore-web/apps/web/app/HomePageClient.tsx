@@ -47,7 +47,7 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
   const { address: connectedAddress, authStep } = useWallet();
   const authenticatedCexAddress = authStep === "authenticated" ? connectedAddress : null;
   const { isConnected } = useAccount();
-  const { formatValue } = usePreferences();
+  const { formatValue, t } = usePreferences();
   const [address, setAddress] = useState("");
   const [addressLabel, setAddressLabel] = useState("");
   const [chains, setChains] = useState<string[]>([...DEFAULT_CHAINS]);
@@ -59,7 +59,7 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
   const [scansLeft, setScansLeft] = useState<number | null>(null);
   const [referralCode, setReferralCode] = useState<string | null>(null);
   const [showWelcome, setShowWelcome] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const welcomeCheckedRef = useRef(false);
   const landingTrackedRef = useRef(false);
   const cexRequestIdRef = useRef(0);
@@ -298,7 +298,7 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
   return (
     <>
       <section className="rounded-2xl border border-border bg-card p-6 sm:p-8">
-        <p className="text-center text-sm text-muted mb-4">Paste a public address to get started</p>
+        <p className="text-center text-sm text-muted mb-4">{t("homePaste")}</p>
 
         <form onSubmit={onSubmit} className="space-y-4">
           {connectedAddress ? (
@@ -319,7 +319,7 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
           <div className="flex gap-2 flex-wrap sm:flex-nowrap">
             <input
               id="address"
-              aria-label="Public wallet address"
+              aria-label={t("homeAddressAria")}
               type="text"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
@@ -330,15 +330,15 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
             />
             <input
               type="text"
-              aria-label="Wallet label (optional)"
+              aria-label={t("homeLabelAria")}
               value={addressLabel}
               onChange={(e) => setAddressLabel(e.target.value)}
-              placeholder="Label (optional)"
+              placeholder={t("homeLabelPlaceholder")}
               className="flex-1 sm:flex-none sm:w-36 min-w-0 rounded-xl border border-border bg-bg px-3 py-4 text-fg text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/40 placeholder:text-muted"
               autoComplete="off"
             />
             <button type="submit" className="rounded-xl bg-accent px-8 py-4 font-bold text-bg hover:opacity-90 transition shrink-0 text-base disabled:opacity-60">
-              Scan
+              {t("homeScan")}
             </button>
           </div>
 
@@ -346,10 +346,10 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
 
           <div className="flex items-center justify-center gap-4 text-xs text-muted">
             <button type="button" onClick={() => setShowAdvanced(!showAdvanced)} className="hover:text-fg transition">
-              {showAdvanced ? "▲ " : "▼ "}chains, wallets &amp; options
+              {showAdvanced ? "▲ " : "▼ "}{t("homeOptions")}
             </button>
             {scansLeft != null ? (
-              <span>{scansLeft} scans left today</span>
+              <span>{scansLeft} {t("homeScansLeft")}</span>
             ) : null}
           </div>
 
@@ -357,7 +357,7 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
             <div className="space-y-4 pt-2 border-t border-border/50">
               <ChainSelector selected={chains} onChange={handleChainsChange} />
               <div className="space-y-1.5">
-                <label className="text-xs text-muted">Add another wallet</label>
+                <label className="text-xs text-muted">{t("homeAddWallet")}</label>
                 <WalletManager wallets={[...linkedWallets, ...cexWallets]} onAdd={addWallet} onRemove={removeWallet} connectedAddress={connectedAddress} />
               </div>
             </div>
@@ -369,12 +369,12 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
 
       {recentScans.length > 0 ? (
         <div className="mt-10 rounded-lg border border-border bg-card p-5">
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">Recent Scans</p>
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">{t("recentScans")}</p>
           <div className="space-y-2">
             {recentScans.map((s, i) => (
               <div key={i} className="flex items-center justify-between rounded border border-border/60 bg-bg/30 px-3 py-2 text-sm">
                 <span className="text-muted text-xs">{new Date(s.createdAt).toLocaleDateString()}</span>
-                <span className="text-xs">{s.chains.length} chains &middot; {s.tokenCount} tokens</span>
+                <span className="text-xs">{t("recentScansCount").replace("{c}", String(s.chains.length)).replace("{t}", String(s.tokenCount))}</span>
                 <span className="font-mono text-sm font-semibold">{formatValue(s.totalEur)}</span>
               </div>
             ))}
@@ -382,33 +382,33 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
         </div>
       ) : null}
 
-      <div className="mt-10 grid gap-x-8 gap-y-6 lg:grid-cols-[1.4fr_1fr]" aria-label="Portfolio tools">
+      <div className="mt-10 grid gap-x-8 gap-y-6 lg:grid-cols-[1.4fr_1fr]" aria-label={t("homeToolsAria")}>
         <div className="border-t border-border py-5">
           <span aria-hidden="true" className="mb-2 block text-accent">↗</span>
-          <h3 className="text-sm font-semibold mb-1">Track {coverage.chainConfigCount} chains</h3>
+          <h3 className="text-sm font-semibold mb-1">{t("homeTrackTitle").replace("{n}", String(coverage.chainConfigCount))}</h3>
           <p className="text-xs text-muted leading-relaxed">
-            Paste any public EVM, Solana, Cosmos or TON address. Automatic VM detection, real-time pricing from 5 sources (DefiLlama, DexScreener, GeckoTerminal, Jupiter, CoinGecko), multi-wallet linking, custom tokens and CSV export. Unavailable chains are auto-skipped to keep scans fast and accurate.
+            {t("homeTrackBody")}
           </p>
         </div>
         <div className="border-t border-border py-5">
           <span aria-hidden="true" className="mb-2 block text-accent">↔</span>
-          <h3 className="text-sm font-semibold mb-1">Selected DeFi positions</h3>
+          <h3 className="text-sm font-semibold mb-1">{t("homeDefi")}</h3>
           <p className="text-xs text-muted leading-relaxed">
-            Track Compound V3 collateral and debt, WCT, Chainbase and selected staked assets. Net values stay signed, while [Flex] and [Lock] show current liquidity.
+            {t("homeDefiBody")}
           </p>
         </div>
         <div className="border-t border-border py-5">
           <span aria-hidden="true" className="mb-2 block text-accent">≡</span>
-          <h3 className="text-sm font-semibold mb-1">CEX holdings in one view</h3>
+          <h3 className="text-sm font-semibold mb-1">{t("homeCexTitle")}</h3>
           <p className="text-xs text-muted leading-relaxed">
-            Link your own read-only API keys for Binance, Bitpanda, Bitfinex, Bybit, Coinbase, Kraken and OKX in Profile. Balances and valuations land in the same scan summary as your on-chain wallets. Spot, Earn, staking, commodities and stocks are all priced without ever leaving your browser.
+            {t("homeCexBody")}
           </p>
         </div>
         <div className="border-t border-border py-5">
           <span aria-hidden="true" className="mb-2 block text-accent">→</span>
-          <h3 className="text-sm font-semibold mb-1">On-chain GM</h3>
+          <h3 className="text-sm font-semibold mb-1">{t("homeGmTitle")}</h3>
           <p className="text-xs text-muted leading-relaxed">
-            Say GM across {coverage.gmEnabledChainCount} supported chains. Deploy your own GM contract, earn 50% creator revenue per GM, withdraw anytime. Per-chain streaks, leaderboard, referrals and 1-click daily GM.
+            {t("homeGmBody").replace("{n}", String(coverage.gmEnabledChainCount))}
           </p>
         </div>
       </div>

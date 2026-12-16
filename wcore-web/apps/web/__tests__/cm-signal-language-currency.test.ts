@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TRANSLATIONS, defaultLanguage } from "../lib/i18n";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { bubbleMoney, formatBubblePrice, formatCompactMoney } from "../lib/market-bubbles";
 
 // Signal WCORE CM du 11/12 : infobulles en francais dans l'interface anglaise, et « $ » sans effet sur Crypto Bubbles.
@@ -13,6 +15,16 @@ test("without a stored choice, the language follows the browser: fr only for a F
   assert.equal(defaultLanguage([]), "en");
   assert.equal(defaultLanguage(undefined), "en");
   assert.equal(defaultLanguage([undefined, "fr-CA"]), "fr");
+});
+
+// Revue Grok de la PR 305 : le premier rendu serveur sortait en francais pour tout visiteur.
+test("the server-rendered language is English, matching <html lang> and the no-browser default", () => {
+  const provider = readFileSync(join(__dirname, "../components/PreferencesProvider.tsx"), "utf8");
+  const layout = readFileSync(join(__dirname, "../app/layout.tsx"), "utf8");
+  assert.match(provider, /useState<Language>\("en"\)/);
+  assert.doesNotMatch(provider, /useState<Language>\("fr"\)/);
+  assert.match(layout, /<html lang="en"/);
+  assert.equal(defaultLanguage(undefined), "en");
 });
 
 test("the Refresh All tooltip has its own translation, never French with an English suffix", () => {

@@ -16,7 +16,8 @@ const registryIdentities = Array.from(
     const key = source.match(/\bkey\s*:\s*["']([^"']+)["']/)?.[1];
     const id = source.match(/\bCHAIN_ID\s*:\s*["']?(0x[\da-f]+|\d+)/i)?.[1];
     if (!key) throw new Error(`Missing generated chain key: ${file}`);
-    return [entryKey, key, id ?? ""];
+    // Same form as RETIRED_CHAINS: a decimal chain id (a hex CHAIN_ID such as 0x0504 becomes 1284).
+    return [entryKey, key, id ? String(Number(id)) : ""];
   },
 );
 if (!registryIdentities.length) throw new Error("Empty generated chain registry");

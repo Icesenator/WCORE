@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { Ellipsis } from "lucide-react";
 import { type Currency, type Language, usePreferences } from "./PreferencesProvider";
 
 const PRIMARY_CURRENCIES: Currency[] = ["USD", "EUR"];
@@ -12,7 +13,7 @@ const LANGUAGES: { value: Language; label: string }[] = [
 ];
 
 export function SettingsBar() {
-  const { currency, setCurrency, language, setLanguage } = usePreferences();
+  const { currency, setCurrency, language, setLanguage, t } = usePreferences();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
 
@@ -55,9 +56,10 @@ export function SettingsBar() {
                     ? "bg-accent/20 text-accent font-semibold"
                     : "bg-card text-muted hover:text-fg"
                 }`}
-                title="More currencies"
+                title={t("moreCurrencies")}
+                aria-label={t("moreCurrencies")}
               >
-                {!isPrimary ? currency : "···"}
+                {!isPrimary ? currency : <Ellipsis className="inline-block h-3.5 w-3.5" aria-hidden="true" />}
               </button>
               {moreOpen ? (
                 <div className="absolute top-full right-0 mt-1 rounded border border-border bg-card shadow-lg z-50 py-1 min-w-[64px]">

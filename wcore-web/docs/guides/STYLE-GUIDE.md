@@ -24,6 +24,7 @@ Définis dans `app/globals.css` et exposés par `tailwind.config.ts`.
 Règles :
 - **L'accent est rare.** Une seule action principale pleine (`bg-accent`) par écran. Ailleurs : contour ou texte accent.
 - **Texte sur l'accent : toujours `text-bg`** (contraste 10,0). Jamais `text-white` (2,0, illisible).
+- **Texte blanc** seulement sur un fond qui lui donne au moins 4,5 : `bg-red-600` (4,8) oui, `bg-red-500` (3,8) non, bleu de marque X `#1DA1F2` (2,8) non.
 - **Pas d'opacité sur un texte qui porte une information.** `text-muted/60` tombe à 2,8 et `text-muted/50` à 2,3 :
   sous le minimum de 4,5. L'opacité réduite est réservée aux éléments désactivés et aux décorations.
 - Pas de couleur en dur (`#rrggbb`) dans les composants, sauf les logos et couleurs de marque des chaînes
@@ -63,6 +64,7 @@ accompagne un mot (« Partiel », « Fermée ») ou une icône, pour les daltoni
 - Rayon : `rounded-lg` pour cartes, boutons, champs ; `rounded-full` pour pastilles, badges et points d'état seulement.
   Pas de nouveau `rounded-xl` ni `rounded-2xl`.
 - Profondeur : bordure `border-border` sur fond `card`. **Pas d'ombre, pas de lueur, pas de dégradé.**
+- Animation : `.animate-scan` (`app/globals.css`, point qui balaie la bannière de scan) est un indicateur de progression, donc permise ; sa lueur (`shadow-[0_0_8px_…]`) ne l'est pas.
 - Espacements : multiples de 4 px de Tailwind ; `p-4` ou `p-5` dans une carte, `gap-2` entre boutons, `gap-4` entre
   cartes, `space-y-6` entre sections.
 
@@ -108,7 +110,8 @@ Pas de caractères Unicode (↗ ↔ ＝ →) ni d'emojis comme icônes de foncti
 
 ## 5. Textes et langue
 
-- Tout texte visible passe par `t("clé")` (`lib/i18n.ts`, FR et EN). Pas de texte en dur dans un composant.
+- Tout texte visible passe par `t("clé")` (`lib/i18n.ts`, FR et EN). Pas de texte en dur dans un composant, ni de dictionnaire local ou de ternaire `fr ? … : …`.
+- Le rendu serveur est en anglais (`<html lang="en">`, état initial `en` de `PreferencesProvider`) ; la langue choisie s'applique au montage. Ne jamais remettre un état initial `fr` : tout visiteur verrait d'abord du français.
 - Un composant qui peut s'afficher sans fournisseur de préférences utilise `useOptionalPreferences()` et retombe sur
   l'anglais.
 - Pas de citation anglaise brute dans la version française : on résume en français et on met le lien vers la source.
@@ -141,8 +144,11 @@ Florian.
 | États en `yellow`/`orange` au lieu d'`amber` | ~100 classes | aligner sur `amber` |
 | États en `green` au lieu d'`emerald` | ~30 classes | aligner sur `emerald` |
 | `text-muted/40` à `/70` sur du texte informatif | 11 | `text-muted` plein |
+| `rounded-xl` (25) et `rounded-2xl` (4) | 29 | `rounded-lg` |
 | `text-accent-foreground` (classe inexistante, ignorée) | 3 | `text-bg` |
-| `bg-accent text-white` (contraste 2,0) | 1 | `text-bg` |
+| `text-white` sous 4,5 de contraste : sur accent (`leaderboard/PeriodSelector`, 2,0), sur `bg-red-500` (`NotificationsBell`, 3,8), sur le bleu X (`ProfileClient`, `WelcomeModal`, 2,8) ; pastilles de `TokenIcon` sur couleur générée (3 cas, à mesurer) | 7 | `text-bg` sur accent, fond plus sombre ailleurs |
+| Lueur sur l'indicateur de scan (`ScanProgressBanner`) | 1 | retirer l'ombre |
+| Textes hors `t()` : dictionnaire local dans `MyGroups`, ternaires dans `WalletManager` | 2 composants | clés dans `lib/i18n.ts` |
 | Flèches Unicode comme icônes (accueil, page portefeuille) | plusieurs | mot seul, puis jeu d'icônes |
 | Textes encore en anglais en FR (menu latéral, badges, erreurs de scan) | plusieurs | clés i18n |
 

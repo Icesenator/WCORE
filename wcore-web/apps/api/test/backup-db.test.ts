@@ -1,15 +1,43 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { BACKUP_MODELS, collectBackup, serializeBackup } = require("../backup-db.cjs") as {
+const { BACKUP_MODELS, collectBackup, serializeBackup, latestBackupAgeMs, shouldSkipBackup, FRESH_BACKUP_MAX_AGE_MS } = require("../backup-db.cjs") as {
   BACKUP_MODELS: string[];
   collectBackup: (client: Record<string, unknown>) => Promise<{ tables: Record<string, unknown[]> }>;
   serializeBackup: (backup: unknown) => string;
+  latestBackupAgeMs: (outDir: string, now?: number) => number | null;
+  shouldSkipBackup: (outDir: string, opts?: { now?: number; force?: boolean }) => boolean;
+  FRESH_BACKUP_MAX_AGE_MS: number;
 };
+
+test("backup is skipped only when a JSON backup younger than 20 h exists", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wcore-backup-test-"));
+  try {
+    const now = Date.UTC(2026, 11, 18, 6, 30);
+    assert.equal(latestBackupAgeMs(join(dir, "missing")), null);
+    assert.equal(shouldSkipBackup(dir, { now }), false, "empty folder: back up");
+    const old = join(dir, "wcore-backup-2026-12-12T06-11-28-057Z.json");
+    writeFileSync(old, "{}");
+    utimesSync(old, new Date(now - 6 * 86400000), new Date(now - 6 * 86400000));
+    writeFileSync(join(dir, "wcore-backup-2026-12-18T01-00-00-000Z.json.tmp"), "{}");
+    assert.equal(shouldSkipBackup(dir, { now }), false, "old backup and leftover .tmp: back up");
+    const fresh = join(dir, "wcore-backup-2026-12-18T01-00-00-000Z.json");
+    writeFileSync(fresh, "{}");
+    utimesSync(fresh, new Date(now - 4.5 * 3600000), new Date(now - 4.5 * 3600000));
+    assert.equal(latestBackupAgeMs(dir, now), 4.5 * 3600000);
+    assert.equal(shouldSkipBackup(dir, { now }), true, "backup at 2 h, logon at 6 h 30: skip");
+    assert.equal(shouldSkipBackup(dir, { now, force: true }), false, "--force: back up");
+    assert.equal(shouldSkipBackup(dir, { now: now + FRESH_BACKUP_MAX_AGE_MS }), false, "20 h later: back up");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("JSON backup writes BIGINT columns (kraken_call_state) as exact text", () => {
   const out = JSON.parse(serializeBackup({ tables: { krakenCallState: [{ keyId: "kraken:x", lastNonce: 9007199254740993n, leaseUntilMs: null }] } }));

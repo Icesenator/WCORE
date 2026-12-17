@@ -61,7 +61,7 @@ export function PortfolioSummaryCard({
         <div>
           <div className="flex items-baseline gap-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">{t("portfolio")}</p>
-            {timeAgo ? <span className="text-[10px] text-muted/60">{t("walletUpdated")} {timeAgo}</span> : null}
+            {timeAgo ? <span className="text-[11px] text-muted">{t("walletUpdated")} {timeAgo}</span> : null}
           </div>
           <p className="mt-1 text-3xl font-bold">{formatValue(totalEur)}</p>
         </div>
@@ -112,19 +112,19 @@ export function PortfolioSummaryCard({
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
         <div className="rounded-lg border border-border/60 bg-bg/30 px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wider text-muted">{t("wallets")}</p>
+          <p className="text-[11px] uppercase tracking-wider text-muted">{t("wallets")}</p>
           <p className="text-lg font-bold text-fg">{addresses.length}</p>
         </div>
         <div className="rounded-lg border border-border/60 bg-bg/30 px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wider text-muted">{t("chains")}</p>
+          <p className="text-[11px] uppercase tracking-wider text-muted">{t("chains")}</p>
           <p className="text-lg font-bold text-fg">{uniqueChains}</p>
         </div>
         <div className="rounded-lg border border-border/60 bg-bg/30 px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wider text-muted">{t("tokens")}</p>
+          <p className="text-[11px] uppercase tracking-wider text-muted">{t("tokens")}</p>
           <p className="text-lg font-bold text-fg">{totalTokens}</p>
         </div>
         <div className="rounded-lg border border-border/60 bg-bg/30 px-3 py-2">
-          <p className="text-[10px] uppercase tracking-wider text-muted">Scan</p>
+          <p className="text-[11px] uppercase tracking-wider text-muted">Scan</p>
           <p className="text-lg font-bold text-fg">{deepScan ? "Deep" : "Standard"}</p>
         </div>
       </div>

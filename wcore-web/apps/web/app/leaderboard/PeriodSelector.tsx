@@ -21,7 +21,7 @@ export function PeriodSelector({ active }: { active: PeriodKey }) {
             scroll={false}
             className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
               isActive
-                ? "bg-accent text-white"
+                ? "bg-accent text-bg"
                 : "border border-border bg-card text-muted hover:text-fg"
             }`}
           >

@@ -46,7 +46,7 @@ export function WelcomeModal({ coverage, referralCode, onClose }: WelcomeModalPr
               href="https://x.com/intent/follow?screen_name=wcorexyz"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 rounded-lg bg-[#1DA1F2] px-4 py-2.5 text-center text-xs font-semibold text-white hover:opacity-90 transition"
+              className="flex-1 rounded-lg bg-[#1DA1F2] px-4 py-2.5 text-center text-xs font-semibold text-bg hover:opacity-90 transition"
             >
               Follow @WCORExyz
             </a>

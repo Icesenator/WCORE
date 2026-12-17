@@ -45,7 +45,7 @@ export function GmContractsPanel({
           <span className="text-sm text-accent font-semibold">
             {withdrawable.length} {withdrawable.length === 1 ? "contract" : "contracts"} with withdrawable tips
           </span>
-          <span className="text-[10px] text-muted">50% of each GM tip goes to you</span>
+          <span className="text-[11px] text-muted">50% of each GM tip goes to you</span>
         </div>
       ) : null}
 
@@ -64,11 +64,11 @@ export function GmContractsPanel({
                 <ChainIcon chainKey={c.chainKey.toUpperCase()} size="sm" />
                 <span className="text-xs font-semibold truncate">{chainLabel}</span>
                 {c.role === "platform" ? (
-                  <span className="shrink-0 rounded bg-yellow-400/10 px-1 py-0.5 text-[9px] text-yellow-400">PLATFORM</span>
+                  <span className="shrink-0 rounded bg-yellow-400/10 px-1 py-0.5 text-[11px] text-yellow-400">PLATFORM</span>
                 ) : null}
               </div>
 
-              <div className="font-mono text-[9px] text-muted truncate">
+              <div className="font-mono text-[11px] text-muted truncate">
                 {explorerUrl ? (
                   <a
                     href={explorerUrl}

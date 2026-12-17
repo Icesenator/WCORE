@@ -71,7 +71,7 @@ export function SharedScanClient() {
                 <div className="flex items-center gap-2">
                   <h3 className="font-semibold text-sm">{chain.chainName}</h3>
                   <VmBadge vm={chain.vm as "EVM" | "SVM" | "COSMOS"} />
-                  {chain.degraded ? <span className="text-[10px] text-yellow-400">[DEGRADED]</span> : null}
+                  {chain.degraded ? <span className="text-[11px] text-yellow-400">[DEGRADED]</span> : null}
                 </div>
                 <span className="font-mono text-sm font-semibold">{formatValue(chain.totals.valueEur)}</span>
               </div>

@@ -165,10 +165,10 @@ export function SupportClient() {
                 <div key={ticket.id} className="rounded border border-border/60 bg-bg/30 p-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div>
-                      <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded ${ticket.type === "bug" ? "bg-red-900/30 text-red-300" : "bg-blue-900/30 text-blue-300"}`}>
+                      <span className={`text-[11px] uppercase font-semibold px-1.5 py-0.5 rounded ${ticket.type === "bug" ? "bg-red-900/30 text-red-300" : "bg-blue-900/30 text-blue-300"}`}>
                         {ticket.type}
                       </span>
-                      <span className={`ml-2 text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded ${
+                      <span className={`ml-2 text-[11px] uppercase font-semibold px-1.5 py-0.5 rounded ${
                         ticket.status === "open" ? "bg-yellow-900/30 text-yellow-300" :
                         ticket.status === "in_progress" ? "bg-purple-900/30 text-purple-300" :
                         ticket.status === "resolved" ? "bg-green-900/30 text-green-300" :
@@ -218,7 +218,7 @@ export function SupportClient() {
                                 }).then(() => loadTickets());
                               }
                             }}
-                            className="rounded border border-border bg-bg px-1 py-0.5 text-[10px] text-fg outline-none"
+                            className="rounded border border-border bg-bg px-1 py-0.5 text-[11px] text-fg outline-none"
                           >
                             <option value="">Status...</option>
                             <option value="open">Open</option>
@@ -230,7 +230,7 @@ export function SupportClient() {
                             type="button"
                             onClick={() => handleUpdate(ticket.id)}
                             disabled={!response.trim() || updatingId === ticket.id}
-                            className="rounded bg-accent/20 px-2 py-0.5 text-[10px] font-medium text-accent hover:bg-accent/30 disabled:opacity-30 transition"
+                            className="rounded bg-accent/20 px-2 py-0.5 text-[11px] font-medium text-accent hover:bg-accent/30 disabled:opacity-30 transition"
                           >
                             {updatingId === ticket.id ? "..." : "Reply"}
                           </button>

@@ -158,14 +158,14 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
               ) : isCircuitOpen ? (
                 <span className="shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-xs font-bold uppercase text-red-200" title="Circuit breaker open — chain skipped to avoid wasting quota">⚡ CIRCUIT OPEN</span>
               ) : chain.degraded ? (
-                <span className="shrink-0 rounded bg-yellow-900/40 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-yellow-300">DEGRADED</span>
+                <span className="shrink-0 rounded bg-yellow-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-yellow-300">DEGRADED</span>
               ) : null}
             </div>
             <div className="flex items-center gap-2">
-              {cexProviderMeta ? <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">CEX</span> : <VmBadge vm={chain.vm} />}
+              {cexProviderMeta ? <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent">CEX</span> : <VmBadge vm={chain.vm} />}
                 {walletLabel ? <span className="text-xs text-muted">{walletLabel}</span> : null}
                 {!cexProviderMeta && cacheAgeLabel(chain.cachedAt) ? (
-                  <span className="text-[10px] text-muted" title={`Balances and prices observed at ${new Date(chain.cachedAt as string).toLocaleString()}; refresh the chain for a new scan`}>
+                  <span className="text-[11px] text-muted" title={`Balances and prices observed at ${new Date(chain.cachedAt as string).toLocaleString()}; refresh the chain for a new scan`}>
                     {cacheAgeLabel(chain.cachedAt)}
                   </span>
                 ) : null}
@@ -186,7 +186,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
             <button
               type="button"
               onClick={() => { setShowAddToken(!showAddToken); setCtError(""); setCtAdded(false); setNewCtContract(""); }}
-              className={`rounded border px-2 py-0.5 text-[10px] font-medium transition shrink-0 ${ctAdded ? "border-green-400/30 bg-green-400/5 text-green-400" : "border-blue-400/20 text-blue-400 hover:bg-blue-400/5"}`}
+              className={`rounded border px-2 py-0.5 text-[11px] font-medium transition shrink-0 ${ctAdded ? "border-green-400/30 bg-green-400/5 text-green-400" : "border-blue-400/20 text-blue-400 hover:bg-blue-400/5"}`}
               title="Add a custom token contract"
               aria-label="Add custom token"
             >
@@ -194,7 +194,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
             </button>
           ) : null}
                 {totalErrors > 0 ? (
-                <button onClick={() => setShowDiag(!showDiag)} className="text-[10px] text-muted hover:text-fg transition">
+                <button onClick={() => setShowDiag(!showDiag)} className="text-[11px] text-muted hover:text-fg transition">
                   {showDiag ? t("hide") : `${totalErrors} ${totalErrors > 1 ? t("errors") : t("error")}`}
                 </button>
               ) : null}
@@ -217,7 +217,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
             ) : (
               getGmWindDown(chainKeyLower) ? (
                 <span
-                  className="rounded border border-yellow-400/20 bg-yellow-400/5 px-2 py-0.5 text-[10px] font-medium text-yellow-400/80 shrink-0"
+                  className="rounded border border-yellow-400/20 bg-yellow-400/5 px-2 py-0.5 text-[11px] font-medium text-yellow-400/80 shrink-0"
                   title={gmDeployBlockedMessage(getGmWindDown(chainKeyLower)!)}
                 >
                   ⚠️ {getGmWindDown(chainKeyLower)!.chainKey} winding down {getGmWindDown(chainKeyLower)!.announcedShutdown}
@@ -227,7 +227,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                 type="button"
                 onClick={handleDeploy}
                 disabled={deploying}
-                className="rounded border border-yellow-400/30 px-2 py-0.5 text-[10px] font-medium text-yellow-400 hover:bg-yellow-400/10 transition shrink-0"
+                className="rounded border border-yellow-400/30 px-2 py-0.5 text-[11px] font-medium text-yellow-400 hover:bg-yellow-400/10 transition shrink-0"
                 title="Deploy a GM contract to unlock per-chain GM (~$0.10 fee)"
                 aria-label="Deploy GM contract for this chain"
               >
@@ -310,16 +310,16 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
             <details open>
               <summary className="text-yellow-300 cursor-pointer">RPC ({rpcErrors.length})</summary>
               {rpcErrors.slice(0, 5).map((e, i) => (
-                <p key={i} className="text-yellow-200/70 ml-3 break-all">{e.message}</p>
+                <p key={i} className="text-yellow-200 ml-3 break-all">{e.message}</p>
               ))}
-              {rpcErrors.length > 5 ? <p className="text-yellow-200/50 ml-3">+{rpcErrors.length - 5} more</p> : null}
+              {rpcErrors.length > 5 ? <p className="text-yellow-200 ml-3">+{rpcErrors.length - 5} more</p> : null}
             </details>
           ) : null}
           {priceErrors.length > 0 ? (
             <details>
               <summary className="text-orange-300 cursor-pointer">Pricing ({priceErrors.length})</summary>
               {priceErrors.slice(0, 5).map((e, i) => (
-                <p key={i} className="text-orange-200/70 ml-3 break-all">{e.message}</p>
+                <p key={i} className="text-orange-200 ml-3 break-all">{e.message}</p>
               ))}
             </details>
           ) : null}
@@ -327,7 +327,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
             <details>
               <summary className="text-muted cursor-pointer">Other ({otherErrors.length})</summary>
               {otherErrors.slice(0, 5).map((e, i) => (
-                <p key={i} className="text-muted/70 ml-3 break-all">{e.message}</p>
+                <p key={i} className="text-muted ml-3 break-all">{e.message}</p>
               ))}
             </details>
           ) : null}
@@ -347,7 +347,7 @@ export function VmBadge({ vm }: { vm: string }) {
     TON: "bg-cyan-900/30 text-cyan-300 border-cyan-500/30",
   };
   return (
-    <span className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${colors[vm] ?? "bg-border text-muted border-border"}`}>
+    <span className={`inline-block rounded border px-1.5 py-0.5 text-[11px] font-semibold uppercase ${colors[vm] ?? "bg-border text-muted border-border"}`}>
       {vm}
     </span>
   );

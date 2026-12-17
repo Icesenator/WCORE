@@ -107,7 +107,7 @@ export function Sidebar({ collapsed, onToggle, onClose, mobileOpen = false }: Si
         className="hidden sm:flex items-center justify-center w-full py-3 border-t border-border text-xs text-muted hover:text-fg hover:bg-bg transition shrink-0"
       >
         <span className={`transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`}>◀</span>
-        {!collapsed ? <span className="ml-2 text-[10px] text-muted/50">Ctrl+[</span> : null}
+        {!collapsed ? <span className="ml-2 text-[11px] text-muted">Ctrl+[</span> : null}
       </button>
     </aside>
   );

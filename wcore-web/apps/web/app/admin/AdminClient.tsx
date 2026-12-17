@@ -63,7 +63,7 @@ interface PricingAccuracy {
 function Stat({ label, value, color = "text-fg" }: { label: string; value: string; color?: string }) {
   return (
     <div className="rounded-lg border border-border bg-card p-3 text-center">
-      <p className="text-[10px] uppercase tracking-wider text-muted">{label}</p>
+      <p className="text-[11px] uppercase tracking-wider text-muted">{label}</p>
       <p className={`mt-1 text-lg font-bold ${color}`}>{value}</p>
     </div>
   );
@@ -73,7 +73,7 @@ function HistoryBar({ data, field, label, color }: { data: MetricHistory["snapsh
   const max = Math.max(1, ...data.map(d => Number(d[field]) || 0));
   return (
     <div>
-      <p className="text-[10px] text-muted mb-1">{label} <span className="font-semibold text-fg">{data.reduce((s, d) => s + (Number(d[field]) || 0), 0)}</span></p>
+      <p className="text-[11px] text-muted mb-1">{label} <span className="font-semibold text-fg">{data.reduce((s, d) => s + (Number(d[field]) || 0), 0)}</span></p>
       <div className="flex items-end gap-px h-12">
         {data.map((d, i) => {
           const val = Number(d[field]) || 0;
@@ -89,7 +89,7 @@ function HistoryBarRaw({ data, label, color }: { data: Array<{ v: number; t: str
   const max = Math.max(1, ...data.map(d => d.v));
   return (
     <div>
-      <p className="text-[10px] text-muted mb-1">{label} <span className="font-semibold text-fg">{data.reduce((s, d) => s + d.v, 0)}</span></p>
+      <p className="text-[11px] text-muted mb-1">{label} <span className="font-semibold text-fg">{data.reduce((s, d) => s + d.v, 0)}</span></p>
       <div className="flex items-end gap-px h-12">
         {data.map((d, i) => {
           const h = Math.max(2, (d.v / max) * 100);
@@ -291,7 +291,7 @@ export function AdminClient() {
                     <span className="text-muted">{tok.chain}</span>
                     <span className="font-semibold">{tok.symbol}</span>
                     <span className="text-muted truncate max-w-[120px]">{tok.name}</span>
-                    <span className="font-mono text-[10px] text-muted">{tok.contract.slice(0, 10)}...</span>
+                    <span className="font-mono text-[11px] text-muted">{tok.contract.slice(0, 10)}...</span>
                   </div>
                 ))}
               </div>
@@ -413,7 +413,7 @@ export function AdminClient() {
                 <HistoryBar data={history.snapshots} field="rpcErrors" label="RPC Errors" color="bg-red-400" />
                 <HistoryBar data={history.snapshots} field="pricingErrors" label="Price Errors" color="bg-orange-400" />
               </div>
-              <p className="text-[10px] text-muted mt-2">{history.count} snapshots · every 5min · 7d retention</p>
+              <p className="text-[11px] text-muted mt-2">{history.count} snapshots · every 5min · 7d retention</p>
             </div>
           ) : null}
 
@@ -432,7 +432,7 @@ export function AdminClient() {
             </div>
           </div>
 
-          <p className="text-center text-[10px] text-muted">WCORE v{data.version}</p>
+          <p className="text-center text-[11px] text-muted">WCORE v{data.version}</p>
         </div>
       )}
     </>
@@ -521,7 +521,7 @@ function FunnelTab({ rows, loading, error, range, onRangeChange, campaign, onCam
         </>
       )}
 
-      <p className="text-[10px] text-muted mt-4">Aggregated events, not unique users. Groups below 5 are suppressed for privacy.</p>
+      <p className="text-[11px] text-muted mt-4">Aggregated events, not unique users. Groups below 5 are suppressed for privacy.</p>
     </div>
   );
 }

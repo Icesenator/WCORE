@@ -75,7 +75,7 @@ export function ValueDistribution({ chains }: ValueDistributionProps) {
               return <div key={vm} className="h-full" style={{ width: `${pct}%`, backgroundColor: VM_COLORS[vm] ?? "#888" }} />;
             })}
           </div>
-          <div className="flex gap-4 text-[10px]">
+          <div className="flex gap-4 text-[11px]">
             {vmEntries.map(([vm, value]) => (
               <span key={vm} className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: VM_COLORS[vm] ?? "#888" }} />
@@ -101,7 +101,7 @@ export function ValueDistribution({ chains }: ValueDistributionProps) {
               <div className="flex-1 h-1 rounded-full bg-border overflow-hidden min-w-0">
                 <div className="h-full rounded-full" style={{ width: `${Math.max(pct, 0.5)}%`, backgroundColor: COLORS[i % COLORS.length] }} />
               </div>
-              <span className="text-[10px] text-muted shrink-0 tabular-nums w-8 text-right">{pct.toFixed(0)}%</span>
+              <span className="text-[11px] text-muted shrink-0 tabular-nums w-8 text-right">{pct.toFixed(0)}%</span>
             </div>
           );
         })}
@@ -127,7 +127,7 @@ export function ValueDistribution({ chains }: ValueDistributionProps) {
                 <div className="flex-1 h-1 rounded-full bg-border overflow-hidden min-w-0">
                   <div className="h-full rounded-full" style={{ width: `${Math.max(pct, 0.5)}%`, backgroundColor: COLORS[(i + 8) % COLORS.length] }} />
                 </div>
-                <span className="text-[10px] text-muted shrink-0 tabular-nums w-8 text-right">{pct.toFixed(0)}%</span>
+                <span className="text-[11px] text-muted shrink-0 tabular-nums w-8 text-right">{pct.toFixed(0)}%</span>
               </div>
             );
           })}

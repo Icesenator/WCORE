@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useState, useCallback, useEffect, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { TRANSLATIONS, defaultLanguage, type Language as Lang } from "@/lib/i18n";
 import { apiFetch } from "@/lib/api";
 
@@ -25,17 +25,31 @@ const EUR_TO_CROSS: Record<string, number> = { GBP: 0.85, CHF: 0.97, JPY: 164 };
 
 const LOCALES: Record<Currency, string> = { EUR: "fr-FR", USD: "en-US", GBP: "en-GB", CHF: "de-CH", JPY: "ja-JP" };
 
-const Ctx = createContext<Preferences | null>(null);
+/** current : preferences du lecteur ; initial : celles du rendu serveur (EUR, anglais, taux par defaut). */
+const Ctx = createContext<{ current: Preferences; initial: Preferences } | null>(null);
+
+const subscribeNothing = () => () => {};
+
+/**
+ * Pendant l'hydratation, y compris celle d'une zone Suspense hydratee apres le montage du fournisseur, un composant
+ * doit rendre exactement le HTML du serveur : il recoit les preferences initiales, puis React le re-rend avec celles
+ * du lecteur. Un composant monte plus tard (navigation) recoit directement celles du lecteur.
+ */
+function useHydrationSafe(ctx: { current: Preferences; initial: Preferences } | null): Preferences | null {
+  const hydrated = useSyncExternalStore(subscribeNothing, () => true, () => false);
+  if (!ctx) return null;
+  return hydrated ? ctx.current : ctx.initial;
+}
 
 export function usePreferences(): Preferences {
-  const ctx = useContext(Ctx);
-  if (!ctx) throw new Error("usePreferences must be inside PreferencesProvider");
-  return ctx;
+  const prefs = useHydrationSafe(useContext(Ctx));
+  if (!prefs) throw new Error("usePreferences must be inside PreferencesProvider");
+  return prefs;
 }
 
 /** Same as usePreferences, but null on the bare Bubbles pages (embed, popup), which have no provider. */
 export function useOptionalPreferences(): Preferences | null {
-  return useContext(Ctx);
+  return useHydrationSafe(useContext(Ctx));
 }
 
 const VALID_CURRENCIES: Currency[] = ["EUR", "USD", "GBP", "CHF", "JPY"];
@@ -103,8 +117,19 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     return TRANSLATIONS[key]?.[language] ?? key;
   }, [language]);
 
+  const initial = useMemo((): Preferences => {
+    const format = new Intl.NumberFormat(LOCALES.EUR, { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
+    return {
+      currency: "EUR", language: "en", setCurrency, setLanguage,
+      formatValue: (valueEur: number) => format.format(valueEur),
+      eurUsd: 1.08, fxRate: 1,
+      t: (key: string) => TRANSLATIONS[key]?.en ?? key,
+    };
+  }, [setCurrency, setLanguage]);
+  const current: Preferences = { currency, language, setCurrency, setLanguage, formatValue, eurUsd: eurUsdRate, fxRate: fxRates[currency] || 1, t };
+
   return (
-    <Ctx.Provider value={{ currency, language, setCurrency, setLanguage, formatValue, eurUsd: eurUsdRate, fxRate: fxRates[currency] || 1, t }}>
+    <Ctx.Provider value={{ current, initial }}>
       {children}
     </Ctx.Provider>
   );

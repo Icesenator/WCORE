@@ -113,3 +113,24 @@ test("an unavailable lifecycle source cannot silently exempt chains", (t) => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Sentinel failed: HTTP 503/);
 });
+
+test("a RETIRED chain whose Sentinel chainId is a string is still recognised", (t) => {
+  const row = { ...active, key: "GRAVITY", chainId: 1625, alive: 0, total: 1, endpoints: [{ ...bad, chainId: 127001, error: "chain_id_mismatch expected=1625 got=127001" }] };
+  const { report } = audit(t, [row], { chains: [{ chainKey: "gravity", chainId: "1625", status: "RETIRED" }] });
+  assert.equal(report.rows[0].known_retired, true);
+});
+
+test("only the ids of the RETIRED_CHAINS list exempt a chain, never another ids array", async () => {
+  const { retiredIdsFromSource } = await import("./chain-lifecycle-ids.mjs");
+  const source = [
+    "const OTHER = [{ ids: [\"ethereum\", \"1\"] }];",
+    "const RETIRED_CHAINS: ReadonlyArray<{ ids: readonly string[] }> = [",
+    "  { label: \"Superseed\", ids: [\"superseed\", \"5330\"] },",
+    "];",
+    "const LATER = [{ ids: [\"base\", \"8453\"] }];",
+  ].join("\n");
+  assert.deepEqual([...retiredIdsFromSource(source)].sort(), ["5330", "superseed"]);
+  assert.throws(() => retiredIdsFromSource("const OTHER = [{ ids: [\"1\"] }];"), /RETIRED_CHAINS list not found/);
+  const real = retiredIdsFromSource(fs.readFileSync(new URL("../packages/shared/src/chain-lifecycle.ts", import.meta.url), "utf8"));
+  assert.ok(real.has("superseed") && real.has("5330"));
+});

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { retiredIdsFromSource } from "./chain-lifecycle-ids.mjs";
 
 const apiUrl = (process.env.WCORE_API_URL || "https://api-production-b5bf.up.railway.app").replace(/\/$/, "");
 const adminToken = process.env.ADMIN_TOKEN || "";
@@ -9,12 +10,9 @@ const outText = process.env.CHAIN_AUDIT_TEXT || "C:/Users/strau/AppData/Local/Te
 if (!adminToken) throw new Error("ADMIN_TOKEN is required");
 
 // The public Sentinel API already exposes the verified lifecycle statuses.
-// Tombstones are not exposed there: read their JSON-compatible ids arrays locally,
-// without executing TypeScript or requiring dependencies in the Node-only CI job.
+// Tombstones are not exposed there: read the ids of the RETIRED_CHAINS list locally.
 const lifecycleSource = fs.readFileSync(new URL("../packages/shared/src/chain-lifecycle.ts", import.meta.url), "utf8");
-const retiredIds = new Set([...lifecycleSource.matchAll(/\bids:\s*(\[[^\]\r\n]*\])/g)]
-  .flatMap((match) => JSON.parse(match[1])));
-if (retiredIds.size === 0) throw new Error("No retired chain identifiers found in chain-lifecycle.ts");
+const retiredIds = retiredIdsFromSource(lifecycleSource);
 
 const [rpcResponse, chainlistResponse, sentinelResponse] = await Promise.all([
   fetch(`${apiUrl}/api/admin/chains/rpc-audit`, { headers: { "x-admin-token": adminToken } }),
@@ -29,13 +27,14 @@ if (!sentinelResponse.ok) throw new Error(`Sentinel failed: HTTP ${sentinelRespo
 const rpcAudit = await rpcResponse.json();
 const chainlist = await chainlistResponse.json();
 const sentinel = await sentinelResponse.json();
-const retiredChainIds = new Set(sentinel.chains.filter((chain) => chain.status === "RETIRED").map((chain) => chain.chainId));
-const chainlistById = new Map(chainlist.map((chain) => [chain.chainId, chain]));
+// Chain ids are compared as text: each source may give them as numbers or as strings.
+const retiredChainIds = new Set(sentinel.chains.filter((chain) => chain.status === "RETIRED").map((chain) => String(chain.chainId)));
+const chainlistById = new Map(chainlist.map((chain) => [String(chain.chainId), chain]));
 const rows = rpcAudit.rows.map((row) => {
-  const listed = chainlistById.get(row.chainId);
+  const listed = chainlistById.get(String(row.chainId));
   return {
     ...row,
-    known_retired: retiredChainIds.has(row.chainId) || retiredIds.has(String(row.chainId)) || retiredIds.has(row.key.toLowerCase()),
+    known_retired: retiredChainIds.has(String(row.chainId)) || retiredIds.has(String(row.chainId)) || retiredIds.has(row.key.toLowerCase()),
     chainlistName: listed?.name || null,
     removedFromChainlist: !listed,
     allDead: row.alive === 0,

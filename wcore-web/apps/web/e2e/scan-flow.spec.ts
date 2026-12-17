@@ -154,6 +154,8 @@ test.describe("Scan Flow — Home Page", () => {
   test("toggles advanced options (chains, wallets, deep scan)", async ({ page }) => {
     await mockAuthApi(page);
     await mockChainsApi(page);
+    let chainRequests = 0;
+    page.on("request", (r) => { if (r.url().endsWith("/api/chains")) chainRequests++; });
     await page.goto(WEB);
 
     // Le perimetre du scan reste visible, options repliees : nombre de chaines et selection par defaut
@@ -168,6 +170,9 @@ test.describe("Scan Flow — Home Page", () => {
     const toggle = page.getByRole("button", { name: /Change chains and wallets|Hide the options/ });
     await toggle.click();
     await expect(page.getByText("Add another wallet")).toBeVisible();
+    // Une seule requete /api/chains, partagee par le bandeau et le selecteur de chaines
+    await expect(page.getByPlaceholder(/Search chains/i)).toBeVisible();
+    expect(chainRequests).toBe(1);
 
     // Collapse it again
     await toggle.click();
@@ -243,11 +248,15 @@ test.describe("Scan Flow — Stored preferences", () => {
     await page.evaluate(() => localStorage.setItem("wcore_language", "fr"));
     errors.length = 0;
     await page.reload();
-    // Rechargement en largeur mobile : la zone Suspense de l accueil s y hydrate apres le fournisseur (cas reproduit).
+    // Rechargements en largeur mobile : la zone Suspense de l accueil s y hydrate souvent apres le fournisseur, deja en francais.
+    // Garde probabiliste (le moment de l hydratation ne se commande pas ici) : sur master, « Hydration failed » sortait a chaque passage
+    // dans le journal du serveur ; avec ces trois rechargements, ce test y echoue 3 fois sur 4 (0 sur 6 avec le correctif).
     await page.getByText(/Scan sur 15/).waitFor();
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.reload();
-    await page.waitForTimeout(3000);
+    for (let i = 0; i < 3; i++) {
+      await page.reload();
+      await page.waitForTimeout(2500);
+    }
     await expect(page.getByText(/Scan sur 15 chaînes sur \d+/)).toBeVisible();
     expect(errors.filter((text) => /hydrat/i.test(text))).toEqual([]);
   });

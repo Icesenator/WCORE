@@ -3,8 +3,10 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ChevronLeft } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { SentinelNotificationBell } from "@/components/SentinelNotificationBell";
+import { usePreferences } from "@/components/PreferencesProvider";
 
 const icons = {
   home: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
@@ -21,19 +23,19 @@ const icons = {
 };
 
 const NAV_LINKS = [
-  { href: "/", label: "Home", icon: "home" as const },
-  { href: "/profile", label: "Profile", icon: "user" as const },
-  { href: "/history", label: "History", icon: "clipboard" as const },
-  { href: "/cmc/crypto", label: "Market Cap Crypto", icon: "table" as const },
-  { href: "/cmc/crypto/bubbles", label: "Crypto Bubbles", icon: "bubbles" as const },
-  { href: "/cmc/stocks", label: "Market Cap Stock", icon: "table" as const },
-  { href: "/cmc/stocks/bubbles", label: "Stock Bubbles", icon: "bubbles" as const },
-  { href: "/gm", label: "GM", icon: "flame" as const },
-  { href: "/bridge", label: "Bridge", icon: "bridge" as const },
-  { href: "/leaderboard", label: "Leaderboard", icon: "trophy" as const },
-  { href: "/sentinel", label: "Chain Sentinel", icon: "shield" as const },
-  { href: "/support", label: "Support", icon: "messages" as const },
-  { href: "/about", label: "About", icon: "info" as const },
+  { href: "/", label: "Home", labelKey: "home" as const, icon: "home" as const },
+  { href: "/profile", label: "Profile", labelKey: "profile" as const, icon: "user" as const },
+  { href: "/history", label: "History", labelKey: "history" as const, icon: "clipboard" as const },
+  { href: "/cmc/crypto", label: "Market Cap Crypto", labelKey: "marketCapCrypto" as const, icon: "table" as const },
+  { href: "/cmc/crypto/bubbles", label: "Crypto Bubbles", labelKey: "cryptoBubbles" as const, icon: "bubbles" as const },
+  { href: "/cmc/stocks", label: "Market Cap Stock", labelKey: "marketCapStock" as const, icon: "table" as const },
+  { href: "/cmc/stocks/bubbles", label: "Stock Bubbles", labelKey: "stockBubbles" as const, icon: "bubbles" as const },
+  { href: "/gm", label: "GM", labelKey: "gm" as const, icon: "flame" as const },
+  { href: "/bridge", label: "Bridge", labelKey: "bridge" as const, icon: "bridge" as const },
+  { href: "/leaderboard", label: "Leaderboard", labelKey: "leaderboard" as const, icon: "trophy" as const },
+  { href: "/sentinel", label: "Chain Sentinel", labelKey: "chainSentinel" as const, icon: "shield" as const },
+  { href: "/support", label: "Support", labelKey: "support" as const, icon: "messages" as const },
+  { href: "/about", label: "About", labelKey: "about" as const, icon: "info" as const },
 ];
 
 interface SidebarProps {
@@ -44,6 +46,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ collapsed, onToggle, onClose, mobileOpen = false }: SidebarProps) {
+  const { t } = usePreferences();
   const pathname = usePathname();
 
   useEffect(() => {
@@ -61,7 +64,7 @@ export function Sidebar({ collapsed, onToggle, onClose, mobileOpen = false }: Si
     <aside className={`fixed inset-y-0 left-0 z-40 flex w-[200px] flex-col border-r border-border bg-card transition-all duration-300 -translate-x-full sm:translate-x-0 ${mobileOpen ? "translate-x-0" : ""} ${collapsed ? "sm:w-[56px]" : "sm:w-[200px]"}`}>
       <button
         type="button"
-        aria-label="Close menu"
+        aria-label={t("closeMenu")}
         onClick={onClose}
         className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-bg hover:text-fg transition sm:hidden"
       >
@@ -80,7 +83,7 @@ export function Sidebar({ collapsed, onToggle, onClose, mobileOpen = false }: Si
           <Link
             key={link.href}
             href={link.href}
-            title={collapsed ? link.label : undefined}
+            title={collapsed ? t(link.labelKey) : undefined}
             onClick={onClose}
             className={`flex items-center rounded-lg text-sm font-medium transition my-0.5 gap-2.5 px-3 py-2 ${
               collapsed
@@ -93,7 +96,7 @@ export function Sidebar({ collapsed, onToggle, onClose, mobileOpen = false }: Si
             }`}
           >
             <span className="text-base shrink-0">{icons[link.icon]}</span>
-            <span className={`whitespace-nowrap overflow-hidden ${collapsed ? "sm:hidden" : ""}`}>{link.label}</span>
+            <span className={`whitespace-nowrap overflow-hidden ${collapsed ? "sm:hidden" : ""}`}>{t(link.labelKey)}</span>
           </Link>
         ))}
       </nav>
@@ -103,10 +106,11 @@ export function Sidebar({ collapsed, onToggle, onClose, mobileOpen = false }: Si
       <button
         type="button"
         onClick={onToggle}
-        title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        title={collapsed ? t("expandSidebar") : t("collapseSidebar")}
+        aria-label={collapsed ? t("expandSidebar") : t("collapseSidebar")}
         className="hidden sm:flex items-center justify-center w-full py-3 border-t border-border text-xs text-muted hover:text-fg hover:bg-bg transition shrink-0"
       >
-        <span className={`transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`}>◀</span>
+        <span className={`transition-transform duration-300 ${collapsed ? "rotate-180" : ""}`}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></span>
         {!collapsed ? <span className="ml-2 text-[11px] text-muted">Ctrl+[</span> : null}
       </button>
     </aside>

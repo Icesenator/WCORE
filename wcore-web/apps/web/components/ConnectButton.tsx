@@ -4,9 +4,11 @@ import { classifyWalletSignError, walletErrorLabel } from "@/lib/wallet-errors";
 import { resolveRehydratedAuth, shouldHandleAuthExpired, type AuthStep } from "@/lib/auth-state";
 import { useEip6963Providers, type Eip6963ProviderEntry, type Eip6963Provider } from "@/hooks/useEip6963Providers";
 import { findProviderForAddress } from "@/lib/wallet-provider-rehydrate";
+import { X, ChevronDown } from "lucide-react";
 
 import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import { useAccount, useConnect, useDisconnect, useSignMessage, useConnectors } from "wagmi";
+import { usePreferences } from "@/components/PreferencesProvider";
 
 const API_URL = getApiUrl();
 
@@ -316,6 +318,7 @@ export function useWallet() {
 
 export function ConnectButton() {
   const { address, loading, authStep, error, pickOpen, detectedWallets, connect, connectWith, openPicker, closePicker, disconnect, clearError } = useWallet();
+  const { t } = usePreferences();
   const connectors = useConnectors();
 
   const walletOptions: Array<{ id: string; name: string; subtitle: string; icon: string }> = [];
@@ -331,25 +334,25 @@ export function ConnectButton() {
   // provider through the EIP-6963 picker if their extension is healthy.
   for (const c of connectors) {
     if (c.id === "walletConnect") {
-      walletOptions.push({ id: "walletConnect", name: "WalletConnect", subtitle: "Scan QR code — works with any wallet on your phone", icon: "" });
+      walletOptions.push({ id: "walletConnect", name: "WalletConnect", subtitle: t("scanQrCode"), icon: "" });
     } else if (c.id === "coinbaseWallet") {
-      walletOptions.push({ id: "coinbaseWallet", name: "Coinbase Wallet", subtitle: "coinbase.com wallet", icon: "" });
+      walletOptions.push({ id: "coinbaseWallet", name: "Coinbase Wallet", subtitle: t("coinbaseWalletSub"), icon: "" });
     }
   }
   if (walletOptions.length === 0) {
-    walletOptions.push({ id: "walletConnect", name: "WalletConnect", subtitle: "Scan QR code — works with any wallet on your phone", icon: "" });
+    walletOptions.push({ id: "walletConnect", name: "WalletConnect", subtitle: t("scanQrCode"), icon: "" });
   }
 
   const walletPicker = pickOpen ? (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-20" onClick={closePicker}>
       <div className="w-full max-w-sm rounded-xl border border-border bg-card p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-fg">Connect a wallet</h3>
-          <button onClick={closePicker} className="text-muted hover:text-fg" aria-label="Close">✕</button>
+          <h3 className="text-sm font-semibold text-fg">{t("walletPickerTitle")}</h3>
+          <button onClick={closePicker} className="text-muted hover:text-fg" aria-label={t("close")}><X className="inline-block h-4 w-4" aria-hidden="true" /></button>
         </div>
         <div className="flex flex-col gap-1">
           {walletOptions.length === 0 && (
-            <p className="p-3 text-sm text-muted">No wallet detected. Install MetaMask or use WalletConnect (QR code).</p>
+            <p className="p-3 text-sm text-muted">{t("noWalletDetected")}</p>
           )}
           {walletOptions.map((opt) => (
             <button
@@ -370,11 +373,7 @@ export function ConnectButton() {
             </button>
           ))}
         </div>
-        <p className="mt-3 text-[11px] leading-snug text-muted">
-          If a wallet fails to connect, try another one. Browser extension conflicts on
-          <code className="mx-1 rounded bg-muted px-1">window.ethereum</code>
-          can block injected wallets — WalletConnect via QR code always works.
-        </p>
+        <p className="mt-3 text-[11px] leading-snug text-muted">{t("walletPickerNote")}</p>
       </div>
     </div>
   ) : null;
@@ -402,14 +401,14 @@ export function ConnectButton() {
             disabled={loading}
             className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-bg hover:bg-accent/90 disabled:opacity-50 transition-colors"
           >
-            {loading ? "Verifying..." : "Sign In"}
+            {loading ? t("verifying") : t("signIn")}
           </button>
-          <button onClick={disconnect} className="text-xs text-muted hover:text-fg transition-colors" title="Disconnect">✕</button>
+          <button onClick={disconnect} className="text-xs text-muted hover:text-fg transition-colors" title={t("disconnect")} aria-label={t("disconnect")}><X className="inline-block h-4 w-4" aria-hidden="true" /></button>
         </div>
         {error && (
           <div className="text-xs text-destructive">
             {walletErrorLabel(error)}
-            <button onClick={clearError} className="ml-1 underline">Dismiss</button>
+            <button onClick={clearError} className="ml-1 underline">{t("dismiss")}</button>
           </div>
         )}
         {walletPicker}
@@ -425,22 +424,23 @@ export function ConnectButton() {
           disabled={loading}
           className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-bg hover:bg-accent/90 disabled:opacity-50 transition-colors"
         >
-          {loading ? (authStep === "connecting" ? "Connecting..." : authStep === "signing" ? "Sign in your wallet..." : "Verifying...") : "Connect Wallet"}
+          {loading ? (authStep === "connecting" ? t("connecting") : authStep === "signing" ? t("signingWallet") : t("verifying")) : t("connectWallet")}
         </button>
         {walletOptions.length > 0 && (
           <button
             onClick={openPicker}
             className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted hover:text-fg transition-colors"
-            title="Choose wallet"
+            title={t("chooseWallet")}
+            aria-label={t("chooseWallet")}
           >
-            ▾
+            <ChevronDown className="h-4 w-4" aria-hidden="true" />
           </button>
         )}
       </div>
       {error && (
         <div className="text-xs text-destructive">
           {walletErrorLabel(error)}
-          <button onClick={clearError} className="ml-1 underline">Dismiss</button>
+          <button onClick={clearError} className="ml-1 underline">{t("dismiss")}</button>
         </div>
       )}
       {walletPicker}

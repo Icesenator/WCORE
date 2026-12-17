@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ConnectButton } from "@/components/ConnectButton";
+import { Ellipsis } from "lucide-react";
+import { usePreferences } from "@/components/PreferencesProvider";
 
 const GmWithdrawNotification = dynamic(() => import("@/components/GmWithdrawNotification").then(m => ({ default: m.GmWithdrawNotification })), { ssr: false });
 import { GmButton } from "@/components/GmButton";
@@ -15,6 +17,7 @@ interface TopBarProps {
 }
 
 export function TopBar({ title, onMenuToggle }: TopBarProps) {
+  const { t } = usePreferences();
   const [menuOpen, setMenuOpen] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
 
@@ -36,7 +39,7 @@ export function TopBar({ title, onMenuToggle }: TopBarProps) {
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
-          aria-label="Open menu"
+          aria-label={t("openMenu")}
           onClick={onMenuToggle}
           className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-bg hover:text-fg transition sm:hidden"
         >
@@ -57,7 +60,7 @@ export function TopBar({ title, onMenuToggle }: TopBarProps) {
         <NotificationsBell />
         <GmWithdrawNotification />
         <GmButton />
-        <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" className="text-xs text-muted hover:text-accent transition">𝕏</a>
+        <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" aria-label={t("wcoreOnX")} className="text-xs text-muted hover:text-accent transition">𝕏</a>
         <SettingsBar />
         <ConnectButton />
       </div>
@@ -65,12 +68,12 @@ export function TopBar({ title, onMenuToggle }: TopBarProps) {
       <div ref={mobileMenuRef} className="relative flex items-center gap-2 shrink-0 sm:hidden">
         <button
           type="button"
-          aria-label="More options"
+          aria-label={t("moreOptions")}
           aria-expanded={menuOpen}
           onClick={() => setMenuOpen((open) => !open)}
           className="flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-bg hover:text-fg transition"
         >
-          <span aria-hidden="true" className="text-lg leading-none">...</span>
+          <Ellipsis className="h-5 w-5" aria-hidden="true" />
         </button>
 
         {menuOpen ? (
@@ -78,7 +81,7 @@ export function TopBar({ title, onMenuToggle }: TopBarProps) {
             <NotificationsBell />
             <GmWithdrawNotification />
             <GmButton />
-            <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" className="text-xs text-muted hover:text-accent transition">𝕏</a>
+        <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" aria-label={t("wcoreOnX")} className="text-xs text-muted hover:text-accent transition">𝕏</a>
             <SettingsBar />
             <ConnectButton />
           </div>

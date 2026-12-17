@@ -186,7 +186,7 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
             <th className="py-2 font-medium text-right" aria-sort={sortCol === "value" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
               <button onClick={() => { if (sortCol === "value") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("value"); setSortDir("desc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("value")}
-                <span className="text-[11px]">{sortCol === "value" && sortDir === "asc" ? <ChevronUp className="inline-block h-3 w-3 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3 w-3 shrink-0" aria-hidden="true" />}</span>
+                <span className="text-[11px]">{sortCol === "value" ? (sortDir === "asc" ? <ChevronUp className="inline-block h-3 w-3 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3 w-3 shrink-0" aria-hidden="true" />) : null}</span>
               </button>
             </th>
           </tr>

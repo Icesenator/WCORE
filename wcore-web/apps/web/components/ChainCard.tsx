@@ -228,11 +228,11 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                 type="button"
                 onClick={handleDeploy}
                 disabled={deploying}
-                className="rounded border border-yellow-400/30 px-2 py-0.5 text-[11px] font-medium text-yellow-400 hover:bg-yellow-400/10 transition shrink-0"
+                className="inline-flex items-center gap-1 rounded border border-yellow-400/30 px-2 py-0.5 text-[11px] font-medium text-yellow-400 hover:bg-yellow-400/10 transition shrink-0"
                 title="Deploy a GM contract to unlock per-chain GM (~$0.10 fee)"
                 aria-label="Deploy GM contract for this chain"
               >
-                {deploying ? <Logo className="h-3 w-3 text-yellow-400 animate-spin inline-block" /> : <><Rocket className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Deploy GM Contract</>}
+                {deploying ? <Logo className="h-3 w-3 text-yellow-400 animate-spin inline-block" /> : <><Rocket className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />Deploy GM Contract</>}
               </button>
               )
             )

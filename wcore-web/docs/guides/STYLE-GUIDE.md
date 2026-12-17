@@ -149,7 +149,7 @@ Corrigé le 17/12/2026 : textes sous 11 px (89), opacité sur du texte informati
 | Lueur sur l'indicateur de scan (`ScanProgressBanner`) | 1 | retirer l'ombre |
 | Textes hors `t()` : dictionnaire local dans `MyGroups`, ternaires dans `WalletManager` | 2 composants | clés dans `lib/i18n.ts` |
 | Flèches Unicode comme icônes (accueil, page portefeuille) | plusieurs | mot seul, puis jeu d'icônes |
-| Textes encore en anglais en FR (menu latéral, badges, erreurs de scan) | plusieurs | clés i18n |
+| Textes encore en anglais en FR (badges, erreurs de scan, pied de page de `SidebarLayout`) ; menu latéral, barre du haut et bouton de connexion traduits le 17/12/2026 | plusieurs | clés i18n |
 
 Ordre conseillé : contraste et tailles (lisibilité), puis couleurs d'état, puis icônes, puis refonte de Sentinel.
 

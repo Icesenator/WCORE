@@ -1,7 +1,7 @@
 "use client";
 import { apiFetch } from "@/lib/api";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useWallet } from "@/components/ConnectButton";
 import { useGmChain } from "@/hooks/useGmChain";
 import { ChainIcon } from "@/components/ChainIcon";
@@ -15,6 +15,7 @@ import { getGmRpcUnavailableMessage } from "@/lib/gm-rpc-error";
 import { getGmChains, getSoonChains, type GmChain } from "./gm-chains";
 import { filterGmChains } from "./filter-gm-chains";
 import { buildChainStatusesFromApi, type ApiGmStatus } from "@/lib/gm-status-reconcile";
+import { trackGmLanding } from "@/lib/funnel-analytics";
 
 const GM_CHAINS = getGmChains();
 const SOON_CHAINS = getSoonChains();
@@ -30,6 +31,14 @@ export function GmPageClient() {
   const soonChains = filterGmChains(SOON_CHAINS, search);
   const { contractsByChain, withdrawingId, withdrawCreator, withdrawPlatform } = useGmContracts(isAuthenticated ? address : null);
   const { contracts: historicalContracts, loading: historicalLoading } = useHistoricalGmContracts(isAuthenticated ? address : null);
+  const landingTrackedRef = useRef(false);
+
+  // Campaign links from @WCORExyz GM posts (/gm?campaign=x_post): counted once per page load.
+  useEffect(() => {
+    if (landingTrackedRef.current) return;
+    landingTrackedRef.current = true;
+    trackGmLanding(window.location.search);
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated) {

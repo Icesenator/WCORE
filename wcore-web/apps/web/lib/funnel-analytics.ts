@@ -3,10 +3,11 @@ import { apiPost } from "./api";
 /** x_pinned / x_post: links from the @WCORExyz pinned post and from its other posts (no personal data). */
 export type FunnelCampaign = "one_portfolio" | "clean_total" | "x_pinned" | "x_post" | "unknown";
 export type TrackedCampaign = Exclude<FunnelCampaign, "unknown">;
-export type FunnelSurface = "home" | "wallet";
+export type FunnelSurface = "home" | "wallet" | "gm";
 export type FunnelVariant = "control";
 export type FunnelEventName =
   | "campaign_landing_viewed"
+  | "gm_landing_viewed"
   | "scan_started"
   | "scan_completed"
   | "scan_failed"
@@ -120,6 +121,18 @@ export function serializeFunnelEvent(event: FunnelEvent): { events: FunnelEvent[
       dimensions,
     }],
   };
+}
+
+/**
+ * Counts a campaign link opened on /gm (e.g. /gm?campaign=x_post) as gm_landing_viewed, apart
+ * from the home landing so the landing -> scan funnel is not diluted. Untracked campaigns send
+ * nothing. Returns whether an event was sent.
+ */
+export function trackGmLanding(search: string, send: (event: FunnelEvent) => Promise<void> = trackFunnelEvent): boolean {
+  const campaign = normalizeCampaign(new URLSearchParams(search).get("campaign"));
+  if (campaign === "unknown") return false;
+  void send({ event: "gm_landing_viewed", campaign, surface: "gm", variant: "control", dimensions: {} });
+  return true;
 }
 
 export async function trackFunnelEvent(event: FunnelEvent): Promise<void> {

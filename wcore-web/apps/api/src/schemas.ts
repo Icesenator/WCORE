@@ -167,9 +167,11 @@ const FunnelDimensionsSchema = z.object({
 }).strict();
 
 export const FunnelEventSchema = z.object({
-  event: z.enum(["campaign_landing_viewed", "scan_started", "scan_completed", "scan_failed", "portfolio_action"]),
+  // gm_landing_viewed / gm: a campaign link opened on /gm (CM signal of 17/12). A separate event,
+  // so the landing -> scan funnel of the home page keeps its meaning.
+  event: z.enum(["campaign_landing_viewed", "gm_landing_viewed", "scan_started", "scan_completed", "scan_failed", "portfolio_action"]),
   campaign: z.enum(["one_portfolio", "clean_total", "x_pinned", "x_post", "unknown"]),
-  surface: z.enum(["home", "wallet"]),
+  surface: z.enum(["home", "wallet", "gm"]),
   variant: z.literal("control"),
   dimensions: FunnelDimensionsSchema,
 }).strict();

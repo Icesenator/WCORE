@@ -7,6 +7,8 @@ import {
   normalizeCampaign,
   serializeFunnelEvent,
   trackFunnelEvent,
+  trackGmLanding,
+  type FunnelEvent,
 } from "../lib/funnel-analytics";
 
 const originalFetch = globalThis.fetch;
@@ -82,5 +84,15 @@ describe("privacy-first funnel analytics", () => {
       dimensions: {},
     }));
     assert.equal(bodies.length, 1);
+  });
+
+  test("a campaign link opened on /gm is counted as gm_landing_viewed, apart from the home landing", () => {
+    const sent: FunnelEvent[] = [];
+    const send = async (event: FunnelEvent) => { sent.push(event); };
+    assert.equal(trackGmLanding("?campaign=x_post", send), true);
+    assert.deepEqual(sent, [{ event: "gm_landing_viewed", campaign: "x_post", surface: "gm", variant: "control", dimensions: {} }]);
+    assert.equal(trackGmLanding("?campaign=x_gm", send), false, "an untracked campaign sends nothing");
+    assert.equal(trackGmLanding("", send), false);
+    assert.equal(sent.length, 1);
   });
 });

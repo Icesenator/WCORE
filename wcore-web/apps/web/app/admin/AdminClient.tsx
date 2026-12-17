@@ -164,6 +164,8 @@ export function AdminClient() {
 
   useEffect(() => {
     const interval = setInterval(async () => {
+      // Hidden tab: no polling (audit of 11/11, W8). The next tick after the tab is shown refreshes.
+      if (document.visibilityState === "hidden") return;
       try {
         const [hRes, eRes] = await Promise.all([
           fetchAuth(`${API_URL}/api/health/detailed`),

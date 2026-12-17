@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { buildHeaders, EMBED_FRAME_ANCESTORS, EMBED_PATHS } from "../lib/security-headers.mjs";
+import { buildHeaders, EMBED_FRAME_ANCESTORS, EMBED_PATHS, SCRIPT_SRC_REPORT_ONLY } from "../lib/security-headers.mjs";
 import { isBareBubblesRoute } from "../lib/bare-routes";
 
 type Rule = { source: string; headers: { key: string; value: string }[] };
@@ -74,6 +74,15 @@ describe("en-tetes de securite : cadrage (clickjacking)", () => {
   test("next.config.mjs active la correspondance sensible a la casse (sinon l'exception couvrirait les variantes)", () => {
     const config = readFileSync(path.join(path.resolve(import.meta.dirname, ".."), "next.config.mjs"), "utf8");
     assert.match(config, /caseSensitiveRoutes:\s*true/);
+  });
+
+  test("script-src est seulement signale (Report-Only), sur toutes les routes, sans toucher la politique appliquee", () => {
+    assert.equal(SCRIPT_SRC_REPORT_ONLY, "script-src 'self' 'unsafe-inline'");
+    for (const p of ["/", "/gm", "/wallet/0xabc", ...(EMBED_PATHS as string[]), "/cmc/crypto/bubbles/popup"]) {
+      const h = effectiveHeaders(p);
+      assert.equal(h.get("Content-Security-Policy-Report-Only"), SCRIPT_SRC_REPORT_ONLY, p);
+      assert.doesNotMatch(csp(p), /script-src/, p);
+    }
   });
 
   test("les pages embed gardent les autres protections", () => {

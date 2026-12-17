@@ -1,5 +1,7 @@
 "use client";
 
+// First import: Zod runs without eval in the browser (see lib/zod-csp.ts), before any other module parses.
+import "@/lib/zod-csp";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
 import { config } from "@/lib/wagmi";

@@ -8,6 +8,7 @@ import { CexAccountBodySchema, CexAccountParamsSchema } from "../schemas.js";
 import { normalizeBinanceBuckets, normalizeBitpandaBuckets, normalizeBitfinexBuckets, normalizeBybitBuckets, normalizeCoinbaseBuckets, normalizeOkxBuckets, type BitfinexBuckets, type BitpandaBuckets, type BybitBuckets, type CoinbaseBuckets, type OkxBuckets, type RawCexRow, type RelayBuckets } from "../cex/normalizers.js";
 import { type StockPriceCache } from "../cex/stock-pricing.js";
 import { fetchStockPricesViaRelay } from "../cex/stock-relay.js";
+import { mapWithConcurrencyLimit } from "./gsheet.js";
 import { createKrakenBalanceReader, createPrismaKrakenGuardStore, KrakenGuardError, type KrakenBalanceReader } from "../cex/kraken-guard.js";
 
 export interface CexPluginDeps {
@@ -399,6 +400,13 @@ async function priceStockSymbolEur(symbol: string, cache?: StockPriceCache): Pro
 
 type CexPriceResult = { priceEur: number | null; source: string | null };
 
+/**
+ * Rows priced at once. Each distinct symbol is looked up once (shared promises below), but
+ * an account holding many symbols used to fire every DefiLlama and stock-relay lookup
+ * together: bursts against provider quotas (audit of 10/11, point 11).
+ */
+export const CEX_ROW_PRICING_CONCURRENCY = 5;
+
 interface PriceCexRowsDeps {
   priceStockSymbolEur: (symbol: string) => Promise<CexPriceResult>;
   priceSymbolEur: (symbol: string) => Promise<CexPriceResult>;
@@ -411,7 +419,7 @@ export async function priceCexRowsForTest(rows: RawCexRow[], deps: PriceCexRowsD
     if (!priceCache.has(symbol)) priceCache.set(symbol, deps.priceSymbolEur(symbol));
     return priceCache.get(symbol)!;
   };
-  return Promise.all(rows.map(async (row) => {
+  return mapWithConcurrencyLimit(rows, CEX_ROW_PRICING_CONCURRENCY, async (row) => {
     const sym = row.symbol.toUpperCase();
     // Fiat/euro cash fast-path (EUR, EURC, Bitpanda Cash Plus BCP*): never a stock,
     // never a crypto homonym. Must resolve before the stock branch.
@@ -444,7 +452,7 @@ export async function priceCexRowsForTest(rows: RawCexRow[], deps: PriceCexRowsD
       return { ...row, priceEur: cexPrice.priceEur, valueEur: row.balance * cexPrice.priceEur, priceSource: cexPrice.source };
     }
     return { ...row, priceEur: null, valueEur: null, priceSource: null };
-  }));
+  });
 }
 
 async function pricedRows(rows: RawCexRow[], stockCache?: StockPriceCache, fxCache?: CacheStore): Promise<Array<RawCexRow & { priceEur: number | null; valueEur: number | null; priceSource: string | null }>> {

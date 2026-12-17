@@ -400,7 +400,7 @@ export function ConnectButton() {
           <button
             onClick={connect}
             disabled={loading}
-            className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50 transition-colors"
+            className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-bg hover:bg-accent/90 disabled:opacity-50 transition-colors"
           >
             {loading ? "Verifying..." : "Sign In"}
           </button>
@@ -423,7 +423,7 @@ export function ConnectButton() {
         <button
           onClick={openPicker}
           disabled={loading}
-          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent/90 disabled:opacity-50 transition-colors"
+          className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-bg hover:bg-accent/90 disabled:opacity-50 transition-colors"
         >
           {loading ? (authStep === "connecting" ? "Connecting..." : authStep === "signing" ? "Sign in your wallet..." : "Verifying...") : "Connect Wallet"}
         </button>

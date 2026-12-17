@@ -83,10 +83,10 @@ export function ChainSelector({ selected, onChange }: ChainSelectorProps) {
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <label className="text-xs text-muted">{t("chains", "Chains")} ({selected.length}/{allChains.length || 0})</label>
         <div className="flex items-center gap-1.5">
-          <button type="button" onClick={toggleDefault} className="rounded-md border border-border bg-bg px-2 py-0.5 text-[10px] font-medium text-muted hover:text-fg hover:border-accent/30 transition">
+          <button type="button" onClick={toggleDefault} className="rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] font-medium text-muted hover:text-fg hover:border-accent/30 transition">
             {topAllSelected ? t("chainsDeselectDefault", "Deselect default") : t("chainsDefault", "Default")}
           </button>
-          <button type="button" onClick={toggleAll} className="rounded-md border border-border bg-bg px-2 py-0.5 text-[10px] font-medium text-muted hover:text-fg hover:border-accent/30 transition">
+          <button type="button" onClick={toggleAll} className="rounded-md border border-border bg-bg px-2 py-0.5 text-[11px] font-medium text-muted hover:text-fg hover:border-accent/30 transition">
             {allSelected ? t("chainsDeselectAll", "Deselect all") : t("chainsAll", "All")}
           </button>
         </div>
@@ -130,7 +130,7 @@ export function ChainSelector({ selected, onChange }: ChainSelectorProps) {
 }
 
 function ChainBadge({ vm }: { vm: string }) {
-  if (vm === "SVM") return <span className="rounded bg-purple-900/30 px-1 py-0 text-[9px] font-semibold uppercase text-purple-300 shrink-0">SVM</span>;
-  if (vm === "COSMOS") return <span className="rounded bg-blue-900/30 px-1 py-0 text-[9px] font-semibold uppercase text-blue-300 shrink-0">COSMOS</span>;
-  return <span className="rounded bg-accent/10 px-1 py-0 text-[9px] font-semibold uppercase text-accent shrink-0">EVM</span>;
+  if (vm === "SVM") return <span className="rounded bg-purple-900/30 px-1 py-0 text-[11px] font-semibold uppercase text-purple-300 shrink-0">SVM</span>;
+  if (vm === "COSMOS") return <span className="rounded bg-blue-900/30 px-1 py-0 text-[11px] font-semibold uppercase text-blue-300 shrink-0">COSMOS</span>;
+  return <span className="rounded bg-accent/10 px-1 py-0 text-[11px] font-semibold uppercase text-accent shrink-0">EVM</span>;
 }

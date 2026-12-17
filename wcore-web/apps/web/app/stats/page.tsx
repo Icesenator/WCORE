@@ -158,7 +158,7 @@ function CacheCard({ title, hits, misses }: { title: string; hits: number; misse
       <div className="h-2 w-full rounded-full bg-border overflow-hidden">
         <div className="h-full rounded-full bg-accent" style={{ width: total > 0 ? `${(hits / total) * 100}%` : "0%" }} />
       </div>
-      <div className="flex justify-between mt-1 text-[10px] text-muted">
+      <div className="flex justify-between mt-1 text-[11px] text-muted">
         <span>{hits} hits</span>
         <span>{misses} misses</span>
       </div>

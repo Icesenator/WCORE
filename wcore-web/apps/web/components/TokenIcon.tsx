@@ -156,6 +156,7 @@ function TokenIconInner({ symbol, size = "md", logoUrl }: TokenIconProps) {
       className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white leading-none ${sizeClass}`}
       style={{ backgroundColor: color }}
       title={symbol}
+      aria-hidden
     >
       {short.slice(0, size === "sm" ? 2 : 3)}
     </span>

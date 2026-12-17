@@ -16,7 +16,7 @@ export function LastKnownChainNotice({ entry, formatValue }: { entry: LastKnownE
       <p className="text-yellow-200/80">
         Refresh failed, so the current balance is unknown. This older value is not included in totals, share or export.
       </p>
-      <p className="text-yellow-200/60">Observed: {formatObservedAt(entry.observedAt)} (earlier result in this browser session)</p>
+      <p className="text-yellow-200">Observed: {formatObservedAt(entry.observedAt)} (earlier result in this browser session)</p>
     </div>
   );
 }

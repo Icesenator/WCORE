@@ -433,11 +433,11 @@ export function ProfileClient({ defaultTab = "points" }: { defaultTab?: string }
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="border-b border-border bg-bg/30">
-                          <th className="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider text-muted">Chain</th>
-                          <th className="px-3 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-muted">GMs</th>
-                          <th className="px-3 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-muted">Streak</th>
-                          <th className="px-3 py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-muted">Best</th>
-                          <th className="px-3 py-2 text-right text-[10px] font-semibold uppercase tracking-wider text-muted">Points</th>
+                          <th className="px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-muted">Chain</th>
+                          <th className="px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-muted">GMs</th>
+                          <th className="px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-muted">Streak</th>
+                          <th className="px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-muted">Best</th>
+                          <th className="px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-wider text-muted">Points</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -525,7 +525,7 @@ export function ProfileClient({ defaultTab = "points" }: { defaultTab?: string }
               {!followedX && !localStorage.getItem("wc_followed_x") ? (
                 <div className="mt-2">
                   <p className="text-xs text-muted mb-2">Follow @WCORExyz on X to unlock your referral link</p>
-                  <a href="https://x.com/intent/follow?screen_name=wcorexyz" target="_blank" rel="noopener noreferrer" onClick={() => { localStorage.setItem("wc_followed_x", "1"); setFollowedX(true); }} className="inline-flex items-center gap-1.5 rounded bg-[#1DA1F2] px-4 py-2 text-xs font-semibold text-white hover:opacity-90 transition">
+                  <a href="https://x.com/intent/follow?screen_name=wcorexyz" target="_blank" rel="noopener noreferrer" onClick={() => { localStorage.setItem("wc_followed_x", "1"); setFollowedX(true); }} className="inline-flex items-center gap-1.5 rounded bg-[#1DA1F2] px-4 py-2 text-xs font-semibold text-bg hover:opacity-90 transition">
                     𝕏 Follow @WCORExyz
                   </a>
                 </div>

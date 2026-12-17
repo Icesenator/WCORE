@@ -137,13 +137,13 @@ export function ScanDetailClient({ id }: { id: string }) {
               <div className="flex items-center gap-2">
                 <h3 className="font-semibold text-sm">{chain.chainName}</h3>
                 <VmBadge vm={chain.vm as "EVM" | "SVM" | "COSMOS"} />
-                {chain.degraded ? <span className="text-[10px] text-yellow-400">[DEGRADED]</span> : null}
+                {chain.degraded ? <span className="text-[11px] text-yellow-400">[DEGRADED]</span> : null}
               </div>
               {(() => { const v = historicalChainValue(chain.totals, chain); return <span className="font-mono text-sm font-semibold" title={v.qualifier === "PARTIAL" ? "Partial known value" : undefined}>{v.value === null ? "Unknown" : `${formatValue(v.value)}${v.qualifier === "PARTIAL" ? " *" : ""}`}</span>; })()}
             </div>
 
             {chain.errors.length > 0 ? (
-              <div className="mb-2 text-[10px] text-yellow-300 bg-yellow-400/5 rounded px-2 py-1">
+              <div className="mb-2 text-[11px] text-yellow-300 bg-yellow-400/5 rounded px-2 py-1">
                 {chain.errors.map((e, i) => <div key={i}>⚠ {e.message}</div>)}
               </div>
             ) : null}
@@ -173,7 +173,7 @@ export function ScanDetailClient({ id }: { id: string }) {
                           {Number(asset.balance) < 0.0001 ? asset.balance.toExponential(2) : Number(asset.balance).toLocaleString(undefined, { maximumFractionDigits: 6 })}
                         </td>
                         <td className="py-1.5 px-2 text-right font-mono text-muted">
-                          {asset.priceEur != null ? formatValue(asset.priceEur) : <span className="text-red-400/60">—</span>}
+                          {asset.priceEur != null ? formatValue(asset.priceEur) : <span className="text-red-400">—</span>}
                         </td>
                         <td className="py-1.5 pl-2 text-right font-mono">
                           {asset.valueEur != null ? formatValue(asset.valueEur) : <span className="text-muted">—</span>}

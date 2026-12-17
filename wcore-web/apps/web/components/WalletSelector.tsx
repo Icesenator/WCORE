@@ -37,13 +37,13 @@ export function WalletSelector({
   return (
     <div className="mb-4 rounded-xl border border-border/60 bg-card/80 backdrop-blur shadow-sm p-4">
       <div className="flex items-center justify-between mb-3">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-muted/60">
+        <span className="text-[11px] font-medium uppercase tracking-wider text-muted">
           {totalCount} wallet{totalCount > 1 ? "s" : ""}
         </span>
         <button
           type="button"
           onClick={() => setEnabledAddresses(enabledAddresses.length === totalCount ? [] : selectorWallets.map((w) => w.address))}
-          className="rounded-full border border-border/60 px-2.5 py-0.5 text-[10px] text-muted hover:text-fg hover:border-accent/30 transition"
+          className="rounded-full border border-border/60 px-2.5 py-0.5 text-[11px] text-muted hover:text-fg hover:border-accent/30 transition"
         >{enabledAddresses.length === totalCount ? "Deselect all" : `${enabledAddresses.length}/${totalCount} selected`}</button>
       </div>
       {(["EVM", "SVM", "COSMOS", "TON", "CEX"] as const).map(vm => {
@@ -72,12 +72,12 @@ export function WalletSelector({
                   {cexProviderMeta ? <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-white"><img src={cexProviderMeta.icon} alt="" className="h-full w-full rounded-full object-contain p-0.5" /></span> : (isLinked ? "🔗" : "📋")}
                   <span className={`font-medium max-w-[60px] truncate ${enabled ? "" : ""}`}>{label ?? addr.slice(0, 8)}</span>
                   <span className="tabular-nums">{value != null ? formatValue(value) : "—"}</span>
-                  {vm === "CEX" ? <span className="rounded bg-accent/10 px-1 py-px text-[9px] font-semibold text-accent">CEX</span> : <VmBadge vm={vm} />}
+                  {vm === "CEX" ? <span className="rounded bg-accent/10 px-1 py-px text-[11px] font-semibold text-accent">CEX</span> : <VmBadge vm={vm} />}
                   {wallet.isCex ? null : (
                     <span
                        data-refresh
                        onClick={(e) => { e.stopPropagation(); e.preventDefault(); setRefreshingWallet(addr); setTimeout(() => setRefreshingWallet(null), 3000); onRefreshWallet(addr); }}
-                      className={`ml-0.5 rounded-full p-0.5 text-[10px] transition w-4 h-4 flex items-center justify-center ${refreshingWallet === addr ? "text-accent bg-accent/20 animate-spin" : "text-accent hover:bg-accent/10"}`}
+                      className={`ml-0.5 rounded-full p-0.5 text-[11px] transition w-4 h-4 flex items-center justify-center ${refreshingWallet === addr ? "text-accent bg-accent/20 animate-spin" : "text-accent hover:bg-accent/10"}`}
                       title="Re-scan"
                     >↻</span>
                   )}

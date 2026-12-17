@@ -24,7 +24,7 @@ export function RevenueChart({ revenueByDay }: RevenueChartProps) {
                   className="w-full rounded-sm bg-accent/70 transition-all hover:bg-accent"
                   style={{ height: `${Math.max(heightPercent, 2)}%` }}
                 />
-                <span className="text-[9px] text-muted rotate-90 origin-left translate-y-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                <span className="text-[11px] text-muted rotate-90 origin-left translate-y-2 opacity-0 group-hover:opacity-100 transition-opacity">
                   {day.slice(5)}
                 </span>
               </div>

@@ -138,15 +138,14 @@ Florian.
 
 ## 8. Dette actuelle (inventaire du 16/12/2026, `app/` et `components/`)
 
+Corrigé le 17/12/2026 : textes sous 11 px (89), opacité sur du texte informatif, `text-accent-foreground`, textes blancs mesurés sous 4,5. Restent volontairement : opacité réduite sur les éléments désactivés (GM, portefeuille décoché).
+
 | Écart | Quantité | Correction |
 |---|---|---|
-| Texte sous 11 px (`text-[10px]` 74, `[9px]` 13, `[8px]` 2) | 89 | passer à `text-[11px]` ou `text-xs` |
 | États en `yellow`/`orange` au lieu d'`amber` | ~100 classes | aligner sur `amber` |
 | États en `green` au lieu d'`emerald` | ~30 classes | aligner sur `emerald` |
-| `text-muted/40` à `/70` sur du texte informatif | 11 | `text-muted` plein |
 | `rounded-xl` (25) et `rounded-2xl` (4) | 29 | `rounded-lg` |
-| `text-accent-foreground` (classe inexistante, ignorée) | 3 | `text-bg` |
-| `text-white` sous 4,5 de contraste : sur accent (`leaderboard/PeriodSelector`, 2,0), sur `bg-red-500` (`NotificationsBell`, 3,8), sur le bleu X (`ProfileClient`, `WelcomeModal`, 2,8) ; et, à mesurer, pastilles de `TokenIcon` sur couleur générée (3 cas) | 4 mesurés + 3 à mesurer | `text-bg` sur accent, fond plus sombre ailleurs |
+| `text-white` des pastilles de `TokenIcon` sur couleur générée (contraste à mesurer) | 3 | fond plus sombre si sous 4,5 |
 | Lueur sur l'indicateur de scan (`ScanProgressBanner`) | 1 | retirer l'ombre |
 | Textes hors `t()` : dictionnaire local dans `MyGroups`, ternaires dans `WalletManager` | 2 composants | clés dans `lib/i18n.ts` |
 | Flèches Unicode comme icônes (accueil, page portefeuille) | plusieurs | mot seul, puis jeu d'icônes |

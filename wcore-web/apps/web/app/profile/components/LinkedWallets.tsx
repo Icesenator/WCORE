@@ -106,7 +106,7 @@ export function LinkedWallets({
                     {w.isCex ? (w.label ?? "CEX") : w.address}{" "}
                     {!w.isCex ? (
                       <span
-                        className={`inline-flex items-center gap-0.5 text-[10px] font-medium rounded px-1 py-px ${
+                        className={`inline-flex items-center gap-0.5 text-[11px] font-medium rounded px-1 py-px ${
                           status.signed
                             ? "text-green-400 bg-green-400/10 border border-green-400/20"
                             : "text-yellow-400 bg-yellow-400/10 border border-yellow-400/20"

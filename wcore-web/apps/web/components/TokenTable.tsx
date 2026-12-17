@@ -167,25 +167,25 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
             <th className="py-2 font-medium text-left">
               <button onClick={() => { if (sortCol === "symbol") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("symbol"); setSortDir("asc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("asset")}
-                <span className="text-[9px]">{sortCol === "symbol" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
+                <span className="text-[11px]">{sortCol === "symbol" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
               </button>
             </th>
             <th className="py-2 font-medium text-right">
               <button onClick={() => { if (sortCol === "balance") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("balance"); setSortDir("desc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("balance")}
-                <span className="text-[9px]">{sortCol === "balance" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
+                <span className="text-[11px]">{sortCol === "balance" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
               </button>
             </th>
             <th className="py-2 font-medium text-right">
               <button onClick={() => { if (sortCol === "price") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("price"); setSortDir("desc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("price")}
-                <span className="text-[9px]">{sortCol === "price" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
+                <span className="text-[11px]">{sortCol === "price" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
               </button>
             </th>
             <th className="py-2 font-medium text-right">
               <button onClick={() => { if (sortCol === "value") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("value"); setSortDir("desc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("value")}
-                <span className="text-[9px]">{sortCol === "value" ? (sortDir === "asc" ? "▲" : "▼") : "▼"}</span>
+                <span className="text-[11px]">{sortCol === "value" ? (sortDir === "asc" ? "▲" : "▼") : "▼"}</span>
               </button>
             </th>
           </tr>
@@ -208,16 +208,16 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                     <div>
                       <span className={`font-medium ${isNative ? "text-accent" : "text-fg"}`}>
                         {asset.symbol}
-                        {isNative ? <span className="ml-1 text-[10px] uppercase text-accent/60">{t("nativeToken")}</span> : null}
+                        {isNative ? <span className="ml-1 text-[11px] uppercase text-accent/60">{t("nativeToken")}</span> : null}
                       </span>
                       {asset.flags.includes("NO_PRICE") && !isNative && !isCexAsset ? (
-                        <span className="ml-1.5 rounded bg-yellow-900/40 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-yellow-300">{t("noPrice")}</span>
+                        <span className="ml-1.5 rounded bg-yellow-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-yellow-300">{t("noPrice")}</span>
                       ) : null}
                       {asset.flags.includes("STALE_PRICE") && !asset.flags.includes("NO_PRICE") ? (
-                        <span className="ml-1.5 rounded bg-orange-900/40 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-orange-300">{t("stalePrice")}</span>
+                        <span className="ml-1.5 rounded bg-orange-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-orange-300">{t("stalePrice")}</span>
                       ) : null}
-                      {!isNative && isScam ? <span className="ml-1.5 rounded bg-red-900/40 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-red-300" title={(asset as AugmentedTokenAsset)._scamReasons?.join(", ")}>⚠️ SCAM</span> : null}
-                      {isDefi ? <span className="ml-1.5 rounded bg-blue-900/40 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-blue-300" title="DeFi position (staked, locked, liquid staking, flex)">DeFi</span> : null}
+                      {!isNative && isScam ? <span className="ml-1.5 rounded bg-red-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-red-300" title={(asset as AugmentedTokenAsset)._scamReasons?.join(", ")}>⚠️ SCAM</span> : null}
+                      {isDefi ? <span className="ml-1.5 rounded bg-blue-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-blue-300" title="DeFi position (staked, locked, liquid staking, flex)">DeFi</span> : null}
                       {!isNative && !isCexAsset ? (
                         <button
                           type="button"
@@ -234,14 +234,14 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                         {!isNative && shortContract ? (
                           <span className="inline-flex items-center gap-1 ml-1">
                             <code
-                              className="text-[11px] text-muted/70 font-mono cursor-pointer hover:text-fg transition"
+                              className="text-[11px] text-muted font-mono cursor-pointer hover:text-fg transition"
                               title="Click to copy"
                               onClick={async (e) => {
                                 try { await navigator.clipboard.writeText(asset.contract); const el = e.currentTarget; el.setAttribute('data-copied', '1'); setTimeout(() => el.removeAttribute('data-copied'), 1500); } catch { /* noop */ }
                               }}
                             >{asset.contract}</code>
                             {explorerUrl ? (
-                              <a href={explorerUrl} target="_blank" rel="noopener noreferrer" className="text-[10px] text-muted hover:text-accent transition" title="Open in explorer">
+                              <a href={explorerUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-muted hover:text-accent transition" title="Open in explorer">
                                 ↗
                               </a>
                           ) : null}

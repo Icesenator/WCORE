@@ -22,7 +22,7 @@ export function PostScanBanner({
           </div>
           <div className="flex flex-wrap gap-1.5">
             {timedOutChains.map(c => (
-              <span key={`${c.address}-${c.chainKey}`} className="inline-flex items-center gap-1 rounded border border-orange-500/30 bg-orange-950/30 px-2 py-0.5 text-[10px] text-orange-200">
+              <span key={`${c.address}-${c.chainKey}`} className="inline-flex items-center gap-1 rounded border border-orange-500/30 bg-orange-950/30 px-2 py-0.5 text-[11px] text-orange-200">
                 <ChainIcon chainKey={c.chainKey} size="sm" />
                 {c.chainName || c.chainKey}
                 {c.label ? <span className="text-orange-300/50">· {c.label}</span> : null}
@@ -46,7 +46,7 @@ export function PostScanBanner({
           </div>
           <div className="flex flex-wrap gap-1.5">
             {circuitOpenChains.map(c => (
-              <span key={`${c.address}-${c.chainKey}`} className="inline-flex items-center gap-1 rounded border border-red-500/30 bg-red-950/30 px-2 py-0.5 text-[10px] text-red-200">
+              <span key={`${c.address}-${c.chainKey}`} className="inline-flex items-center gap-1 rounded border border-red-500/30 bg-red-950/30 px-2 py-0.5 text-[11px] text-red-200">
                 <ChainIcon chainKey={c.chainKey} size="sm" />
                 {c.chainName || c.chainKey}
                 {c.label ? <span className="text-red-300/50">· {c.label}</span> : null}

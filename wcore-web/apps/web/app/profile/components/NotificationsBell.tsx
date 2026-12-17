@@ -175,7 +175,7 @@ export function NotificationsBell() {
           <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
         </svg>
         {unreadCount > 0 ? (
-          <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+          <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold text-white">
             {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         ) : null}
@@ -186,7 +186,7 @@ export function NotificationsBell() {
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">Notifications</p>
             {unreadCount > 0 ? (
-              <button type="button" onClick={(e) => { e.stopPropagation(); markAllRead(); }} className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px] font-semibold text-red-400 hover:bg-red-500/20 transition cursor-pointer" title="Mark all as read">
+              <button type="button" onClick={(e) => { e.stopPropagation(); markAllRead(); }} className="rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-semibold text-red-400 hover:bg-red-500/20 transition cursor-pointer" title="Mark all as read">
                 {unreadCount} unread
               </button>
             ) : null}
@@ -210,7 +210,7 @@ export function NotificationsBell() {
                       {!n.read ? <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" /> : null}
                     </div>
                     <p className="mt-0.5 text-[11px] text-muted leading-relaxed">{n.body}</p>
-                    <p className="mt-1 text-[10px] text-muted/60">{new Date(n.createdAt).toLocaleString()}</p>
+                    <p className="mt-1 text-[11px] text-muted">{new Date(n.createdAt).toLocaleString()}</p>
                   </button>
                 ))}
               </div>

@@ -79,8 +79,8 @@ export function AllTokensTable({
               <td className="px-3 py-2 text-right tabular-nums text-fg">{row.balance < 0.01 ? row.balance.toFixed(6) : new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 4 }).format(row.balance)}</td>
               <td className="px-3 py-2 text-right tabular-nums text-fg">{row.priceEur != null ? formatValue(row.priceEur) : "—"}</td>
               <td className="px-3 py-2 text-right tabular-nums font-medium text-fg">{formatValue(row.valueEur ?? 0)}</td>
-              <td className="px-3 py-2 text-muted text-[10px]">{row.chainName}</td>
-              <td className="px-3 py-2 text-muted text-[10px] truncate max-w-[60px]">{row.walletLabel}</td>
+              <td className="px-3 py-2 text-muted text-[11px]">{row.chainName}</td>
+              <td className="px-3 py-2 text-muted text-[11px] truncate max-w-[60px]">{row.walletLabel}</td>
             </tr>
           ))}
         </tbody>

@@ -392,7 +392,7 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
         ) : null}
       </div>
       {popup && snapshot ? (
-        <p className="pointer-events-none fixed bottom-1 left-2 z-10 rounded bg-bg/70 px-1.5 text-[10px] text-muted">
+        <p className="pointer-events-none fixed bottom-1 left-2 z-10 rounded bg-bg/70 px-1.5 text-[11px] text-muted">
           {freshness!.when}
           {freshness!.warnings.length ? <span className="ml-1 text-amber-500">· {freshness!.warnings.join(" · ")}</span> : null}
         </p>

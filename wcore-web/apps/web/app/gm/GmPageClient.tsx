@@ -67,7 +67,7 @@ export function GmPageClient() {
                 <ChainIcon chainKey={chain.key.toUpperCase()} />
                 <div>
                   <p className="font-semibold text-fg text-sm">{chain.name}</p>
-                  <p className="text-[10px] text-muted uppercase">{chain.key.replace(/_/g, " ")}</p>
+                  <p className="text-[11px] text-muted uppercase">{chain.key.replace(/_/g, " ")}</p>
                 </div>
               </div>
               <div className={`${GM_ACTION_CLASS} bg-accent/10 text-center text-muted`}>
@@ -81,7 +81,7 @@ export function GmPageClient() {
                 <ChainIcon chainKey={chain.key.toUpperCase()} />
                 <div>
                   <p className="font-semibold text-fg text-sm">{chain.name}</p>
-                  <p className="text-[10px] text-muted uppercase">{chain.key.replace(/_/g, " ")}</p>
+                  <p className="text-[11px] text-muted uppercase">{chain.key.replace(/_/g, " ")}</p>
                 </div>
               </div>
               <div className={`${GM_ACTION_CLASS} border border-yellow-400/10 bg-yellow-400/5 text-center text-yellow-400/50`}>
@@ -118,7 +118,7 @@ export function GmPageClient() {
             <ChainIcon chainKey={chain.key.toUpperCase()} />
             <div>
               <p className="font-semibold text-fg text-sm">{chain.name}</p>
-              <p className="text-[10px] text-muted uppercase">{chain.key.replace(/_/g, " ")}</p>
+              <p className="text-[11px] text-muted uppercase">{chain.key.replace(/_/g, " ")}</p>
             </div>
           </div>
           <div className={`${GM_ACTION_CLASS} border border-yellow-400/10 bg-yellow-400/5 text-center text-yellow-400/50`}>
@@ -146,7 +146,7 @@ export function GmPageClient() {
                       <p className="truncate font-semibold text-fg text-sm">
                         {contract.chainKey.charAt(0).toUpperCase() + contract.chainKey.slice(1).replace(/_/g, " ")}
                       </p>
-                      <p className="truncate text-[10px] text-muted uppercase">
+                      <p className="truncate text-[11px] text-muted uppercase">
                         Contract: {contract.contractAddress.slice(0, 6)}…{contract.contractAddress.slice(-4)}
                       </p>
                     </div>
@@ -170,7 +170,7 @@ export function GmPageClient() {
                       );
                     })()}
                   </div>
-                  <p className="mt-2 text-center text-[10px] text-muted">
+                  <p className="mt-2 text-center text-[11px] text-muted">
                     Retired chain — read-only
                   </p>
                 </div>
@@ -213,7 +213,7 @@ function GmChainCard({ chain, initialStatus, walletAddress, gmContracts, withdra
         <ChainIcon chainKey={chain.key.toUpperCase()} />
         <div>
           <p className="font-semibold text-fg text-sm">{chain.name}</p>
-          <p className="text-[10px] text-muted uppercase">{chain.key.replace(/_/g, " ")}</p>
+          <p className="text-[11px] text-muted uppercase">{chain.key.replace(/_/g, " ")}</p>
         </div>
       </div>
 

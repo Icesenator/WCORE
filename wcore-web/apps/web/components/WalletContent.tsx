@@ -336,7 +336,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
               >
                 <span className="opacity-60">&#x1F517;</span>
                 <span>{chainFilterActive ? `${chainFilter.length} chain${chainFilter.length > 1 ? "s" : ""}` : t("walletAllChains")}</span>
-                <span className="text-[9px] opacity-50">{chainDropdownOpen ? "▲" : "▼"}</span>
+                <span className="text-[11px] opacity-50">{chainDropdownOpen ? "▲" : "▼"}</span>
               </button>
               {chainDropdownOpen ? (
                 <div className="absolute top-full left-0 mt-1 z-20 rounded-lg border border-border bg-card shadow-xl max-h-56 w-52 max-w-[calc(100vw-2rem)] overflow-hidden">
@@ -346,7 +346,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                       placeholder={t("walletFilterChains")}
                       value={chainSearch}
                       onChange={e => setChainSearch(e.target.value)}
-                      className="w-full rounded border border-border/60 bg-bg px-2 py-1 text-[11px] text-fg placeholder:text-muted/50 outline-none focus:border-accent/50"
+                      className="w-full rounded border border-border/60 bg-bg px-2 py-1 text-[11px] text-fg placeholder:text-muted outline-none focus:border-accent/50"
                       autoFocus
                     />
                   </div>
@@ -368,7 +368,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                               active ? "bg-accent/10 text-accent" : "text-muted hover:bg-bg"
                             }`}
                           >
-                            <span className={`w-3 h-3 rounded border text-[8px] flex items-center justify-center shrink-0 ${
+                            <span className={`w-3 h-3 rounded border text-[11px] flex items-center justify-center shrink-0 ${
                               active ? "border-accent/50 bg-accent/20" : "border-border/60"
                             }`}>{active ? "✓" : ""}</span>
                             <span className="truncate">{chainNames[chainKey] || chainKey.replace(/_/g, " ")}</span>
@@ -386,21 +386,21 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                 placeholder={t("walletSearchAsset")}
                 value={assetFilter}
                 onChange={e => setAssetFilter(e.target.value)}
-                className="rounded-lg border border-border/60 bg-transparent px-2.5 py-1.5 text-xs text-fg placeholder:text-muted/50 outline-none focus:border-accent/50 w-28 sm:w-36"
+                className="rounded-lg border border-border/60 bg-transparent px-2.5 py-1.5 text-xs text-fg placeholder:text-muted outline-none focus:border-accent/50 w-28 sm:w-36"
               />
               {assetFilter ? (
-                <button onClick={() => setAssetFilter("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted hover:text-fg">✕</button>
+                <button onClick={() => setAssetFilter("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted hover:text-fg">✕</button>
               ) : null}
             </div>
 
             {filterActive ? (
-              <button onClick={() => { setChainFilter([]); setAssetFilter(""); }} className="rounded-lg border border-accent/30 px-2 py-1 text-[10px] text-accent hover:bg-accent/10 transition">
+              <button onClick={() => { setChainFilter([]); setAssetFilter(""); }} className="rounded-lg border border-accent/30 px-2 py-1 text-[11px] text-accent hover:bg-accent/10 transition">
                 Clear
               </button>
             ) : null}
 
             {filterActive ? (
-              <span className="text-[10px] text-muted ml-auto tabular-nums">
+              <span className="text-[11px] text-muted ml-auto tabular-nums">
                 {filteredResults.flatMap(w => w.chains).reduce((s, c) => s + c.totals.tokenCount, 0)} tokens · {formatValue(filteredTotalEur)}
               </span>
             ) : null}
@@ -423,9 +423,9 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
             <div className="mb-2 flex items-center gap-2">
               <span className="text-sm font-semibold text-accent">{wallet.label}</span>
               {isCexWallet ? (
-                <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">CEX</span>
+                <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent">CEX</span>
               ) : (
-                <span className="text-xs text-muted font-mono cursor-pointer hover:text-fg relative group" title="Click to copy" onClick={async (e) => { try { await navigator.clipboard.writeText(wallet.address); const el = e.currentTarget; el.setAttribute('data-copied', '1'); setTimeout(() => el.removeAttribute('data-copied'), 1500); } catch { /* noop */ } }}>{wallet.address.slice(0, 10)}...<span className="absolute -top-5 left-1/2 -translate-x-1/2 hidden group-data-[copied]:block text-[10px] text-accent whitespace-nowrap">Copié !</span></span>
+                <span className="text-xs text-muted font-mono cursor-pointer hover:text-fg relative group" title="Click to copy" onClick={async (e) => { try { await navigator.clipboard.writeText(wallet.address); const el = e.currentTarget; el.setAttribute('data-copied', '1'); setTimeout(() => el.removeAttribute('data-copied'), 1500); } catch { /* noop */ } }}>{wallet.address.slice(0, 10)}...<span className="absolute -top-5 left-1/2 -translate-x-1/2 hidden group-data-[copied]:block text-[11px] text-accent whitespace-nowrap">Copié !</span></span>
               )}
               {!isCexWallet && wallet.chains.length > 0 ? [...new Set(wallet.chains.map((c) => c.vm))].map((vm) => (<VmBadge key={vm} vm={vm} />)) : null}
               <span className="text-xs text-muted ml-auto">{formatValue(wallet.totalEur)}</span>
@@ -454,7 +454,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                     {zeroChains.length > 0 ? (
                       <button
                         onClick={() => { const next = new Set(expandedWallets); void (next.has(wallet.address) ? next.delete(wallet.address) : next.add(wallet.address)); setExpandedWallets(next); }}
-                        className="text-[10px] text-muted hover:text-fg transition"
+                        className="text-[11px] text-muted hover:text-fg transition"
                       >{isExpanded ? "− Hide" : `+ ${zeroChains.length} scanned chain${zeroChains.length > 1 ? "s" : ""} at 0 €`}</button>
                     ) : null}
                     {wallet.chains.length === 0 && !wallet.error ? (
@@ -501,13 +501,13 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                         <span className="truncate">{wallet.label}</span>
                       </span>
                       {(wallet as { isCex?: boolean }).isCex ? (
-                        <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">CEX</span>
+                        <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent">CEX</span>
                       ) : (
                         <VmBadge vm={detectChainType(wallet.address)} />
                       )}
                     </div>
                     <p className="text-xl font-bold tabular-nums mb-2">{formatValue(wallet.totalEur)}</p>
-                    <div className="flex items-center gap-3 text-[10px] text-muted mb-3">
+                    <div className="flex items-center gap-3 text-[11px] text-muted mb-3">
                       <span>{chainCount} {chainCount > 1 ? t("chains") : t("chain")}</span>
                       <span>{tokenCount} {tokenCount > 1 ? t("tokens") : t("token") ?? "token"}</span>
                     </div>

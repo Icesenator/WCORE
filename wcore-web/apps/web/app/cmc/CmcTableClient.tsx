@@ -220,7 +220,7 @@ export function CmcTableClient({ endpoint, title, description, kind }: CmcTableC
                 value={search}
                 onChange={(event) => handleSearchChange(event.target.value)}
                 placeholder={isStock ? "Company, ticker, or country" : "Asset or ticker"}
-                className="h-11 w-full rounded-lg border border-border bg-card px-3 text-sm text-fg outline-none transition placeholder:text-muted/60 focus:border-accent focus:ring-1 focus:ring-accent sm:h-10"
+                className="h-11 w-full rounded-lg border border-border bg-card px-3 text-sm text-fg outline-none transition placeholder:text-muted focus:border-accent focus:ring-1 focus:ring-accent sm:h-10"
               />
             </label>
             <button
@@ -228,7 +228,7 @@ export function CmcTableClient({ endpoint, title, description, kind }: CmcTableC
               aria-label="Refresh market cap rankings"
               onClick={() => load(true)}
               disabled={refreshing || loading}
-              className="h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-foreground transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 sm:h-10"
+              className="h-11 rounded-lg bg-accent px-4 text-sm font-semibold text-bg transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 sm:h-10"
             >
               {refreshing ? "Refreshing..." : "Refresh"}
             </button>

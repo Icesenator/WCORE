@@ -21,7 +21,7 @@ export function PricingClient() {
 
       {/* Pro — free for now */}
       <div className="rounded-lg border-2 border-accent bg-card p-6 relative">
-        <span className="absolute -top-3 right-4 rounded-full bg-accent px-3 py-0.5 text-[10px] font-bold text-bg">FREE</span>
+        <span className="absolute -top-3 right-4 rounded-full bg-accent px-3 py-0.5 text-[11px] font-bold text-bg">FREE</span>
         <h2 className="text-lg font-bold mb-1">Pro</h2>
         <p className="text-3xl font-bold mb-4">€0<span className="text-sm text-muted font-normal">/mo</span></p>
         <ul className="space-y-2 text-sm text-muted mb-6">

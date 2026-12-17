@@ -51,7 +51,9 @@ function readStored<T>(key: string, allowed: readonly T[], fallback: T): T {
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [currency, setCurrencyState] = useState<Currency>("EUR");
-  const [language, setLanguageState] = useState<Language>("fr");
+  // Rendu serveur en anglais, comme <html lang="en"> et defaultLanguage(undefined) : un visiteur non francophone
+  // ne voit jamais un premier affichage en francais ; le choix enregistre s applique au montage.
+  const [language, setLanguageState] = useState<Language>("en");
   const [eurUsdRate, setEurUsdRate] = useState<number>(1.08);
 
   // Fetch real EUR/USD rate on mount. Use apiFetch so the call works in

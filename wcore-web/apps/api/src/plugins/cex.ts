@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "@wcore/db";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { safeEq } from "../admin-auth.js";
 import { apiConfig, resolveCexEncryptionSecret, resolveRelayBaseUrl, resolveRelayToken } from "../config.js";
-import { getEurUsdRate, type CacheStore } from "@wcore/core";
+import { getEurUsdRate, MemoryCacheStore, type CacheStore } from "@wcore/core";
 import { CexAccountBodySchema, CexAccountParamsSchema } from "../schemas.js";
 import { normalizeBinanceBuckets, normalizeBitpandaBuckets, normalizeBitfinexBuckets, normalizeBybitBuckets, normalizeCoinbaseBuckets, normalizeOkxBuckets, type BitfinexBuckets, type BitpandaBuckets, type BybitBuckets, type CoinbaseBuckets, type OkxBuckets, type RawCexRow, type RelayBuckets } from "../cex/normalizers.js";
 import { type StockPriceCache } from "../cex/stock-pricing.js";
@@ -479,9 +479,19 @@ export function describeCexSyncFailure(raw: string): string {
   return "sync_failed";
 }
 
+/**
+ * One sync at a time per CEX account (audit of 10/11, point 11). Two syncs of the same account
+ * used to run side by side, and whichever finished last replaced the holdings, whatever the order
+ * in which the exchange had answered. The lock lives in the shared cache (Redis SET NX), so it
+ * holds across API instances; its lifetime outlasts a slow sync, and it is released at the end.
+ */
+export const CEX_SYNC_LOCK_TTL_MS = 3 * 60_000;
+export const cexSyncLockKey = (accountId: string) => `cex_sync:${accountId}`;
+
 export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
   const { prisma } = deps;
   const stockPriceCache = toStockPriceCache(deps.sharedCache);
+  const syncLocks: CacheStore = deps.sharedCache ?? new MemoryCacheStore();
 
   app.get("/api/cex/prices", async (req, reply) => {
     const expectedToken = apiConfig.integrations.gsheetApiToken;
@@ -613,6 +623,10 @@ export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
     // plus ; le seul chemin est /api/gsheet/kraken/balances, a la demande du classeur.
     // Aucune ecriture du compte : son dernier etat reste lisible.
     if (account.provider === "kraken") return reply.code(409).send({ error: "sync_failed", message: "kraken_sync_via_gsheet_only" });
+    const syncLock = cexSyncLockKey(account.id);
+    if (!(await syncLocks.add(syncLock, new Date().toISOString(), CEX_SYNC_LOCK_TTL_MS))) {
+      return reply.code(409).send({ error: "sync_failed", message: "sync_in_progress" });
+    }
     try {
       const rows = account.provider === "binance"
         ? await fetchBinanceRows(decryptJson<BinanceCredentials>(account.encryptedCredentials))
@@ -645,6 +659,8 @@ export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
       const reason = describeCexSyncFailure(raw);
       await prisma.cexAccount.update({ where: { id: account.id }, data: { lastSyncAt: new Date(), lastSyncStatus: "error", lastSyncError: reason } }).catch(() => {});
       return reply.code(502).send({ error: "sync_failed", message: reason });
+    } finally {
+      await syncLocks.delete(syncLock).catch(() => {});
     }
   });
 }

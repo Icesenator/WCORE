@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, X } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { SentinelNotificationBell } from "@/components/SentinelNotificationBell";
 import { usePreferences } from "@/components/PreferencesProvider";
@@ -68,7 +68,7 @@ export function Sidebar({ collapsed, onToggle, onClose, mobileOpen = false }: Si
         onClick={onClose}
         className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-md text-muted hover:bg-bg hover:text-fg transition sm:hidden"
       >
-        x
+        <X className="h-5 w-5" aria-hidden="true" />
       </button>
       <Link
         href="/"

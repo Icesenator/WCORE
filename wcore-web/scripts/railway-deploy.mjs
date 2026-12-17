@@ -136,8 +136,12 @@ function resolveTrustProxyModel(repo, sha, entry) {
   return model;
 }
 
-export function loadServicePlan(repo, sha, service) {
-  const { json: manifest } = readJsonAt(repo, sha, "wcore-web/railway/deploy-manifest.json");
+// The manifest holds the deployer's rules (which environment is production, which service needs
+// the TRUST_PROXY declaration, what each Dockerfile must contain). `rulesRef` says where to read it:
+// a deploy reads it on origin/master (audit of 11/11, D4), so a branch cannot rewrite the rules that
+// judge it; the service config and the Dockerfile still come from the deployed commit.
+export function loadServicePlan(repo, sha, service, rulesRef = sha) {
+  const { json: manifest } = readJsonAt(repo, rulesRef, "wcore-web/railway/deploy-manifest.json");
   const entry = manifest.services?.[service];
   if (!entry) throw new DeployError("E_USAGE", `unknown service ${service}; known: ${Object.keys(manifest.services ?? {}).join(", ")}`);
   const { text: configText, json: config } = readJsonAt(repo, sha, entry.config);
@@ -556,7 +560,9 @@ export async function deploy(argv, { repo: defaultRepo, lockDir = tmpdir(), log 
   const options = parseArgs(argv);
   const repo = resolve(options.repo ?? defaultRepo);
   const sha = resolveCommit(repo, options.ref);
-  const plan = loadServicePlan(repo, sha, options.service);
+  // resolveCommit has just fetched origin: the rules are those of master as published now.
+  const rulesSha = resolveCommit(repo, "origin/master");
+  const plan = loadServicePlan(repo, sha, options.service, rulesSha);
   assertEnvironmentAccepts(repo, sha, options.environment, plan.productionEnvironment);
   assertConfigSourceUsable(plan.configSource, now);
   checkLinkedProject(options.project, repo);

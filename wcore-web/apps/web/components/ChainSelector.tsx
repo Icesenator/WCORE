@@ -18,22 +18,25 @@ export interface ChainSelectorProps {
   onChange: (chains: string[]) => void;
 }
 
-export function ChainSelector({ selected, onChange }: ChainSelectorProps) {
+/** Chaines du registre (cle, nom, machine virtuelle), lues une fois par /api/chains ; liste vide tant qu elles ne sont pas chargees. */
+export function useChainList(): ChainInfo[] {
   const [allChains, setAllChains] = useState<ChainInfo[]>([]);
-  const [search, setSearch] = useState("");
-  const prefs = useOptionalPreferences();
-  const t = (key: string, fallback: string) => prefs?.t(key) ?? fallback;
-
   useEffect(() => {
     fetch(API_URL + "/api/chains")
       .then((res) => res.json())
       .then((data: { chains: { key: string; vm: string; name: string }[] }) => {
-        const all = data.chains
-          .map((c) => ({ key: c.key, name: c.name, vm: c.vm }));
-        setAllChains(all);
+        setAllChains(data.chains.map((c) => ({ key: c.key, name: c.name, vm: c.vm })));
       })
       .catch(() => {});
   }, []);
+  return allChains;
+}
+
+export function ChainSelector({ selected, onChange }: ChainSelectorProps) {
+  const allChains = useChainList();
+  const [search, setSearch] = useState("");
+  const prefs = useOptionalPreferences();
+  const t = (key: string, fallback: string) => prefs?.t(key) ?? fallback;
 
   const visible = useMemo(() => {
     let list = allChains;

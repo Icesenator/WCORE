@@ -5,7 +5,7 @@ import { cexFetch } from "@/lib/cex-api";
 import { useState, useCallback, useEffect, useRef, type FormEvent } from "react";
 import { useAccount } from "wagmi";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChainSelector } from "@/components/ChainSelector";
+import { ChainSelector, useChainList } from "@/components/ChainSelector";
 import { MyGroups } from "@/components/MyGroups";
 import { useWallet } from "@/components/ConnectButton";
 import { WalletManager, type WalletManagerProps } from "@/components/WalletManager";
@@ -60,6 +60,13 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
   const [referralCode, setReferralCode] = useState<string | null>(null);
   const [showWelcome, setShowWelcome] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  // Perimetre du scan toujours visible, meme options repliees : combien de chaines, lesquelles, et si c est la selection par defaut.
+  const chainList = useChainList();
+  const isDefaultSelection = chains.length === DEFAULT_CHAINS.length && DEFAULT_CHAINS.every((key) => chains.includes(key));
+  const chainNames = chains.map((key) => chainList.find((c) => c.key === key)?.name).filter((name): name is string => Boolean(name));
+  const scopeNames = chainNames.length === 0
+    ? ""
+    : chainNames.slice(0, 4).join(", ") + (chains.length > 4 ? ` ${t("homeScopeMore").replace("{k}", String(chains.length - 4))}` : "");
   const welcomeCheckedRef = useRef(false);
   const landingTrackedRef = useRef(false);
   const cexRequestIdRef = useRef(0);
@@ -344,17 +351,34 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
 
           {error ? <p className="text-sm text-red-400 text-center">{error}</p> : null}
 
-          <div className="flex items-center justify-center gap-4 text-xs text-muted">
-            <button type="button" onClick={() => setShowAdvanced(!showAdvanced)} className="hover:text-fg transition">
-              {showAdvanced ? "▲ " : "▼ "}{t("homeOptions")}
+          <div className="flex flex-col gap-3 rounded-lg border border-accent/30 bg-accent/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-fg">
+                {t("homeScopeTitle").replace("{n}", String(chains.length)).replace("{total}", String(coverage.chainConfigCount))}
+                <span className="ml-2 font-normal text-muted">· {isDefaultSelection ? t("homeScopeDefault") : t("homeScopeCustom")}</span>
+              </p>
+              <p className="mt-0.5 min-h-[1rem] truncate text-xs text-muted">{scopeNames}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAdvanced(!showAdvanced)}
+              aria-expanded={showAdvanced}
+              aria-controls="scan-options"
+              className="shrink-0 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium text-accent transition hover:bg-accent/10"
+            >
+              {showAdvanced ? `▲ ${t("homeScopeHide")}` : `▼ ${t("homeScopeEdit")}`}
             </button>
+          </div>
+
+          <div className="flex items-center justify-center gap-4 text-xs text-muted">
+
             {scansLeft != null ? (
               <span>{scansLeft} {t("homeScansLeft")}</span>
             ) : null}
           </div>
 
           {showAdvanced ? (
-            <div className="space-y-4 pt-2 border-t border-border/50">
+            <div id="scan-options" className="space-y-4 pt-2 border-t border-border/50">
               <ChainSelector selected={chains} onChange={handleChainsChange} />
               <div className="space-y-1.5">
                 <label className="text-xs text-muted">{t("homeAddWallet")}</label>

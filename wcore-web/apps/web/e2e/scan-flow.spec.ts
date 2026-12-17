@@ -156,11 +156,16 @@ test.describe("Scan Flow — Home Page", () => {
     await mockChainsApi(page);
     await page.goto(WEB);
 
+    // Le perimetre du scan reste visible, options repliees : nombre de chaines et selection par defaut
+    await expect(page.getByText(/Scanning 15 of \d+ chains/)).toBeVisible();
+    await expect(page.getByText(/default selection/)).toBeVisible();
+    await expect(page.getByText("Base, Ethereum, Arbitrum One, Optimism and 11 more")).toBeVisible();
+
     // Advanced section is collapsed by default (showAdvanced=false): the address field stays the first thing seen
     await expect(page.getByText("Add another wallet")).not.toBeVisible();
 
     // Expand it
-    const toggle = page.getByRole("button", { name: /chains, wallets/ });
+    const toggle = page.getByRole("button", { name: /Change chains and wallets|Hide the options/ });
     await toggle.click();
     await expect(page.getByText("Add another wallet")).toBeVisible();
 
@@ -226,6 +231,28 @@ test.describe("Scan Flow — Home Page", () => {
   });
 });
 
+test.describe("Scan Flow — Stored preferences", () => {
+  // Une langue enregistree ne doit pas faire diverger l hydratation (zone Suspense de l accueil) du HTML serveur.
+  test("a stored French choice hydrates without a mismatch, then shows French", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    page.on("pageerror", (err) => errors.push(err.message));
+    await mockAuthApi(page);
+    await mockChainsApi(page);
+    await page.goto(WEB);
+    await page.evaluate(() => localStorage.setItem("wcore_language", "fr"));
+    errors.length = 0;
+    await page.reload();
+    // Rechargement en largeur mobile : la zone Suspense de l accueil s y hydrate apres le fournisseur (cas reproduit).
+    await page.getByText(/Scan sur 15/).waitFor();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.reload();
+    await page.waitForTimeout(3000);
+    await expect(page.getByText(/Scan sur 15 chaînes sur \d+/)).toBeVisible();
+    expect(errors.filter((text) => /hydrat/i.test(text))).toEqual([]);
+  });
+});
+
 test.describe("Scan Flow — Chain Selector", () => {
   test("shows chain list with select/deselect all", async ({ page }) => {
     await mockAuthApi(page);
@@ -233,7 +260,7 @@ test.describe("Scan Flow — Chain Selector", () => {
     await page.goto(WEB);
 
     // Les options (chaines, portefeuilles) sont repliees par defaut depuis la PR 305.
-    await page.getByRole("button", { name: /chains, wallets/i }).click();
+    await page.getByRole("button", { name: /Change chains and wallets/i }).click();
 
     // Select all button should be visible once the options are open
     const selectAll = page.getByRole("button", { name: /Select all/i });
@@ -250,7 +277,7 @@ test.describe("Scan Flow — Chain Selector", () => {
     await page.goto(WEB);
 
     // Les options (chaines, portefeuilles) sont repliees par defaut depuis la PR 305.
-    await page.getByRole("button", { name: /chains, wallets/i }).click();
+    await page.getByRole("button", { name: /Change chains and wallets/i }).click();
 
     // Find search input in chain selector
     const searchInput = page.locator('input[placeholder*="Search"]').first();
@@ -268,7 +295,7 @@ test.describe("Scan Flow — Wallet Manager", () => {
     await page.goto(WEB);
 
     // Les options (chaines, portefeuilles) sont repliees par defaut depuis la PR 305.
-    await page.getByRole("button", { name: /chains, wallets/i }).click();
+    await page.getByRole("button", { name: /Change chains and wallets/i }).click();
 
     // The wallet manager "Add another wallet" has its own input (NOT the main address input)
     // The main input#address has placeholder "0x... / cosmos1... / Solana base58" which also matches "0x"

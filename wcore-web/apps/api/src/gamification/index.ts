@@ -197,7 +197,7 @@ export async function gamificationPlugin(app: FastifyInstance, prisma: PrismaCli
   ]);
 }
 
-async function checkStreakBadges(tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">, userId: string, streak: number) {
+export async function checkStreakBadges(tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">, userId: string, streak: number, { inTransaction = false }: { inTransaction?: boolean } = {}) {
   const badgeMap: Record<number, string> = { 7: "streak_7", 30: "streak_30", 100: "streak_100" };
   const keys = Object.keys(badgeMap).map(Number).filter((d) => streak >= d);
   for (const days of keys) {
@@ -209,10 +209,14 @@ async function checkStreakBadges(tx: Omit<PrismaClient, "$connect" | "$disconnec
     // POST /api/gm/onchain transaction, under Postgres, a failed statement aborts the whole transaction (25P02),
     // so from the 8th day of a streak every on-chain GM of the user failed with a 500. The catch is kept for the
     // free GM, which calls this outside any transaction after recording the day: another failure stays non-fatal
-    // there, as before. Inside the transaction such a failure still aborts it, which keeps the GM atomic.
+    // there, as before. Inside a transaction the error is rethrown: Postgres has already aborted the
+    // transaction, and swallowing it only turned the real cause into a later 25P02 (audit 19/11).
     try {
       await tx.userBadge.createMany({ data: [{ userId, badgeId: badge.id }], skipDuplicates: true });
-    } catch (e) { console.error("checkStreakBadges DB error:", (e as Error).message || String(e)); }
+    } catch (e) {
+      if (inTransaction) throw e;
+      console.error("checkStreakBadges DB error:", (e as Error).message || String(e));
+    }
   }
 }
 

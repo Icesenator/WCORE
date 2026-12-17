@@ -13,7 +13,7 @@ export function LastKnownChainNotice({ entry, formatValue }: { entry: LastKnownE
   return (
     <div data-testid="last-known-chain" className="mt-3 rounded-md border border-dashed border-yellow-500/40 bg-yellow-950/10 px-3 py-2 text-xs text-yellow-200">
       <p className="font-semibold">Last known value (not current): {formatValue(entry.chain.totals.valueEur)}</p>
-      <p className="text-yellow-200/80">
+      <p className="text-yellow-200">
         Refresh failed, so the current balance is unknown. This older value is not included in totals, share or export.
       </p>
       <p className="text-yellow-200">Observed: {formatObservedAt(entry.observedAt)} (earlier result in this browser session)</p>

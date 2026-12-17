@@ -1,4 +1,5 @@
 "use client";
+import { Check, ChevronDown, ChevronUp, CircleCheck, X } from "lucide-react";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -243,7 +244,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
     <main className="mx-auto w-full px-4 py-8 sm:px-6 sm:py-10">
       {scanOrch.showToast ? (
         <div className="mb-4 rounded-lg border border-accent/30 bg-accent/10 px-4 py-2.5 flex items-center gap-2 animate-pulse">
-          <span className="text-accent text-sm">✅</span>
+          <CircleCheck className="inline-block h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
           <span className="text-xs text-fg">{scanOrch.toastMsg}</span>
         </div>
       ) : null}
@@ -336,7 +337,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
               >
                 <span className="opacity-60">&#x1F517;</span>
                 <span>{chainFilterActive ? `${chainFilter.length} chain${chainFilter.length > 1 ? "s" : ""}` : t("walletAllChains")}</span>
-                <span className="text-[11px] opacity-50">{chainDropdownOpen ? "▲" : "▼"}</span>
+                <span className="text-[11px] opacity-50">{chainDropdownOpen ? <ChevronUp className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />}</span>
               </button>
               {chainDropdownOpen ? (
                 <div className="absolute top-full left-0 mt-1 z-20 rounded-lg border border-border bg-card shadow-xl max-h-56 w-52 max-w-[calc(100vw-2rem)] overflow-hidden">
@@ -370,7 +371,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                           >
                             <span className={`w-3 h-3 rounded border text-[11px] leading-none flex items-center justify-center shrink-0 ${
                               active ? "border-accent/50 bg-accent/20" : "border-border/60"
-                            }`}>{active ? "✓" : ""}</span>
+                            }`}>{active ? <Check className="inline-block h-3 w-3 shrink-0" aria-hidden="true" /> : null}</span>
                             <span className="truncate">{chainNames[chainKey] || chainKey.replace(/_/g, " ")}</span>
                           </button>
                         );
@@ -389,7 +390,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                 className="rounded-lg border border-border/60 bg-transparent px-2.5 py-1.5 text-xs text-fg placeholder:text-muted outline-none focus:border-accent/50 w-28 sm:w-36"
               />
               {assetFilter ? (
-                <button onClick={() => setAssetFilter("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted hover:text-fg">✕</button>
+                <button onClick={() => setAssetFilter("")} aria-label="Clear" className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted hover:text-fg"><X className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></button>
               ) : null}
             </div>
 

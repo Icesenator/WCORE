@@ -1,4 +1,5 @@
 "use client";
+import { Check, Fuel, RefreshCw, Timer, TriangleAlert, Zap } from "lucide-react";
 import { getApiUrl, apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useCallback, useMemo, memo } from "react";
@@ -154,9 +155,9 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
               <h2 className="truncate text-base font-semibold sm:text-lg">{chain.chainName}</h2>
               <SentinelChainBadge chainKey={chain.chainKey} />
               {isTimedOut ? (
-                <span className="shrink-0 rounded bg-orange-900/70 px-2 py-0.5 text-xs font-bold uppercase text-orange-200 animate-pulse" title="Scan still running in background — partial data is being saved">⏱️ TIMEOUT</span>
+                <span className="inline-flex items-center gap-1 shrink-0 rounded bg-orange-900/70 px-2 py-0.5 text-xs font-bold uppercase text-orange-200 animate-pulse" title="Scan still running in background — partial data is being saved"><Timer className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> TIMEOUT</span>
               ) : isCircuitOpen ? (
-                <span className="shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-xs font-bold uppercase text-red-200" title="Circuit breaker open — chain skipped to avoid wasting quota">⚡ CIRCUIT OPEN</span>
+                <span className="inline-flex items-center gap-1 shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-xs font-bold uppercase text-red-200" title="Circuit breaker open — chain skipped to avoid wasting quota"><Zap className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> CIRCUIT OPEN</span>
               ) : chain.degraded ? (
                 <span className="shrink-0 rounded bg-yellow-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-yellow-300">DEGRADED</span>
               ) : null}
@@ -178,7 +179,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                     title={t("refreshChain") + " " + chain.chainName}
                     aria-label={`Refresh ${chain.chainName}`}
                   >
-                    <span className={refreshing ? "inline-block animate-spin" : ""}>↻</span>
+                    <RefreshCw className={`inline-block h-3.5 w-3.5 shrink-0${refreshing ? " animate-spin" : ""}`} aria-hidden="true" />
                   </button>
           ) : null}
           {/* Add Token button */}
@@ -186,11 +187,11 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
             <button
               type="button"
               onClick={() => { setShowAddToken(!showAddToken); setCtError(""); setCtAdded(false); setNewCtContract(""); }}
-              className={`rounded border px-2 py-0.5 text-[11px] font-medium transition shrink-0 ${ctAdded ? "border-green-400/30 bg-green-400/5 text-green-400" : "border-blue-400/20 text-blue-400 hover:bg-blue-400/5"}`}
+              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition shrink-0 ${ctAdded ? "border-green-400/30 bg-green-400/5 text-green-400" : "border-blue-400/20 text-blue-400 hover:bg-blue-400/5"}`}
               title="Add a custom token contract"
               aria-label="Add custom token"
             >
-              {ctAdded ? "✓ Added" : "+ Token"}
+              {ctAdded ? <><Check className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Added</> : "+ Token"}
             </button>
           ) : null}
                 {totalErrors > 0 ? (
@@ -208,19 +209,19 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                 type="button"
                 onClick={handleSendGm}
                 disabled={sending || alreadyGmToday}
-                className={`rounded border px-3 py-1 text-xs font-medium transition shrink-0 ${alreadyGmToday ? "border-accent/20 bg-accent/5 text-accent/60 cursor-default" : "border-accent/30 text-accent hover:bg-accent/10"}`}
+                className={`inline-flex items-center gap-1 rounded border px-3 py-1 text-xs font-medium transition shrink-0 ${alreadyGmToday ? "border-accent/20 bg-accent/5 text-accent/60 cursor-default" : "border-accent/30 text-accent hover:bg-accent/10"}`}
                 title={sending ? "Waiting for on-chain confirmation…" : alreadyGmToday ? "GM already done today" : "On-chain GM for this chain (~$0.05 tip)"}
                 aria-label={sending ? "Waiting for on-chain confirmation" : alreadyGmToday ? "GM already done today" : "Send on-chain GM with ~$0.05 tip"}
               >
-                {sending ? <Logo className="h-3 w-3 text-accent animate-spin inline-block" /> : alreadyGmToday ? "✅ GM" : "⛽ GM"}
+                {sending ? <Logo className="h-3 w-3 text-accent animate-spin inline-block" /> : alreadyGmToday ? <><Check className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> GM</> : <><Fuel className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> GM</>}
               </button>
             ) : (
               getGmWindDown(chainKeyLower) ? (
                 <span
-                  className="rounded border border-yellow-400/20 bg-yellow-400/5 px-2 py-0.5 text-[11px] font-medium text-yellow-400/80 shrink-0"
+                  className="inline-flex items-center gap-1 rounded border border-yellow-400/20 bg-yellow-400/5 px-2 py-0.5 text-[11px] font-medium text-yellow-400/80 shrink-0"
                   title={gmDeployBlockedMessage(getGmWindDown(chainKeyLower)!)}
                 >
-                  ⚠️ {getGmWindDown(chainKeyLower)!.chainKey} winding down {getGmWindDown(chainKeyLower)!.announcedShutdown}
+                  <TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {getGmWindDown(chainKeyLower)!.chainKey} winding down {getGmWindDown(chainKeyLower)!.announcedShutdown}
                 </span>
               ) : (
               <button
@@ -258,9 +259,9 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
           {currentValue === null ? (
             <p className="shrink-0 text-base font-bold sm:text-lg text-muted" title="Refresh failed: current balance unknown">Unknown</p>
           ) : isTimedOut ? (
-            <p className="shrink-0 text-base font-bold sm:text-lg text-orange-300 animate-pulse" title="Scan still running — partial data being saved. Retry to see it.">⏱️</p>
+            <p className="shrink-0 text-base font-bold sm:text-lg text-orange-300 animate-pulse" title="Scan still running — partial data being saved. Retry to see it."><Timer className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
           ) : isCircuitOpen ? (
-            <p className="shrink-0 text-base font-bold sm:text-lg text-red-300" title="Circuit breaker open">⚡</p>
+            <p className="shrink-0 text-base font-bold sm:text-lg text-red-300" title="Circuit breaker open"><Zap className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
           ) : (
             <p className="shrink-0 text-base font-bold sm:text-lg">
               {formatValue(cleanTotal)}

@@ -211,23 +211,23 @@ détail nécessaire à un état exhaustif :
 - `## Questions pour la revue` : ce que les arbitres doivent vérifier/arbitrer
 - `## Invariants à préserver` : ce qui ne doit jamais être cassé
 
-<!-- CODEX_SUPERVISOR_CONSULTATION_20261110 -->
-## Consultation de Codex par Orchestration (ordre opérateur du 10/11/2026)
+<!-- ORCHESTRATION_CONSULTATION_20261217 -->
+## Consultation des agents d'Orchestration
 
-La session Claude Code de ce projet consulte Codex par Orchestration. Claude Code reste seul à commiter, tester et décider ; les éditions bornées partent en sous-traitance (ci-dessous). Outil commun maintenu par Orchestration ; règle complète : `D:\ProjetIA\Orchestration\AGENTS.md`.
-- Commande : `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --question "<question>" [--new] [--task trivial|standard|complexe|critique]`. En avis, Codex lit ce dossier en lecture seule. `--new` ouvre une nouvelle conversation pour un nouveau sujet.
+Bloc commun à tous les projets, posé par Orchestration (`node D:\ProjetIA\Orchestration\tools\apply-consultation-block.mjs`) : ne pas le modifier ici ; les règles propres au projet vont dans la section qui le suit. Règles : socle commun ci-dessus, `D:\ProjetIA\AGENTS.md` (§4) et `D:\ProjetIA\Orchestration\AGENTS.md` ; mode d'emploi : skill `orchestration`.
+- Agent pour un avis, une revue ou une sous-traitance : `node D:\ProjetIA\Orchestration\tools\review-pick.mjs --project wcoreRoot --risk normal|high [--needs-folder]` ; il donne les commandes à lancer.
+- Projets connus : `projetia`, `orchestration`, `wcoreCm`. Message à l'un d'eux : direct à sa session principale, doublé d'un signal pour la trace (`node D:\ProjetIA\tools\signal\signal.mjs send --from wcoreRoot --to <clé> --subject "…" --body-file <fichier>`).
+- Signaux reçus : `node D:\ProjetIA\tools\signal\signal.mjs list --project wcoreRoot` en début de tour ; clôture par `done`.
+- Une consigne de Florian se transmet dans la question à l'agent consulté (Codex : `--operator-decision "<consigne>"`).
+<!-- /ORCHESTRATION_CONSULTATION_20261217 -->
+
+<!-- CONSULTATION_REGLES_PROPRES -->
+## Consultation : règles propres au projet
+
 - Budget : modèle et effort choisis automatiquement d'après l'usage réel de Codex, avec la même logique que BudgetIA. Niveau de tâche par défaut de ce projet : `standard`. Un refus pour budget (code 6) se respecte ; seul l'opérateur peut le lever.
-- Après la réponse : chaque objection est corrigée, ou réfutée avec une preuve. Les réponses de Codex ne sont pas des preuves et n'ouvrent aucun gate.
-- **Priorité : opérateur > Codex.** Une consigne de l'opérateur prime ; la transmettre avec `--operator-decision "<consigne>"`. Un échange se termine sur ACCORD sans objection, ou quand plus personne n'a de fait nouveau ; au plus 3 allers-retours par sujet.
-- Boîte de réception : la boîte `wcoreRoot` d'Orchestration (voir le socle, « Outils communs »). À lire en début de tour ; une pièce traitée passe de `status: NEW` à `status: DONE`.
 - **Confidentialité (autorisation opérateur du 10/11).** Codex peut lire ce dossier, et son contenu passe donc par OpenAI. Ce que les agents reçoivent suit le socle (« Aucune limite de contenu pour les agents »). Le dépôt restant public, aucune donnée privée ni secret n'est recopié dans un fichier versionné, un commit ou une PR. Le verrou d'export des CORE Root vers le FULL KIT CRS n'est pas levé. Preuve : `D:\ProjetIA\Orchestration\RAW\2026-11-10-wcore-root-codex-consultation-authority.md`.
-- **Agents connus** (la visibilité suit l'arborescence du disque) ; on ne les joint que par signal déposé dans leur boîte :
-  - `projetia` — ProjetIA (racine) (`D:\ProjetIA`) : racine de l'espace : règles transverses (AGENTS racine), audit mensuel, outils et tableau de bord communs.
-  - `orchestration` (identifiant canonique des outils ; `supervision`, écrit dans le socle, reste accepté en entrée) — Orchestration, ex-Supervision (`D:\ProjetIA\Orchestration`) : gouvernance commune et transverse : contrats, outils de consultation Codex et de transfert, gardes.
-  - `wcoreCm` — WCORE CM (`D:\ProjetIA\WCORE\CM`) : community management de WCORE (veille et réponses sur les réseaux, Buffer), sous-projet distinct de WCORE Root.
-- **Revues** : selon le socle (« Revue obligatoire » et « Arbitrage par les arbitres »). L'arbitre est choisi par `node D:\ProjetIA\Orchestration\tools\review-pick.mjs --project wcoreRoot --risk normal|high` ; Codex est l'un des arbitres possibles, pas le seul. Quand un arbitre refuse (technique ou budget), l'agent demande au suivant proposé par `review-pick.mjs` ; si le quorum reste incomplet sans DESACCORD (refus technique ou de budget), il applique la règle du socle (il tranche hors actions réservées et gates, et l'écrit) et le dit dans le compte rendu.
 - **Sous-traitance** : selon le socle (« Sous-traitance d'office »), par `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --delegate --question "<travail>"` ou `node D:\ProjetIA\Orchestration\tools\proxy-opinion.mjs --project wcoreRoot --delegate --question "<travail>"`. Vérification sans dépense : `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --check`. En cas de refus de l'outil (budget, erreur technique, fichier non éligible), l'agent passe par un autre agent ou fait le travail lui-même. Pour une édition : `--delegate --write --allow <fichiers> --test-cmd '[…]'`, diff produit sur une copie filtrée et appliqué seulement par `write-request.mjs` (contrôle croisé par un autre agent) ; l'agent du projet relit le diff, vérifie le résultat sur ses sources, commite et reste responsable. Le code du site, de l'API et leurs tests sont éligibles : les éditions bornées (renommage, remplacement de classes, traductions, tests) y partent d'office (correction du 17/12 : aucune sous-traitance en 7 jours, la phrase « ne modifie rien » l'empêchait). Jamais de sous-traitance pour une décision d'autorisation ou une opération gated.
-<!-- /CODEX_SUPERVISOR_CONSULTATION_20261110 -->
+<!-- /CONSULTATION_REGLES_PROPRES -->
 
 ## Échanges entre agents
 Les échanges entre agents passent par les signaux de boîte (`node D:\ProjetIA\tools\signal\signal.mjs send`) et par les messages entre sessions.

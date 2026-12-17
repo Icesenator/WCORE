@@ -38,6 +38,36 @@ function setStatusOnchainCache(key: string, value: boolean): void {
   statusOnchainCache.set(key, value);
 }
 
+// Audit A5: the browser waits for the receipt (up to 60 s) before calling POST /api/gm/onchain,
+// then retries it three times. The server only has to cover RPC indexing lag, within one bounded
+// window; it used to keep a request open about 2 minutes for a transaction that does not exist.
+export const GM_RECEIPT_DEADLINE_MS = 12_000;
+const GM_RECEIPT_RPC_TIMEOUT_MS = 8_000;
+
+type ReceiptAttempt<R> = (rpcTimeoutMs: number) => Promise<{ accepted: R | null; settled: Array<R | null> }>;
+
+/** Retries a receipt lookup with backoff until it succeeds or the global deadline passes. */
+export async function pollGmReceipt<R extends { status: string }>(
+  attempt: ReceiptAttempt<R>,
+  { deadlineMs = GM_RECEIPT_DEADLINE_MS, now = Date.now, sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)) }:
+    { deadlineMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<R | null | undefined> {
+  const deadline = now() + deadlineMs;
+  let receipt: R | null | undefined;
+  for (let index = 0; ; index++) {
+    const remaining = deadline - now();
+    if (remaining <= 0) break;
+    const { accepted, settled } = await attempt(Math.min(GM_RECEIPT_RPC_TIMEOUT_MS, remaining));
+    receipt = accepted ?? settled.find((r) => r != null);
+    if (receipt?.status === "0x1") break;
+    // No sleep that would end at or past the deadline: no attempt could follow it.
+    const backoff = 1500 + index * 2500;
+    if (backoff >= deadline - now()) break;
+    await sleep(backoff);
+  }
+  return receipt;
+}
+
 export async function registerGmOnchainRoutes(
   app: FastifyInstance,
   prisma: PrismaClient,
@@ -90,7 +120,7 @@ export async function registerGmOnchainRoutes(
     }
     if (!gmContract) return reply.code(400).send({ error: "no_gm_contract_for_chain", chainKey });
 
-    // Verify TX on-chain — try all RPCs concurrently, retry up to 3 times
+    // Verify TX on-chain: all RPCs at once, retried within GM_RECEIPT_DEADLINE_MS
     let txVerified = false;
     const rpcs = getChainRpcs(chainKey) ?? [rpcUrl];
     const receiptRequest = {
@@ -99,8 +129,8 @@ export async function registerGmOnchainRoutes(
       params: [txHash],
     };
     type GmReceipt = { from: string; to: string; logs: Array<{ address: string; topics: string[]; data: string }>; status: string };
-    const fetchReceipts = () => rpcs.map((rpc) => async (outer: AbortSignal): Promise<GmReceipt | null> => {
-      const { signal, clear } = signalWithTimeout(outer, 8000);
+    const fetchReceipts = (timeoutMs: number) => rpcs.map((rpc) => async (outer: AbortSignal): Promise<GmReceipt | null> => {
+      const { signal, clear } = signalWithTimeout(outer, timeoutMs);
       try {
         const resp = await safeFetch(rpc, {
           method: "POST",
@@ -114,19 +144,11 @@ export async function registerGmOnchainRoutes(
       } catch { return null; } finally { clear(); }
     });
 
-    let receipt: { from: string; to: string; logs: Array<{ address: string; topics: string[]; data: string }>; status: string } | null | undefined;
-    // B3 and some newer chains have slow receipt indexing. Retry up to 10 times
-    // with progressive backoff (0s, 1.5s, 4s, 6.5s, 9s, 11.5s, 14s, 16.5s, 19s, 21.5s ≈ 2 min
-    // in total, as before). Each attempt keeps the PRIORITY order of the RPC list (rpcs[0] is the
-    // most trusted): it settles with the first successful receipt in that order, so a fast
-    // secondary RPC can never override a slower primary one, while a fast primary settles it
-    // without waiting for the slowest RPC (up to 8 s each).
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const { accepted, settled } = await firstAccepted(fetchReceipts(), (r) => r.status === "0x1");
-      receipt = accepted ?? settled.find((r) => r != null);
-      if (receipt?.status === "0x1") break;
-      if (attempt < 9) await new Promise(r => setTimeout(r, 1500 + attempt * 2500));
-    }
+    // Each attempt keeps the PRIORITY order of the RPC list (rpcs[0] is the most trusted): it
+    // settles with the first successful receipt in that order, so a fast secondary RPC can never
+    // override a slower primary one, while a fast primary settles it without waiting for the
+    // slowest RPC. Backoff 1.5 s, 4 s, 6.5 s… inside the global deadline (audit A5).
+    const receipt = await pollGmReceipt((timeoutMs) => firstAccepted(fetchReceipts(timeoutMs), (r) => r.status === "0x1"));
 
     if (receipt && receipt.status === "0x1") {
       const userAddr = (req.user!.address ?? "").toLowerCase();

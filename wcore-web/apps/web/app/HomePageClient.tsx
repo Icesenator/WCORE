@@ -1,4 +1,5 @@
 "use client";
+import { ArrowLeftRight, ArrowRight, ArrowUpRight, ChevronDown, ChevronUp, List } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { cexFetch } from "@/lib/cex-api";
 
@@ -66,7 +67,7 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
   const chainNames = chains.map((key) => chainList.find((c) => c.key === key)?.name).filter((name): name is string => Boolean(name));
   const scopeNames = chainNames.length === 0
     ? ""
-    : chainNames.slice(0, 4).join(", ") + (chains.length > 4 ? ` ${t("homeScopeMore").replace("{k}", String(chains.length - 4))}` : "");
+    : chainNames.slice(0, 4).join(", ") + (chains.length > Math.min(chainNames.length, 4) ? ` ${t("homeScopeMore").replace("{k}", String(chains.length - Math.min(chainNames.length, 4)))}` : "");
   const welcomeCheckedRef = useRef(false);
   const landingTrackedRef = useRef(false);
   const cexRequestIdRef = useRef(0);
@@ -363,10 +364,11 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
               type="button"
               onClick={() => setShowAdvanced(!showAdvanced)}
               aria-expanded={showAdvanced}
-              aria-controls="scan-options"
-              className="shrink-0 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium text-accent transition hover:bg-accent/10"
+              aria-controls={showAdvanced ? "scan-options" : undefined}
+              className="inline-flex items-center gap-1 shrink-0 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium text-accent transition hover:bg-accent/10"
             >
-              {showAdvanced ? `▲ ${t("homeScopeHide")}` : `▼ ${t("homeScopeEdit")}`}
+              {showAdvanced ? <ChevronUp className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+              {showAdvanced ? t("homeScopeHide") : t("homeScopeEdit")}
             </button>
           </div>
 
@@ -408,28 +410,28 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
 
       <div className="mt-10 grid gap-x-8 gap-y-6 lg:grid-cols-[1.4fr_1fr]" aria-label={t("homeToolsAria")}>
         <div className="border-t border-border py-5">
-          <span aria-hidden="true" className="mb-2 block text-accent">↗</span>
+          <ArrowUpRight aria-hidden="true" className="mb-2 block h-5 w-5 shrink-0 text-accent" />
           <h3 className="text-sm font-semibold mb-1">{t("homeTrackTitle").replace("{n}", String(coverage.chainConfigCount))}</h3>
           <p className="text-xs text-muted leading-relaxed">
             {t("homeTrackBody")}
           </p>
         </div>
         <div className="border-t border-border py-5">
-          <span aria-hidden="true" className="mb-2 block text-accent">↔</span>
+          <ArrowLeftRight aria-hidden="true" className="mb-2 block h-5 w-5 shrink-0 text-accent" />
           <h3 className="text-sm font-semibold mb-1">{t("homeDefi")}</h3>
           <p className="text-xs text-muted leading-relaxed">
             {t("homeDefiBody")}
           </p>
         </div>
         <div className="border-t border-border py-5">
-          <span aria-hidden="true" className="mb-2 block text-accent">≡</span>
+          <List aria-hidden="true" className="mb-2 block h-5 w-5 shrink-0 text-accent" />
           <h3 className="text-sm font-semibold mb-1">{t("homeCexTitle")}</h3>
           <p className="text-xs text-muted leading-relaxed">
             {t("homeCexBody")}
           </p>
         </div>
         <div className="border-t border-border py-5">
-          <span aria-hidden="true" className="mb-2 block text-accent">→</span>
+          <ArrowRight aria-hidden="true" className="mb-2 block h-5 w-5 shrink-0 text-accent" />
           <h3 className="text-sm font-semibold mb-1">{t("homeGmTitle")}</h3>
           <p className="text-xs text-muted leading-relaxed">
             {t("homeGmBody").replace("{n}", String(coverage.gmEnabledChainCount))}

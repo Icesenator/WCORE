@@ -153,7 +153,7 @@ describe("portfolio outputs during incomplete scans", () => {
   });
 
   test("blocked share is a real disabled button, not an inert span", () => {
-    assert.match(summarySource, /<button[^>]*disabled[^>]*>\s*↗ \{t\("walletShare"\)\}<\/button>/);
+    assert.match(summarySource, /<button[^>]*disabled[^>]*>\s*<Share2\b[^>]*\/>\s*\{t\("walletShare"\)\}<\/button>/);
     assert.doesNotMatch(summarySource, /aria-disabled="true"/);
   });
 

@@ -1,4 +1,5 @@
 "use client";
+import { Download, Plus, RefreshCw, Share2 } from "lucide-react";
 import Link from "next/link";
 import type { ChainScan } from "@wcore/shared";
 import { usePreferences } from "@/components/PreferencesProvider";
@@ -66,14 +67,14 @@ export function PortfolioSummaryCard({
           <p className="mt-1 text-3xl font-bold">{formatValue(totalEur)}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href={`/?campaign=${campaign}`} onClick={() => trackAction("add")} className="flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted hover:text-fg hover:border-accent/30 transition" title={t("walletAddTitle")}>＋ {t("walletAdd")}</Link>
+          <Link href={`/?campaign=${campaign}`} onClick={() => trackAction("add")} className="flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted hover:text-fg hover:border-accent/30 transition" title={t("walletAddTitle")}><Plus className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("walletAdd")}</Link>
           <button
             type="button"
             onClick={() => { trackAction("refresh"); onRefreshAll(); }}
             disabled={refreshingAll}
-            className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${refreshingAll ? "cursor-not-allowed text-accent border-accent/30 bg-accent/10 animate-pulse" : "text-accent border-accent/30 hover:bg-accent/10"}`}
+            className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${refreshingAll ? "cursor-not-allowed text-accent border-accent/30 bg-accent/10 animate-pulse" : "text-accent border-accent/30 hover:bg-accent/10"}`}
             title={t("refreshAll")}
-          >↻ {t("walletRefreshAll")}</button>
+          ><RefreshCw className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("walletRefreshAll")}</button>
           <button
             type="button"
             onClick={() => {
@@ -86,26 +87,26 @@ export function PortfolioSummaryCard({
               }, { partial: exportPartial });
             }}
             disabled={!outputs.export}
-            className={`flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium transition ${outputs.export ? "text-accent hover:bg-accent/10" : "cursor-not-allowed text-muted opacity-50"}`}
+            className={`inline-flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium transition ${outputs.export ? "text-accent hover:bg-accent/10" : "cursor-not-allowed text-muted opacity-50"}`}
             title={outputs.export ? exportTitle : blockedTitle}
-          >{exportPartial ? `⬇ ${t("walletExportPartial")}` : `⬇ ${t("walletExport")}`}</button>
+          ><Download className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {exportPartial ? t("walletExportPartial") : t("walletExport")}</button>
           {shareHref ? (
             <a
               href={shareHref}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => trackAction("share")}
-              className="flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 transition"
+              className="inline-flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 transition"
               title={t("walletShareTitle")}
-            >↗ {t("walletShare")}</a>
+            ><Share2 className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("walletShare")}</a>
           ) : (
             <button
               type="button"
               disabled
-              className="flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium cursor-not-allowed text-muted opacity-50"
+              className="inline-flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium cursor-not-allowed text-muted opacity-50"
               title={blockedTitle}
               aria-label={`Share unavailable: ${blockedTitle}`}
-            >↗ {t("walletShare")}</button>
+            ><Share2 className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("walletShare")}</button>
           )}
         </div>
       </div>

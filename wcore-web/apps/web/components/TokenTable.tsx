@@ -1,4 +1,5 @@
 "use client";
+import { Check, ChevronDown, ChevronUp, CircleCheck, ExternalLink, Flag, TriangleAlert } from "lucide-react";
 import { getApiUrl, apiFetch } from "@/lib/api";
 import { getExplorerUrl } from "@/lib/explorers";
 
@@ -164,28 +165,28 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
         </colgroup>
         <thead className="border-b border-border text-xs uppercase text-muted">
           <tr>
-            <th className="py-2 font-medium text-left">
+            <th className="py-2 font-medium text-left" aria-sort={sortCol === "symbol" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
               <button onClick={() => { if (sortCol === "symbol") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("symbol"); setSortDir("asc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("asset")}
-                <span className="text-[11px]">{sortCol === "symbol" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
+                <span className="text-[11px]">{sortCol === "symbol" ? (sortDir === "asc" ? <ChevronUp className="inline-block h-3 w-3 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3 w-3 shrink-0" aria-hidden="true" />) : null}</span>
               </button>
             </th>
-            <th className="py-2 font-medium text-right">
+            <th className="py-2 font-medium text-right" aria-sort={sortCol === "balance" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
               <button onClick={() => { if (sortCol === "balance") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("balance"); setSortDir("desc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("balance")}
-                <span className="text-[11px]">{sortCol === "balance" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
+                <span className="text-[11px]">{sortCol === "balance" ? (sortDir === "asc" ? <ChevronUp className="inline-block h-3 w-3 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3 w-3 shrink-0" aria-hidden="true" />) : null}</span>
               </button>
             </th>
-            <th className="py-2 font-medium text-right">
+            <th className="py-2 font-medium text-right" aria-sort={sortCol === "price" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
               <button onClick={() => { if (sortCol === "price") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("price"); setSortDir("desc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("price")}
-                <span className="text-[11px]">{sortCol === "price" ? (sortDir === "asc" ? "▲" : "▼") : ""}</span>
+                <span className="text-[11px]">{sortCol === "price" ? (sortDir === "asc" ? <ChevronUp className="inline-block h-3 w-3 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3 w-3 shrink-0" aria-hidden="true" />) : null}</span>
               </button>
             </th>
-            <th className="py-2 font-medium text-right">
+            <th className="py-2 font-medium text-right" aria-sort={sortCol === "value" ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
               <button onClick={() => { if (sortCol === "value") setSortDir(d => d === "asc" ? "desc" : "asc"); else { setSortCol("value"); setSortDir("desc"); } }} className="hover:text-fg transition inline-flex items-center gap-1">
                 {t("value")}
-                <span className="text-[11px]">{sortCol === "value" ? (sortDir === "asc" ? "▲" : "▼") : "▼"}</span>
+                <span className="text-[11px]">{sortCol === "value" && sortDir === "asc" ? <ChevronUp className="inline-block h-3 w-3 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3 w-3 shrink-0" aria-hidden="true" />}</span>
               </button>
             </th>
           </tr>
@@ -216,17 +217,18 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                       {asset.flags.includes("STALE_PRICE") && !asset.flags.includes("NO_PRICE") ? (
                         <span className="ml-1.5 rounded bg-orange-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-orange-300">{t("stalePrice")}</span>
                       ) : null}
-                      {!isNative && isScam ? <span className="ml-1.5 rounded bg-red-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-red-300" title={(asset as AugmentedTokenAsset)._scamReasons?.join(", ")}>⚠️ SCAM</span> : null}
+                      {!isNative && isScam ? <span className="inline-flex items-center gap-1 ml-1.5 rounded bg-red-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-red-300" title={(asset as AugmentedTokenAsset)._scamReasons?.join(", ")}><TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> SCAM</span> : null}
                       {isDefi ? <span className="ml-1.5 rounded bg-blue-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-blue-300" title="DeFi position (staked, locked, liquid staking, flex)">DeFi</span> : null}
                       {!isNative && !isCexAsset ? (
                         <button
                           type="button"
                           onClick={() => handleReport(asset, isScam)}
+                          aria-label={reportDone === asset.contract ? "Reported, thanks!" : isScam ? "Report this token as LEGIT (not scam)" : "Report this token as SCAM"}
                           disabled={reportingToken === asset.contract}
                           className={`ml-1 text-xs hover:opacity-80 transition ${reportDone === asset.contract ? "text-green-400" : isScam ? "text-green-400/60" : "text-red-400/60"}`}
                           title={reportDone === asset.contract ? "Reported, thanks!" : isScam ? "Report this token as LEGIT (not scam)" : "Report this token as SCAM"}
                         >
-                          {reportingToken === asset.contract ? "..." : reportDone === asset.contract ? "✓" : isScam ? "✅" : "🚩"}
+                          {reportingToken === asset.contract ? "..." : reportDone === asset.contract ? <Check className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : isScam ? <CircleCheck className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Flag className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                         </button>
                       ) : null}
                       <p className="text-xs text-muted hidden sm:block">
@@ -241,8 +243,8 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                               }}
                             >{asset.contract}</code>
                             {explorerUrl ? (
-                              <a href={explorerUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-muted hover:text-accent transition" title="Open in explorer">
-                                ↗
+                              <a href={explorerUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-muted hover:text-accent transition" title="Open in explorer" aria-label="Open in explorer">
+                                <ExternalLink className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               </a>
                           ) : null}
                       </span>
@@ -261,7 +263,7 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                 </td>
                 <td className={`py-2.5 text-right font-mono font-semibold ${isNative ? "text-accent" : "text-fg"}`}>
                   {isScam ? (
-                    <span className="text-red-400/60" title="Scam token — excluded from total">⚠️</span>
+                    <span className="text-red-400/60" title="Scam token — excluded from total" role="img" aria-label="Scam token — excluded from total"><TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></span>
                   ) : asset.valueEur == null ? (
                     <span className="text-muted">&mdash;</span>
                   ) : (

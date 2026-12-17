@@ -35,8 +35,8 @@ describe("CSV export never turns a failed chain into a zero balance", () => {
     const summary = readFileSync(new URL("../components/PortfolioSummaryCard.tsx", import.meta.url), "utf8");
     assert.match(summary, /const exportPartial = hasFailedChains\(displayResultsAdjusted\);/);
     assert.match(summary, /partial: exportPartial/);
-    assert.match(summary, /exportPartial \? `⬇ \$\{t\("walletExportPartial"\)\}` : `⬇ \$\{t\("walletExport"\)\}`/);
-    assert.doesNotMatch(summary, /outputs\.partial \? "⬇ Export/);
+    assert.match(summary, /<button\b(?:(?!<\/button>)[\s\S])*?disabled=\{!outputs\.export\}[^>]*>\s*<Download\b[^>]*\/>\s*\{exportPartial \? t\("walletExportPartial"\) : t\("walletExport"\)\}<\/button>/);
+    assert.doesNotMatch(summary, /outputs\.partial \? t\("walletExportPartial"\)/);
   });
 
   test("saved-scan export drops failed chains and names partial files", () => {

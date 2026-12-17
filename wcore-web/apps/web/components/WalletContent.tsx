@@ -368,7 +368,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                               active ? "bg-accent/10 text-accent" : "text-muted hover:bg-bg"
                             }`}
                           >
-                            <span className={`w-3 h-3 rounded border text-[11px] flex items-center justify-center shrink-0 ${
+                            <span className={`w-3 h-3 rounded border text-[11px] leading-none flex items-center justify-center shrink-0 ${
                               active ? "border-accent/50 bg-accent/20" : "border-border/60"
                             }`}>{active ? "✓" : ""}</span>
                             <span className="truncate">{chainNames[chainKey] || chainKey.replace(/_/g, " ")}</span>

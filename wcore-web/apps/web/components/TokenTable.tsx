@@ -208,7 +208,7 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                     <div>
                       <span className={`font-medium ${isNative ? "text-accent" : "text-fg"}`}>
                         {asset.symbol}
-                        {isNative ? <span className="ml-1 text-[11px] uppercase text-accent/60">{t("nativeToken")}</span> : null}
+                        {isNative ? <span className="ml-1 text-[11px] uppercase text-accent">{t("nativeToken")}</span> : null}
                       </span>
                       {asset.flags.includes("NO_PRICE") && !isNative && !isCexAsset ? (
                         <span className="ml-1.5 rounded bg-yellow-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-yellow-300">{t("noPrice")}</span>

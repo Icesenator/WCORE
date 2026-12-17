@@ -68,7 +68,7 @@ export function WalletSelector({
                <button
                  key={addr}
                  onClick={(e) => { if ((e.target as HTMLElement).closest('[data-refresh]')) return; setEnabledAddresses(enabled ? enabledAddresses.filter((a) => a.toLowerCase() !== addr.toLowerCase()) : [...enabledAddresses, addr]); }}
-                 className={`group flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs shrink-0 ${enabled ? "border-accent/30 bg-accent/5 text-fg shadow-sm" : "border-transparent text-muted/40 hover:border-border/40"}`}>
+                 className={`group flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs shrink-0 ${enabled ? "border-accent/30 bg-accent/5 text-fg shadow-sm" : "border-transparent text-muted hover:border-border/40"}`}>
                   {cexProviderMeta ? <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-white"><img src={cexProviderMeta.icon} alt="" className="h-full w-full rounded-full object-contain p-0.5" /></span> : (isLinked ? "🔗" : "📋")}
                   <span className={`font-medium max-w-[60px] truncate ${enabled ? "" : ""}`}>{label ?? addr.slice(0, 8)}</span>
                   <span className="tabular-nums">{value != null ? formatValue(value) : "—"}</span>

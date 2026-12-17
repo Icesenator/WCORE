@@ -103,7 +103,7 @@ function TokenIconInner({ symbol, size = "md", logoUrl }: TokenIconProps) {
   const [imageLoaded, setImageLoaded] = useState(false);
   const short = symbol.length <= 4 ? symbol : symbol.slice(0, 4);
   const color = getTokenColor(short);
-  const sizeClass = size === "sm" ? "w-5 h-5 text-[11px]" : size === "lg" ? "w-9 h-9 text-xs" : "w-7 h-7 text-[11px]";
+  const sizeClass = size === "sm" ? "w-5 h-5 text-[8px]" : size === "lg" ? "w-9 h-9 text-xs" : "w-7 h-7 text-[9px]";
   const src = getTokenIconSource(symbol, logoUrl, errorLevel);
 
   // When the source changes (e.g. after cascading to the next fallback),

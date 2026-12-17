@@ -32,7 +32,8 @@ test("public site copy advertises selected DeFi coverage without stale claims", 
   const about = source("app/about/page.tsx");
   const layout = source("app/layout.tsx");
   const footer = source("components/SidebarLayout.tsx");
-  const welcome = source("components/WelcomeModal.tsx");
+  // Le texte de la fenetre d'accueil vit aussi dans lib/i18n.ts (cles welcome*) : il passe les memes controles.
+  const welcome = [source("components/WelcomeModal.tsx"), ...homeCopy.split(/\r?\n/).filter((line) => /^\s*welcome[A-Za-z]*: \{/.test(line))].join("\n");
   const all = [home, homeKeys, homeClient, about, layout, footer, welcome].join("\n");
 
   assert.match(home, /t\("homeDefi"\)/);

@@ -173,7 +173,7 @@ export function ScanDetailClient({ id }: { id: string }) {
                           {Number(asset.balance) < 0.0001 ? asset.balance.toExponential(2) : Number(asset.balance).toLocaleString(undefined, { maximumFractionDigits: 6 })}
                         </td>
                         <td className="py-1.5 px-2 text-right font-mono text-muted">
-                          {asset.priceEur != null ? formatValue(asset.priceEur) : <span className="text-red-400/60">—</span>}
+                          {asset.priceEur != null ? formatValue(asset.priceEur) : <span className="text-red-400">—</span>}
                         </td>
                         <td className="py-1.5 pl-2 text-right font-mono">
                           {asset.valueEur != null ? formatValue(asset.valueEur) : <span className="text-muted">—</span>}

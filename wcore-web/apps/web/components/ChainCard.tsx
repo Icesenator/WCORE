@@ -310,16 +310,16 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
             <details open>
               <summary className="text-yellow-300 cursor-pointer">RPC ({rpcErrors.length})</summary>
               {rpcErrors.slice(0, 5).map((e, i) => (
-                <p key={i} className="text-yellow-200/70 ml-3 break-all">{e.message}</p>
+                <p key={i} className="text-yellow-200 ml-3 break-all">{e.message}</p>
               ))}
-              {rpcErrors.length > 5 ? <p className="text-yellow-200/50 ml-3">+{rpcErrors.length - 5} more</p> : null}
+              {rpcErrors.length > 5 ? <p className="text-yellow-200 ml-3">+{rpcErrors.length - 5} more</p> : null}
             </details>
           ) : null}
           {priceErrors.length > 0 ? (
             <details>
               <summary className="text-orange-300 cursor-pointer">Pricing ({priceErrors.length})</summary>
               {priceErrors.slice(0, 5).map((e, i) => (
-                <p key={i} className="text-orange-200/70 ml-3 break-all">{e.message}</p>
+                <p key={i} className="text-orange-200 ml-3 break-all">{e.message}</p>
               ))}
             </details>
           ) : null}

@@ -138,7 +138,7 @@ Florian.
 
 ## 8. Dette actuelle (inventaire du 16/12/2026, `app/` et `components/`)
 
-Corrigé le 17/12/2026 : textes sous 11 px (89), opacité sur du texte informatif, `text-accent-foreground`, textes blancs mesurés sous 4,5. Restent volontairement : opacité réduite sur les éléments vraiment désactivés (action GM indisponible), et initiales de repli de `TokenIcon` sous 11 px (décoratives, `aria-hidden`, le symbole est lu à côté).
+Corrigé le 17/12/2026 : textes sous 11 px (89), opacité sur du texte informatif, `text-accent-foreground`, textes blancs mesurés sous 4,5. Opacité retirée aussi des messages d état (bandeau après scan, erreurs RPC des cartes de chaîne, dernier résultat connu, prix manquant). Restent volontairement : opacité réduite sur les éléments vraiment désactivés ou en attente (action GM indisponible, bouton de nouvel essai en cours), et l icône ⚠️ des jetons frauduleux, et initiales de repli de `TokenIcon` sous 11 px (décoratives, `aria-hidden`, le symbole est lu à côté).
 
 | Écart | Quantité | Correction |
 |---|---|---|

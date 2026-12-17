@@ -25,11 +25,11 @@ export function PostScanBanner({
               <span key={`${c.address}-${c.chainKey}`} className="inline-flex items-center gap-1 rounded border border-orange-500/30 bg-orange-950/30 px-2 py-0.5 text-[11px] text-orange-200">
                 <ChainIcon chainKey={c.chainKey} size="sm" />
                 {c.chainName || c.chainKey}
-                {c.label ? <span className="text-orange-300/50">· {c.label}</span> : null}
+                {c.label ? <span className="text-orange-300">· {c.label}</span> : null}
               </span>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-orange-300/70">Balances may be incomplete — partial data is being saved. The next scan or a retry will show it.</p>
+          <p className="mt-2 text-[11px] text-orange-300">Balances may be incomplete — partial data is being saved. The next scan or a retry will show it.</p>
           <button
             type="button"
             onClick={onRetryTimedOut}
@@ -49,11 +49,11 @@ export function PostScanBanner({
               <span key={`${c.address}-${c.chainKey}`} className="inline-flex items-center gap-1 rounded border border-red-500/30 bg-red-950/30 px-2 py-0.5 text-[11px] text-red-200">
                 <ChainIcon chainKey={c.chainKey} size="sm" />
                 {c.chainName || c.chainKey}
-                {c.label ? <span className="text-red-300/50">· {c.label}</span> : null}
+                {c.label ? <span className="text-red-300">· {c.label}</span> : null}
               </span>
             ))}
           </div>
-          <p className="mt-2 text-[11px] text-red-300/70">Circuit breaker active — chain skipped to save quota. Will reset automatically.</p>
+          <p className="mt-2 text-[11px] text-red-300">Circuit breaker active — chain skipped to save quota. Will reset automatically.</p>
         </>
       ) : null}
     </div>

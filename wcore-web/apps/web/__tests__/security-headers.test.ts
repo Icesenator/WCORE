@@ -43,7 +43,6 @@ describe("en-tetes de securite : cadrage (clickjacking)", () => {
       const h = effectiveHeaders(p);
       assert.equal(h.has("X-Frame-Options"), false, p);
       assert.match(csp(p), /^frame-ancestors https:\/\/script\.google\.com https:\/\/\*\.googleusercontent\.com(;|$)/, p);
-      assert.ok(!csp(p).includes("'none'") || !csp(p).startsWith("frame-ancestors 'none'"), p);
     }
   });
 

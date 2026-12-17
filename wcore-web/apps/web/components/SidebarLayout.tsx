@@ -14,15 +14,19 @@ export function SidebarLayout({ children, coverage }: { children: ReactNode; cov
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [coreVersion, setCoreVersion] = useState<string | null>(null);
+  // Fenêtres détachées et pages intégrables (bulles) : la page seule, sans menu, barre, notifications ni pied de page.
+  const pathname = usePathname();
+  const bare = isBareBubblesRoute(pathname);
 
   useEffect(() => {
-    if (!mounted) return;
+    // La version n'est affichée que dans l'habillage : une page nue n'appelle pas l'API pour rien.
+    if (!mounted || bare) return;
     const API_URL = getApiUrl();
     fetch(`${API_URL}/health`, { signal: AbortSignal.timeout(3000) })
       .then((r) => r.json())
       .then((d) => { if (typeof d.coreVersion === "string") setCoreVersion(d.coreVersion); })
       .catch(() => {});
-  }, [mounted]);
+  }, [mounted, bare]);
 
   useEffect(() => {
     try {
@@ -47,9 +51,7 @@ export function SidebarLayout({ children, coverage }: { children: ReactNode; cov
     setSidebarOpen(false);
   }, []);
 
-  // Fenêtres détachées et pages intégrables (bulles) : la page seule, sans menu, barre, notifications ni pied de page.
-  const pathname = usePathname();
-  if (isBareBubblesRoute(pathname)) return <>{children}</>;
+  if (bare) return <>{children}</>;
 
   return (
     <>

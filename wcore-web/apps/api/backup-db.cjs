@@ -46,11 +46,15 @@ async function collectBackup(client, timestamp = new Date().toISOString(), onMod
 // l'historique gardé (7 fichiers) à trois jours et demi. --force passe outre.
 const FRESH_BACKUP_MAX_AGE_MS = 20 * 60 * 60 * 1000;
 
+// Only regular files count (a folder named like a backup proves nothing), and a file dated in
+// the future (clock moved back) is ignored rather than taken as fresh.
 function latestBackupAgeMs(outDir, now = Date.now()) {
   if (!fs.existsSync(outDir)) return null;
   const times = fs.readdirSync(outDir)
     .filter((f) => f.startsWith('wcore-backup-') && f.endsWith('.json'))
-    .map((f) => fs.statSync(path.join(outDir, f)).mtimeMs);
+    .map((f) => fs.statSync(path.join(outDir, f)))
+    .filter((st) => st.isFile() && st.mtimeMs <= now)
+    .map((st) => st.mtimeMs);
   return times.length ? now - Math.max(...times) : null;
 }
 

@@ -1,5 +1,5 @@
 "use client";
-import { Check, ChevronDown, ChevronUp, CircleCheck, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, CircleCheck, Link2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -251,7 +251,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
 
       {showDiff ? (
         <div className="mb-4 rounded-lg border border-accent/30 bg-accent/5 px-4 py-3 flex items-center gap-3">
-          <span className="text-lg">{totalEur > prevTotal ? "📈" : "📉"}</span>
+          {totalEur > prevTotal ? <TrendingUp className="inline-block h-5 w-5 shrink-0 text-accent" aria-hidden="true" /> : <TrendingDown className="inline-block h-5 w-5 shrink-0 text-red-400" aria-hidden="true" />}
           <div className="text-sm">
             <span className="text-fg">{totalEur > prevTotal ? "+" : ""}{formatValue(totalEur - prevTotal)}</span>
             <span className="text-muted ml-1">since last scan ({formatValue(prevTotal)})</span>
@@ -335,7 +335,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                   chainFilterActive ? "border-accent/40 bg-accent/10 text-accent" : "border-border/60 text-muted hover:border-accent/30"
                 }`}
               >
-                <span className="opacity-60">&#x1F517;</span>
+                <Link2 className="inline-block h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
                 <span>{chainFilterActive ? `${chainFilter.length} chain${chainFilter.length > 1 ? "s" : ""}` : t("walletAllChains")}</span>
                 <span className="text-[11px] opacity-50">{chainDropdownOpen ? <ChevronUp className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />}</span>
               </button>
@@ -365,6 +365,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                                 : [...chainFilter, chainKey]
                               );
                             }}
+                            aria-pressed={active}
                             className={`flex items-center gap-2 w-full px-2.5 py-1.5 text-left text-[11px] transition ${
                               active ? "bg-accent/10 text-accent" : "text-muted hover:bg-bg"
                             }`}

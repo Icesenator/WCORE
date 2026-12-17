@@ -1,5 +1,5 @@
 "use client";
-import { ArrowLeftRight, ArrowRight, ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, ArrowUpRight, ChevronDown, ChevronUp, List } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { cexFetch } from "@/lib/cex-api";
 
@@ -424,7 +424,7 @@ export function HomePageClient({ coverage }: { coverage: CoverageStats }) {
           </p>
         </div>
         <div className="border-t border-border py-5">
-          <span aria-hidden="true" className="mb-2 block text-accent">≡</span>
+          <List aria-hidden="true" className="mb-2 block h-5 w-5 shrink-0 text-accent" />
           <h3 className="text-sm font-semibold mb-1">{t("homeCexTitle")}</h3>
           <p className="text-xs text-muted leading-relaxed">
             {t("homeCexBody")}

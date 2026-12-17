@@ -1,5 +1,5 @@
 "use client";
-import { Check, Fuel, RefreshCw, Timer, TriangleAlert, Zap } from "lucide-react";
+import { Check, Fuel, RefreshCw, Rocket, Timer, TriangleAlert, Zap } from "lucide-react";
 import { getApiUrl, apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useCallback, useMemo, memo } from "react";
@@ -232,7 +232,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                 title="Deploy a GM contract to unlock per-chain GM (~$0.10 fee)"
                 aria-label="Deploy GM contract for this chain"
               >
-                {deploying ? <Logo className="h-3 w-3 text-yellow-400 animate-spin inline-block" /> : "🚀 Deploy GM Contract"}
+                {deploying ? <Logo className="h-3 w-3 text-yellow-400 animate-spin inline-block" /> : <><Rocket className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Deploy GM Contract</>}
               </button>
               )
             )
@@ -259,9 +259,9 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
           {currentValue === null ? (
             <p className="shrink-0 text-base font-bold sm:text-lg text-muted" title="Refresh failed: current balance unknown">Unknown</p>
           ) : isTimedOut ? (
-            <p className="shrink-0 text-base font-bold sm:text-lg text-orange-300 animate-pulse" title="Scan still running — partial data being saved. Retry to see it."><Timer className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
+            <p className="shrink-0 text-base font-bold sm:text-lg text-orange-300 animate-pulse" title="Scan still running — partial data being saved. Retry to see it." role="img" aria-label="Scan still running — partial data being saved. Retry to see it."><Timer className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
           ) : isCircuitOpen ? (
-            <p className="shrink-0 text-base font-bold sm:text-lg text-red-300" title="Circuit breaker open"><Zap className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
+            <p className="shrink-0 text-base font-bold sm:text-lg text-red-300" title="Circuit breaker open" role="img" aria-label="Circuit breaker open"><Zap className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
           ) : (
             <p className="shrink-0 text-base font-bold sm:text-lg">
               {formatValue(cleanTotal)}

@@ -15,7 +15,7 @@ import { getGmRpcUnavailableMessage } from "@/lib/gm-rpc-error";
 import { getGmChains, getSoonChains, type GmChain } from "./gm-chains";
 import { filterGmChains } from "./filter-gm-chains";
 import { buildChainStatusesFromApi, type ApiGmStatus } from "@/lib/gm-status-reconcile";
-import { trackGmLanding } from "@/lib/funnel-analytics";
+import { trackPageLanding } from "@/lib/funnel-analytics";
 
 const GM_CHAINS = getGmChains();
 const SOON_CHAINS = getSoonChains();
@@ -37,7 +37,7 @@ export function GmPageClient() {
   useEffect(() => {
     if (landingTrackedRef.current) return;
     landingTrackedRef.current = true;
-    trackGmLanding(window.location.search);
+    trackPageLanding("gm", window.location.search);
   }, []);
 
   useEffect(() => {

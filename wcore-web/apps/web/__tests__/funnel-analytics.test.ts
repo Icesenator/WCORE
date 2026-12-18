@@ -7,7 +7,7 @@ import {
   normalizeCampaign,
   serializeFunnelEvent,
   trackFunnelEvent,
-  trackGmLanding,
+  trackPageLanding,
   type FunnelEvent,
 } from "../lib/funnel-analytics";
 
@@ -86,13 +86,17 @@ describe("privacy-first funnel analytics", () => {
     assert.equal(bodies.length, 1);
   });
 
-  test("a campaign link opened on /gm is counted as gm_landing_viewed, apart from the home landing", () => {
+  test("a campaign link opened on /gm or /sentinel is counted as page_landing_viewed on that surface", () => {
     const sent: FunnelEvent[] = [];
     const send = async (event: FunnelEvent) => { sent.push(event); };
-    assert.equal(trackGmLanding("?campaign=x_post", send), true);
-    assert.deepEqual(sent, [{ event: "gm_landing_viewed", campaign: "x_post", surface: "gm", variant: "control", dimensions: {} }]);
-    assert.equal(trackGmLanding("?campaign=x_gm", send), false, "an untracked campaign sends nothing");
-    assert.equal(trackGmLanding("", send), false);
-    assert.equal(sent.length, 1);
+    assert.equal(trackPageLanding("gm", "?campaign=x_post", send), true);
+    assert.equal(trackPageLanding("sentinel", "?campaign=x_pinned", send), true);
+    assert.deepEqual(sent, [
+      { event: "page_landing_viewed", campaign: "x_post", surface: "gm", variant: "control", dimensions: {} },
+      { event: "page_landing_viewed", campaign: "x_pinned", surface: "sentinel", variant: "control", dimensions: {} },
+    ]);
+    assert.equal(trackPageLanding("gm", "?campaign=x_gm", send), false, "an untracked campaign sends nothing");
+    assert.equal(trackPageLanding("sentinel", "", send), false);
+    assert.equal(sent.length, 2);
   });
 });

@@ -376,6 +376,26 @@ describe("POST /api/scan", () => {
   });
 });
 
+// --- Deep scan budget (audit 11/11, A4) ---------------------------------------
+
+describe("deep scan budget", () => {
+  test("sync, batch and async routes charge a deep scan ten times more", async () => {
+    const spent = (user: string) => sharedCache.get<number>(`rate_limit:scan_chain_checks:${user}`);
+    const post = (url: string, payload: Record<string, unknown>, user: string) =>
+      app.inject({ method: "POST", url, payload: { chains: [FAKE_CHAIN], forceRefresh: true, ...payload }, headers: { "x-test-user": user } });
+
+    await post("/api/scan", { address: ADDR_A }, "budget-normal");
+    await post("/api/scan", { address: ADDR_A, deepScan: true }, "budget-deep");
+    await post("/api/scan/batch", { addresses: [ADDR_A, ADDR_B], deepScan: true }, "budget-batch-deep");
+    await post("/api/scan/async", { address: ADDR_A, deepScan: true }, "budget-async-deep");
+
+    assert.equal(await spent("budget-normal"), 1);
+    assert.equal(await spent("budget-deep"), 10);
+    assert.equal(await spent("budget-batch-deep"), 20);
+    assert.equal(await spent("budget-async-deep"), 10);
+  });
+});
+
 // --- POST /api/scan/batch ----------------------------------------------------
 
 describe("POST /api/scan/batch", () => {

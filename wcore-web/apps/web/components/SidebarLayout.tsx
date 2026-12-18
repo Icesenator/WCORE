@@ -5,13 +5,14 @@ import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 import { Logo } from "@/components/Logo";
-import { usePreferences } from "@/components/PreferencesProvider";
+import { useOptionalPreferences } from "@/components/PreferencesProvider";
 import { getApiUrl } from "@/lib/api";
 import type { CoverageStats } from "@/lib/coverage";
 import { isBareBubblesRoute } from "@/lib/bare-routes";
 
 export function SidebarLayout({ children, coverage }: { children: ReactNode; coverage: CoverageStats }) {
-  const { t } = usePreferences();
+  // Optional: the bare Bubbles pages (embed, popup) have no PreferencesProvider.
+  const prefs = useOptionalPreferences();
   const [collapsed, setCollapsed] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -51,7 +52,8 @@ export function SidebarLayout({ children, coverage }: { children: ReactNode; cov
 
   // Fenêtres détachées et pages intégrables (bulles) : la page seule, sans menu, barre, notifications ni pied de page.
   const pathname = usePathname();
-  if (isBareBubblesRoute(pathname)) return <>{children}</>;
+  if (isBareBubblesRoute(pathname) || !prefs) return <>{children}</>;
+  const { t } = prefs;
 
   return (
     <>

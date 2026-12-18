@@ -107,6 +107,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     req: { user?: { id: string } | null; ip: string },
     chainCount: number,
     walletCount = 1,
+    deep = false,
   ): Promise<boolean> {
     const authenticated = Boolean(req.user);
     const limit = authenticated
@@ -114,7 +115,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
       : apiConfig.limits.rateLimitScanChainChecksAnon;
     const identity = req.user?.id ?? req.ip;
     const key = `rate_limit:scan_chain_checks:${identity}`;
-    return consumeScanBudget(sharedCache, key, scanRequestCost(chainCount, walletCount), limit);
+    return consumeScanBudget(sharedCache, key, scanRequestCost(chainCount, walletCount, deep), limit);
   }
 
   const budgetExceeded = { error: "rate_limited", message: "Scan budget exhausted. Wait 1 minute." } as const;
@@ -134,7 +135,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const maxChains = await resolveScanChainLimit(req.user?.id, getScanLimit, MAX_CHAINS_PER_SCAN, ANONYMOUS_MAX_CHAINS_PER_SCAN);
     if (chainValidation.chains.length > maxChains) { reply.code(400); return { error: "too_many_chains", message: `Max ${maxChains} chains per scan.` }; }
 
-    if (!await chargeScanBudget(req, chainValidation.chains.length)) { reply.code(429); return budgetExceeded; }
+    if (!await chargeScanBudget(req, chainValidation.chains.length, 1, body.deepScan === true)) { reply.code(429); return budgetExceeded; }
 
     const deepScan = typeof body.deepScan === "boolean" ? body.deepScan : false;
     const forceRefresh = typeof body.forceRefresh === "boolean" ? body.forceRefresh : false;
@@ -339,7 +340,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     if (chainValidation.chains.length > maxChains) { reply.code(400); return { error: "too_many_chains", message: `Max ${maxChains} chains per scan.` }; }
 
     // Batch multiplies the work by the number of wallets, so the cost must too.
-    if (!await chargeScanBudget(req, chainValidation.chains.length, addresses.length)) { reply.code(429); return budgetExceeded; }
+    if (!await chargeScanBudget(req, chainValidation.chains.length, addresses.length, body.deepScan === true)) { reply.code(429); return budgetExceeded; }
 
     const deepScan = typeof body.deepScan === "boolean" ? body.deepScan : false;
     const forceRefresh = typeof body.forceRefresh === "boolean" ? body.forceRefresh : false;
@@ -751,7 +752,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const asyncMaxChains = await resolveScanChainLimit(req.user?.id, getScanLimit, MAX_CHAINS_PER_SCAN, ANONYMOUS_MAX_CHAINS_PER_SCAN);
     if (chainValidation.chains.length > asyncMaxChains) { reply.code(400); return { error: "too_many_chains", message: `Max ${asyncMaxChains} chains` }; }
 
-    if (!await chargeScanBudget(req, chainValidation.chains.length)) { reply.code(429); return budgetExceeded; }
+    if (!await chargeScanBudget(req, chainValidation.chains.length, 1, body.deepScan === true)) { reply.code(429); return budgetExceeded; }
 
     const requestedChains = chainValidation.chains;
     const openCircuits = requestedChains.filter((chain) => !getCircuitBreaker(chain).allowRequest());

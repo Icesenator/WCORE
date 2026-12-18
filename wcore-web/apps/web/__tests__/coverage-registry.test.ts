@@ -32,7 +32,7 @@ test("advertised coverage matches the active generated registry regardless of cw
 test("the build-time snapshot carries chain ids in decimal, the form RETIRED_CHAINS uses", () => {
   const identities: string[][] = JSON.parse(nextConfig.env!.WCORE_COVERAGE_REGISTRY!);
   assert.ok(identities.length > 0);
-  for (const [entryKey, , id] of identities) assert.match(id, /^(?:[1-9]\d*)?$/, `${entryKey}: ${id}`);
+  for (const [entryKey, , id] of identities) assert.match(id ?? "", /^(?:[1-9]\d*)?$/, `${entryKey}: ${id}`);
   for (const [key, chain] of Object.entries(chains)) {
     const raw = chain.CHAIN?.CHAIN_ID;
     if (raw == null || !/^(?:0x[\da-f]+|\d+)$/i.test(String(raw))) continue; // non-EVM ids (Celestia...) carry no number

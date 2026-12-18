@@ -1,8 +1,8 @@
 import type { PrismaClient } from "@wcore/db";
 
 // Quete attribuee par le serveur a la fin d'un scan authentifie. Avant ce module, aucune quete n'etait
-// jamais attribuee : la seule ecriture de user_quests etait POST /api/quests/:questId/complete, que le site
-// n'appelle pas. La quete first_scan (25 points, semee en production) restait donc hors d'atteinte, et le
+// jamais attribuee : la seule ecriture de user_quests etait POST /api/quests/:questId/complete (sans
+// verification, retiree le 17/12/2026), que le site n'appelait pas. La quete first_scan (25 points, semee en production) restait donc hors d'atteinte, et le
 // classement, qui promet « Connect and scan to appear here », restait vide (aucun score positif).
 export const FIRST_SCAN_QUEST_KEY = "first_scan";
 

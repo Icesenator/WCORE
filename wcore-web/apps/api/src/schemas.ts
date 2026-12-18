@@ -86,11 +86,6 @@ export const LeaderboardStatsQuerySchema = z.object({
   period: z.enum(["7d", "30d", "all"]).optional(),
 });
 
-/** POST /api/quests/:questId/complete */
-export const QuestParamsSchema = z.object({
-  questId: UuidOrCuid,
-});
-
 /** POST /api/gm/contracts/deploy */
 export const GmDeployBodySchema = z.object({
   chainKey: ChainKey,

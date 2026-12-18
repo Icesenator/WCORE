@@ -324,10 +324,16 @@ async function incrRateLimit(
  * RPC, discovery and pricing. Counting every request as 1 let a single authenticated
  * account issue orders of magnitude more outbound work than the limit suggests.
  */
-export function scanRequestCost(chainCount: number, walletCount = 1): number {
+/**
+ * A deep scan reads 200 000 blocks of logs per EVM chain instead of 5 000. It used to cost the
+ * same as a normal scan, anonymous callers included (audit of 11/11, A4).
+ */
+export const DEEP_SCAN_COST_FACTOR = 10;
+
+export function scanRequestCost(chainCount: number, walletCount = 1, deep = false): number {
   const chains = Number.isFinite(chainCount) ? Math.max(0, Math.floor(chainCount)) : 0;
   const wallets = Number.isFinite(walletCount) ? Math.max(1, Math.floor(walletCount)) : 1;
-  return Math.max(1, chains * wallets);
+  return Math.max(1, chains * wallets) * (deep ? DEEP_SCAN_COST_FACTOR : 1);
 }
 
 /**

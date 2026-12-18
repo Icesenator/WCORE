@@ -255,6 +255,30 @@ describe("auth nonce/login flow", () => {
     assert.equal(replay.error, "invalid_or_expired_nonce", "a nonce is single use");
   });
 
+  test("two simultaneous sign-ins with the same nonce: only one succeeds", async () => {
+    const url = `/api/auth/nonce?address=${TEST_ACCOUNT.address}&chainId=1`;
+    const { message } = JSON.parse((await app.inject({ method: "GET", url })).payload) as { message: string };
+    const signature = await TEST_ACCOUNT.signMessage({ message });
+    const login = () => app.inject({ method: "POST", url: "/api/auth/login", payload: { message, signature, address: TEST_ACCOUNT.address } });
+    const results = await Promise.all([login(), login()]);
+    const errors = results.map((r) => (JSON.parse(r.payload) as { error?: string }).error);
+    assert.equal(errors.filter((e) => e === undefined).length, 1, `exactly one sign-in must succeed: ${JSON.stringify(errors)}`);
+    assert.equal(errors.filter((e) => e === "invalid_or_expired_nonce").length, 1);
+  });
+
+  test("two simultaneous wallet links with the same nonce: only one is accepted", async () => {
+    const ownerAddress = "0x3600000000000000000000000000000000000004";
+    await prisma.user.deleteMany({ where: { address: ownerAddress } });
+    const user = await prisma.user.create({ data: { address: ownerAddress } });
+    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}`, headers: authHeader(user.id, ownerAddress) });
+    const { message } = JSON.parse(nonceRes.payload) as { message: string };
+    const signature = await TEST_ACCOUNT.signMessage({ message });
+    const link = () => app.inject({ method: "POST", url: "/api/wallets", headers: authHeader(user.id, ownerAddress), payload: { address: TEST_ACCOUNT.address, signature, message } });
+    const codes = (await Promise.all([link(), link()])).map((r) => r.statusCode).sort();
+    assert.deepEqual(codes, [200, 400]);
+    await prisma.linkedWallet.deleteMany({ where: { userId: user.id } });
+  });
+
   test("GET /api/leaderboard returns array", async () => {
     const res = await app.inject({
       method: "GET",

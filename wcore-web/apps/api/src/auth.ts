@@ -357,6 +357,8 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       if (recovered.toLowerCase() !== address.toLowerCase()) {
         return { error: "invalid_signature" };
       }
+      // Single use even under concurrent submissions: only the first claim wins (SET NX).
+      if (!(await cacheStore.add(`used:${nonceKey}`, "1", NONCE_TTL_MS))) return { error: "invalid_or_expired_nonce" };
       await cacheStore.delete(nonceKey);
 
       const normalizedAddress = address.toLowerCase();
@@ -647,6 +649,10 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
 
       if (!verified) {
         return reply.code(400).send({ error: "invalid_signature" });
+      }
+      // Single use even under concurrent submissions: only the first claim wins (SET NX).
+      if (!(await cacheStore.add(`used:${linkKey}`, "1", NONCE_TTL_MS))) {
+        return reply.code(400).send({ error: "invalid_or_expired_nonce" });
       }
       await cacheStore.delete(linkKey);
     }

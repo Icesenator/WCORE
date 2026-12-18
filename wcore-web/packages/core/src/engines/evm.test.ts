@@ -993,9 +993,10 @@ test("readNativeBalance: RPC all-fail + fresh cache returns degraded fallback", 
   };
 
   // Fresh cache: 5 min old, 50 ETH, confidence 0.8 ÔåÆ resolveBalance returns cache_fallback_live_failed
+  const cachedTs = Date.now() - 5 * 60 * 1000;
   const store = new Map<string, unknown>([[
     `native:base:${OWNER}`,
-    { balance: CACHED_ETH.toString(), ts: Date.now() - 5 * 60 * 1000, confidence: 0.8 },
+    { balance: CACHED_ETH.toString(), ts: cachedTs, confidence: 0.8 },
   ]]);
 
   const result = await getEvmWalletAssets(OWNER, "base", {
@@ -1012,6 +1013,11 @@ test("readNativeBalance: RPC all-fail + fresh cache returns degraded fallback", 
   assert.equal(result.native.balance, 50);
   assert.ok(result.errors.some((e) => e.includes("[DEGRADED]")), "should be degraded when RPCs fail");
   assert.ok(result.errors.some((e) => e.includes("cache_fallback_live_failed")), "reason should be cache_fallback_live_failed");
+  // Finances (17/12): a balance served from the cache is dated, as priceStale/priceTs for prices.
+  assert.equal(result.native.balanceStale, true);
+  assert.equal(result.native.balanceTs, cachedTs, "balanceTs is the last real read, not now");
+  // And it is not written back to the no-activity shortcut, where it would come out fresh.
+  assert.equal(store.has(`bal_cache:base:${OWNER}`), false);
 });
 
 test("readErc20Balance: consensus RPC beats stale token cache", async () => {
@@ -1061,6 +1067,9 @@ test("readErc20Balance: consensus RPC beats stale token cache", async () => {
   assert.equal(result.tokens.length, 1);
   assert.equal(result.tokens[0]?.symbol, "TST");
   assert.equal(result.tokens[0]?.balance, 1);
+  // A live balance carries no stale mark.
+  assert.equal(result.tokens[0]?.balanceStale, undefined);
+  assert.equal(result.tokens[0]?.balanceTs, undefined);
 });
 
 test("readErc20Balance: RPC consensus failure preserves fresh token cache", async () => {
@@ -1084,9 +1093,10 @@ test("readErc20Balance: RPC consensus failure preserves fresh token cache", asyn
     async ethCall(): Promise<string> { throw new Error("timeout"); },
   };
 
+  const cachedTs = Date.now() - 5 * 60 * 1000;
   const store = new Map<string, unknown>([[
     `token:base:${CONTRACT.toLowerCase()}:${OWNER}`,
-    { balance: TOKEN_BALANCE_WEI.toString(), ts: Date.now() - 5 * 60 * 1000, source: "rpc", confidence: 1 },
+    { balance: TOKEN_BALANCE_WEI.toString(), ts: cachedTs, source: "rpc", confidence: 1 },
   ]]);
 
   const result = await getEvmWalletAssets(OWNER, "base", {
@@ -1102,6 +1112,60 @@ test("readErc20Balance: RPC consensus failure preserves fresh token cache", asyn
   assert.equal(result.tokens.length, 1);
   assert.equal(result.tokens[0]?.balance, 1);
   assert.ok(result.errors.some((e) => e.includes("[DEGRADED]") && e.includes("cache_fallback_live_failed")));
+  assert.equal(result.tokens[0]?.balanceStale, true);
+  assert.equal(result.tokens[0]?.balanceTs, cachedTs);
+});
+
+test("batch scan: cache fallback balances are dated and never written back as fresh", async () => {
+  const CONTRACT = "0x1111111111111111111111111111111111111111";
+  const TOKEN_BALANCE_WEI = 1_000_000_000_000_000_000n;
+  const CACHED_ETH = 2_000_000_000_000_000_000n;
+  const discovery: TokenDiscovery = {
+    async discoverTokensForWallet(): Promise<DiscoveredToken[]> {
+      return [{ contract: CONTRACT, symbol: "TST", name: "Test Token", decimals: 18 }];
+    },
+  };
+  const dispatcher = mockDispatcherWithAttempts([
+    { endpoint: "https://rpc1.example", ok: false, error: "timeout" },
+    { endpoint: "https://rpc2.example", ok: false, error: "fetch failed" },
+  ]);
+  const rpc = {
+    async getBalance(): Promise<bigint> { throw new Error("timeout"); },
+    async blockNumber(): Promise<number> { throw new Error("timeout"); },
+    async call(): Promise<string> { throw new Error("timeout"); },
+    async ethCall(): Promise<string> { throw new Error("timeout"); },
+  };
+  const tokenTs = Date.now() - 10 * 60 * 1000;
+  const nativeTs = Date.now() - 7 * 60 * 1000;
+  const tokenKey = `token:base:${CONTRACT.toLowerCase()}:${OWNER}`;
+  const store = new Map<string, unknown>([
+    [tokenKey, { balance: TOKEN_BALANCE_WEI.toString(), ts: tokenTs, source: "rpc", confidence: 1 }],
+    [`native:base:${OWNER}`, { balance: CACHED_ETH.toString(), ts: nativeTs, source: "rpc", confidence: 1 }],
+  ]);
+
+  const result = await getEvmWalletsAssets([OWNER], "base", {
+    dispatcher: dispatcher as never,
+    rpc: rpc as never,
+    sources: makeNativeSources(3000),
+    sharedPriceCache: new MemoryPricingCache(),
+    tokenDiscovery: discovery,
+    cache: makeCacheStore(store),
+    fxRate: 1,
+  });
+
+  const assets = result.wallets[0]?.assets;
+  assert.ok(assets, "the wallet must be scanned");
+  assert.equal(assets.native.balance, 2);
+  assert.equal(assets.native.balanceStale, true);
+  assert.equal(assets.native.balanceTs, nativeTs);
+  const token = assets.tokens.find((t) => t.contract.toLowerCase() === CONTRACT);
+  assert.equal(token?.balance, 1);
+  assert.equal(token?.balanceStale, true);
+  assert.equal(token?.balanceTs, tokenTs);
+  // The per-token cache keeps the date of the last real read: the fallback balance is not
+  // written back as a fresh multicall read.
+  assert.equal((store.get(tokenKey) as { ts: number }).ts, tokenTs);
+  assert.equal(store.has(`bal_cache:base:${OWNER}`), false);
 });
 
 test("readErc20Balance: confirmed zero overwrites positive token cache", async () => {

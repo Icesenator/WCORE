@@ -17,6 +17,18 @@ export interface BalanceDecision {
   degraded: boolean;
   reason: string;
   votes: BalanceVote[];
+  /** Epoch ms of the last real read behind a fallback balance, when known. */
+  observedAt?: number;
+}
+
+/**
+ * A balance served from the cache because the live read failed is not fresh
+ * (STALE_IS_NOT_FRESH, as priceStale for prices): it carries balanceStale and, when
+ * known, balanceTs, the epoch ms of the last real read. A live balance carries neither.
+ */
+export function staleBalanceFields(decision: BalanceDecision | undefined): { balanceStale?: true; balanceTs?: number } {
+  if (!decision || !decision.degraded || decision.source !== "cache") return {};
+  return decision.observedAt != null ? { balanceStale: true, balanceTs: decision.observedAt } : { balanceStale: true };
 }
 
 export interface BalanceConsensusPolicy {
@@ -113,6 +125,7 @@ export function resolveBalance(
       degraded: true,
       reason,
       votes,
+      ...(fallback.observedAt != null ? { observedAt: fallback.observedAt } : {}),
     };
   }
 

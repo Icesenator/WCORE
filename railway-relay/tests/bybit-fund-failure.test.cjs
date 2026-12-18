@@ -37,7 +37,7 @@ async function postAccount(fund) {
       const res = await previousFetch(base + "/bybit/account", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: "relay-test-token", apiKey: "key-0123456789", apiSecret: "secret-0123456789" }),
+        body: JSON.stringify({ token: "relay-test-token", apiKey: "fakefakefake", apiSecret: "fakefakefake" }),
       });
       out = { status: res.status, body: await res.json() };
     });

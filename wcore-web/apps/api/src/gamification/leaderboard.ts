@@ -124,28 +124,9 @@ export async function registerLeaderboardRoutes(
     };
   });
 
-  app.post("/api/quests/:questId/complete", async (req, reply) => {
-    if (!req.user) return reply.code(401).send({ error: "not_authenticated" });
-    const { QuestParamsSchema } = await import("../schemas.js");
-    const { questId } = QuestParamsSchema.parse(req.params);
-
-    const quest = await prisma.quest.findUnique({ where: { id: questId } });
-    if (!quest) return reply.code(404).send({ error: "quest_not_found" });
-
-    const existing = await prisma.userQuest.findUnique({
-      where: { userId_questId: { userId: req.user.id, questId } },
-    });
-    if (existing) return { error: "already_completed" };
-
-    await prisma.userQuest.create({ data: { userId: req.user.id, questId } });
-    await prisma.user.update({
-      where: { id: req.user.id },
-      data: { score: { increment: quest.scoreReward as number } },
-    });
-
-    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
-    return { completed: true, scoreReward: quest.scoreReward, totalScore: user?.score };
-  });
+  // Pas de route de complétion : une quête ne s'attribue que côté serveur, sur un critère vérifié
+  // (quest-award.ts). POST /api/quests/:questId/complete laissait tout compte connecté réclamer
+  // les points de chaque quête sans vérification ; retirée le 17/12/2026 (P1-SEC-QUEST-SELF-CLAIM).
 
   app.get("/api/badges", async (req) => {
     const badges = await prisma.badge.findMany({ orderBy: { key: "asc" } });

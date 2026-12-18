@@ -24,6 +24,15 @@ const dbRequire = createRequire(path.join(__dirname, '..', '..', 'packages', 'db
 const { BACKUP_MODELS, collectBackup, serializeBackup } = require('./backup-db.cjs');
 
 const CHUNK = 200;
+
+/**
+ * Seules lignes tolerees dans la base cible : celles que posent les migrations, avec leur contenu
+ * (hors identifiant et dates). Une autre ligne, ou une ligne de ce modele au contenu different, fait refuser.
+ */
+const MIGRATION_ROWS = {
+  // 20260518103000_add_scam_override_contract
+  scamOverride: [{ symbol: 'NEGED', contract: '0x4229c271c19ca5f319fb67b4bc8a40761a6d6299', approved: false }],
+};
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
 const delegateName = (modelName) => modelName[0].toLowerCase() + modelName.slice(1);
@@ -96,7 +105,7 @@ function insertionOrder(models, fieldsOf) {
  * Recharge la sauvegarde dans une base vide. Renvoie le nombre de references internes posees
  * apres coup. Ne modifie rien si l'une des tables contient deja une ligne.
  */
-async function restoreBackup(client, backup, { fieldsOf, keysOf = {}, Prisma, models = BACKUP_MODELS, log = () => {} }) {
+async function restoreBackup(client, backup, { fieldsOf, keysOf = {}, Prisma, models = BACKUP_MODELS, migrationRows = MIGRATION_ROWS, log = () => {} }) {
   const missing = models.filter((m) => !Array.isArray(backup && backup.tables && backup.tables[m]));
   if (missing.length) throw new Error(`Tables absentes de la sauvegarde : ${missing.join(', ')}`);
   const seeded = {};
@@ -106,16 +115,21 @@ async function restoreBackup(client, backup, { fieldsOf, keysOf = {}, Prisma, mo
     if (count === 0) continue;
     const refuse = () => new Error(`Base non vide (${m} : ${count} lignes) : une restauration n'ecrase rien.`);
     const idField = (fieldsOf[m].find((f) => f.isId) || {}).name;
-    if (m === 'user' || !idField) throw refuse();
+    const expected = migrationRows[m];
+    if (m === 'user' || !idField || !expected) throw refuse();
     const keys = keysOf[m] || fieldsOf[m].filter((f) => f.isId || f.isUnique).map((f) => [f.name]);
     // Une cle dont un champ est NULL n'identifie rien (Postgres admet plusieurs NULL).
     const keyOf = (row, key) => (key.some((k) => row[k] == null) ? null : key.map((k) => `${k}=${JSON.stringify(row[k])}`).join('&'));
     const inBackup = new Set(backup.tables[m].flatMap((row) => keys.map((key) => keyOf(row, key)).filter(Boolean)));
-    const existing = await client[m].findMany({ select: Object.fromEntries(keys.flat().map((k) => [k, true])) });
-    if (existing.some((row) => !keys.some((key) => inBackup.has(keyOf(row, key))))) throw refuse();
+    const checked = new Set([idField, ...keys.flat(), ...expected.flatMap((e) => Object.keys(e))]);
+    const existing = await client[m].findMany({ select: Object.fromEntries([...checked].map((k) => [k, true])) });
+    const laidByMigration = (row) => expected.some((e) => Object.keys(e).every((k) => row[k] === e[k]));
+    if (existing.some((row) => !laidByMigration(row) || !keys.some((key) => inBackup.has(keyOf(row, key))))) throw refuse();
     seeded[m] = { idField, ids: existing.map((row) => row[idField]) };
   }
+  // Toute la sauvegarde est validee avant la premiere ecriture.
   const deferred = [];
+  const prepared = [];
   for (const m of insertionOrder(models, fieldsOf)) {
     const fields = fieldsOf[m];
     const known = new Set(fields.map((f) => f.name));
@@ -133,11 +147,19 @@ async function restoreBackup(client, backup, { fieldsOf, keysOf = {}, Prisma, mo
       if (Object.keys(later).length) deferred.push({ model: m, where: { [idField]: data[idField] }, data: later });
       return data;
     });
-    if (seeded[m]) await client[m].deleteMany({ where: { [seeded[m].idField]: { in: seeded[m].ids } } });
-    for (let i = 0; i < rows.length; i += CHUNK) await client[m].createMany({ data: rows.slice(i, i + CHUNK) });
-    log(m, rows.length, seeded[m] ? seeded[m].ids.length : 0);
+    prepared.push({ m, rows });
   }
-  for (const d of deferred) await client[d.model].update({ where: d.where, data: d.data });
+  // Une seule transaction quand le client en offre une : une erreur ne laisse pas une base a moitie rechargee.
+  const write = async (db) => {
+    for (const { m, rows } of prepared) {
+      if (seeded[m]) await db[m].deleteMany({ where: { [seeded[m].idField]: { in: seeded[m].ids } } });
+      for (let i = 0; i < rows.length; i += CHUNK) await db[m].createMany({ data: rows.slice(i, i + CHUNK) });
+      log(m, rows.length, seeded[m] ? seeded[m].ids.length : 0);
+    }
+    for (const d of deferred) await db[d.model].update({ where: d.where, data: d.data });
+  };
+  if (typeof client.$transaction === 'function') await client.$transaction(write, { maxWait: 60_000, timeout: 30 * 60_000 });
+  else await write(client);
   return deferred.length;
 }
 
@@ -204,7 +226,7 @@ async function main(argv = process.argv.slice(2)) {
   }
 }
 
-module.exports = { modelFields, uniqueKeys, reviveRow, foreignKeys, insertionOrder, restoreBackup, canonical, compareBackups, main };
+module.exports = { MIGRATION_ROWS, modelFields, uniqueKeys, reviveRow, foreignKeys, insertionOrder, restoreBackup, canonical, compareBackups, main };
 
 if (require.main === module) {
   main().then((code) => process.exit(code), (error) => { console.error('FATAL:', error.message); process.exit(1); });

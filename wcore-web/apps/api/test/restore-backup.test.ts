@@ -13,7 +13,8 @@ const restore = require("../restore-backup.cjs") as {
   uniqueKeys: (dmmf: unknown) => Record<string, string[][]>;
   reviveRow: (row: Record<string, unknown>, fields: Field[], prisma: unknown) => Record<string, unknown>;
   insertionOrder: (models: string[], fieldsOf: Fields) => string[];
-  restoreBackup: (client: unknown, backup: unknown, opts: { fieldsOf: Fields; keysOf?: Record<string, string[][]>; Prisma: unknown; models?: string[] }) => Promise<number>;
+  restoreBackup: (client: unknown, backup: unknown, opts: { fieldsOf: Fields; keysOf?: Record<string, string[][]>; Prisma: unknown; models?: string[]; migrationRows?: Record<string, Array<Record<string, unknown>>> }) => Promise<number>;
+  MIGRATION_ROWS: Record<string, Array<Record<string, unknown>>>;
   compareBackups: (a: unknown, b: unknown, models?: string[]) => Array<{ model: string; ok: boolean; missing: number; extra: number }>;
 };
 const { BACKUP_MODELS } = require("../backup-db.cjs") as { BACKUP_MODELS: string[] };
@@ -99,12 +100,37 @@ test("refuses a database that already holds rows, before writing anything", asyn
   assert.deepEqual(accounts.calls, []);
 });
 
+const SEEDED = { post: [{ slug: "hello", userId: "u2" }] };
+
 test("replaces a row laid by a migration, known to the backup by its id or a unique key", async () => {
   // As in production: the migration's row (scam_overrides, NEGED) has another id than the backup's, same unique symbol.
   const { client, calls, rows } = fakeClient({ post: [{ id: "seed-1", slug: "hello", userId: "u2", nonce: 1n, payload: null, body: "seed" }] });
-  await restore.restoreBackup(client, BACKUP, { fieldsOf: FIELDS, Prisma: NULLS, models: ["post", "user"] });
+  await restore.restoreBackup(client, BACKUP, { fieldsOf: FIELDS, Prisma: NULLS, models: ["post", "user"], migrationRows: SEEDED });
   assert.deepEqual(calls, ["create user 2", "delete post seed-1", "create post 1", "update user u1"]);
   assert.deepEqual(rows.post!.map((r) => [r.id, r.nonce]), [["p1", 9007199254740993n]], "the backup's row replaces the seeded one");
+});
+
+test("a row sharing a key with the backup is refused unless a migration lays exactly that row", async () => {
+  const seeded = { id: "seed-1", slug: "hello", userId: "u2", nonce: 1n, payload: null, body: "seed" };
+  // Same unique key, other content: a business row, never overwritten.
+  const changed = fakeClient({ post: [{ ...seeded, userId: "u9" }] });
+  await assert.rejects(restore.restoreBackup(changed.client, BACKUP, { fieldsOf: FIELDS, Prisma: NULLS, models: ["post", "user"], migrationRows: SEEDED }), /Base non vide \(post : 1/);
+  assert.deepEqual(changed.calls, []);
+  // A model no migration seeds: refused even when the key matches.
+  const unlisted = fakeClient({ post: [seeded] });
+  await assert.rejects(restore.restoreBackup(unlisted.client, BACKUP, { fieldsOf: FIELDS, Prisma: NULLS, models: ["post", "user"] }), /Base non vide \(post : 1/);
+  assert.deepEqual(unlisted.calls, []);
+});
+
+test("checks the whole backup before the first write, and writes in one transaction when offered", async () => {
+  const seeded = fakeClient({ post: [{ id: "seed-1", slug: "hello", userId: "u2" }] });
+  const drift = { tables: { ...BACKUP.tables, post: [{ ...BACKUP.tables.post[0], legacyColumn: 1 }] } };
+  await assert.rejects(restore.restoreBackup(seeded.client, drift, { fieldsOf: FIELDS, Prisma: NULLS, models: ["post", "user"], migrationRows: SEEDED }), /colonnes absentes du schema \(legacyColumn\)/);
+  assert.deepEqual(seeded.calls, [], "nothing deleted nor written when a later table is invalid");
+  const { client, calls } = fakeClient();
+  const withTx = { ...client, $transaction: async (fn: (db: unknown) => Promise<void>) => { calls.push("begin"); await fn(client); calls.push("commit"); } };
+  await restore.restoreBackup(withTx, BACKUP, { fieldsOf: FIELDS, Prisma: NULLS, models: ["post", "user"] });
+  assert.deepEqual(calls, ["begin", "create user 2", "create post 1", "update user u1", "commit"]);
 });
 
 test("refuses a backup with a column the schema does not know, or a missing table", async () => {
@@ -133,13 +159,20 @@ test("the real schema has a load order covering every backed-up model, without a
   assert.ok(order.indexOf("gmContract") < order.indexOf("onchainGm"));
   // The row laid by migration 20260518103000 is recognised by its unique (symbol, contract).
   assert.deepEqual(restore.uniqueKeys(Prisma.dmmf).scamOverride, [["id"], ["symbol", "contract"]]);
+  // Every tolerated migration row names a backed-up model and only its real columns.
+  for (const [model, expected] of Object.entries(restore.MIGRATION_ROWS)) {
+    assert.ok(BACKUP_MODELS.includes(model), model);
+    const names = new Set(fieldsOf[model]!.map((f) => f.name));
+    for (const row of expected) for (const k of Object.keys(row)) assert.ok(names.has(k), `${model}.${k}`);
+  }
 });
 
 test("a composite unique key matches a seeded row; a NULL part never does", async () => {
   const keysOf = { post: [["id"], ["slug", "userId"]] };
+  const migrationRows = { post: [{ slug: "hello" }] }; // the content matches: only the key decides
   const matching = fakeClient({ post: [{ id: "seed-1", slug: "hello", userId: "u2" }] });
-  await restore.restoreBackup(matching.client, BACKUP, { fieldsOf: FIELDS, keysOf, Prisma: NULLS, models: ["post", "user"] });
+  await restore.restoreBackup(matching.client, BACKUP, { fieldsOf: FIELDS, keysOf, Prisma: NULLS, models: ["post", "user"], migrationRows });
   assert.ok(matching.calls.includes("delete post seed-1"));
   const nullPart = fakeClient({ post: [{ id: "seed-1", slug: "hello", userId: null }] });
-  await assert.rejects(restore.restoreBackup(nullPart.client, BACKUP, { fieldsOf: FIELDS, keysOf, Prisma: NULLS, models: ["post", "user"] }), /Base non vide \(post : 1/);
+  await assert.rejects(restore.restoreBackup(nullPart.client, BACKUP, { fieldsOf: FIELDS, keysOf, Prisma: NULLS, models: ["post", "user"], migrationRows }), /Base non vide \(post : 1/);
 });

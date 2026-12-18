@@ -1168,6 +1168,43 @@ test("batch scan: cache fallback balances are dated and never written back as fr
   assert.equal(store.has(`bal_cache:base:${OWNER}`), false);
 });
 
+test("batch scan: an undecodable Multicall result is never cached as a fresh zero", async () => {
+  const CONTRACT = "0x1111111111111111111111111111111111111111";
+  const WALLET = "0x00000000000000000000000000000000000000a1"; // its own wallet: no state shared with other tests
+  const discovery: TokenDiscovery = {
+    async discoverTokensForWallet(): Promise<DiscoveredToken[]> {
+      return [{ contract: CONTRACT, symbol: "TST", name: "Test Token", decimals: 18 }];
+    },
+  };
+  const dispatcher = mockDispatcherWithAttempts([
+    { endpoint: "https://rpc1.example", ok: true },
+    { endpoint: "https://rpc2.example", ok: true },
+  ]);
+  // Multicall3 says success, but its returnData ("0xzz") does not decode; the per-token read then fails.
+  const malformed = "0x" + word("20") + word("1") + word("20") + word("1") + word("40") + word("1") + "zz".padEnd(64, "0");
+  const rpc = {
+    async getBalance(): Promise<bigint> { return 0n; },
+    async blockNumber(): Promise<number> { throw new Error("timeout"); }, // no block number cached for later tests
+    async call(): Promise<string> { return malformed; },
+    async ethCall(): Promise<string> { throw new Error("timeout"); },
+  };
+  const tokenTs = Date.now() - 10 * 60 * 1000;
+  const tokenKey = `token:base:${CONTRACT.toLowerCase()}:${WALLET}`;
+  const store = new Map<string, unknown>([[tokenKey, { balance: "0", ts: tokenTs, source: "rpc", confidence: 1 }]]);
+
+  await getEvmWalletsAssets([WALLET], "base", {
+    dispatcher: dispatcher as never,
+    rpc: rpc as never,
+    sources: makeNativeSources(null),
+    sharedPriceCache: new MemoryPricingCache(),
+    tokenDiscovery: discovery,
+    cache: makeCacheStore(store),
+    fxRate: 1,
+  });
+
+  assert.equal((store.get(tokenKey) as { ts: number }).ts, tokenTs, "the cached zero keeps the date of its last real read");
+});
+
 test("readErc20Balance: confirmed zero overwrites positive token cache", async () => {
   const CONTRACT = "0x1111111111111111111111111111111111111111";
   const TOKEN_BALANCE_WEI = 1_000_000_000_000_000_000n;

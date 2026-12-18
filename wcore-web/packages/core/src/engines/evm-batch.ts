@@ -525,9 +525,12 @@ export async function getEvmWalletsAssets(
 
         let raw: bigint | null = null;
         let stale: ReturnType<typeof staleBalanceFields> = {};
+        // True only when Multicall3 returned this balance and it decoded: the only case cached as a fresh read.
+        let readByMulticall = false;
         if (result?.success && result.returnData && result.returnData !== "0x") {
           try {
             raw = token.balanceSelector ? decodeUint256FirstWord(result.returnData) : decodeUint256(result.returnData);
+            readByMulticall = true;
           } catch { /* decode failed ÔÇö fall through */ }
         }
 
@@ -562,7 +565,7 @@ export async function getEvmWalletsAssets(
 
         // P1-6: Write zero to cache when Multicall confirms balance is zero,
         // preventing stale positive cache from resurrection on future RPC failures.
-        if (raw === 0n && opts.cache && result?.success && result.returnData && result.returnData !== "0x") {
+        if (raw === 0n && opts.cache && readByMulticall) {
           const zeroDecision: BalanceDecision = {
             raw: 0n, source: "multicall", confidence: 0.9, degraded: false, reason: "live_consensus",
             votes: [liveVote("multicall", 0n, true, 0.9)],
@@ -575,7 +578,6 @@ export async function getEvmWalletsAssets(
         // Fire-and-forget per-token balance cache, only for a balance Multicall3 really read:
         // a fallback balance written back here would come out later as a fresh live read,
         // dated now (and lose its real balanceTs).
-        const readByMulticall = !!(result?.success && result.returnData && result.returnData !== "0x");
         if (opts.cache && readByMulticall && !stale.balanceStale) {
           const decision: BalanceDecision = {
             raw, source: "multicall", confidence: 0.9, degraded: false, reason: "live_consensus",

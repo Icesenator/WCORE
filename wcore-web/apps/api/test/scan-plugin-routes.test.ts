@@ -14,7 +14,7 @@ import type { CircuitBreaker, WalletAssets } from "@wcore/core";
 import type { PrismaClient } from "@wcore/db";
 import { cacheKey } from "@wcore/shared";
 import { scanPlugin, type ScanPluginDeps } from "../src/plugins/scan.js";
-import { buildChainScan, DEEP_SCAN_COST_FACTOR } from "../src/server-helpers.js";
+import { buildChainScan } from "../src/server-helpers.js";
 import { ownsScanJob, serializePollResult, type EnqueueScanJobInput, type ScanJobHandler, type ScanJobPollResult, type ScanJobQueue } from "../src/plugins/scan-job.js";
 
 const FAKE_CHAIN = "X_TEST_FAKE";
@@ -379,7 +379,7 @@ describe("POST /api/scan", () => {
 // --- Deep scan budget (audit 11/11, A4) ---------------------------------------
 
 describe("deep scan budget", () => {
-  test("sync, batch and async routes charge a deep scan DEEP_SCAN_COST_FACTOR times more", async () => {
+  test("sync, batch and async routes charge a deep scan ten times more", async () => {
     const spent = (user: string) => sharedCache.get<number>(`rate_limit:scan_chain_checks:${user}`);
     const post = (url: string, payload: Record<string, unknown>, user: string) =>
       app.inject({ method: "POST", url, payload: { chains: [FAKE_CHAIN], forceRefresh: true, ...payload }, headers: { "x-test-user": user } });
@@ -390,9 +390,9 @@ describe("deep scan budget", () => {
     await post("/api/scan/async", { address: ADDR_A, deepScan: true }, "budget-async-deep");
 
     assert.equal(await spent("budget-normal"), 1);
-    assert.equal(await spent("budget-deep"), DEEP_SCAN_COST_FACTOR);
-    assert.equal(await spent("budget-batch-deep"), 2 * DEEP_SCAN_COST_FACTOR);
-    assert.equal(await spent("budget-async-deep"), DEEP_SCAN_COST_FACTOR);
+    assert.equal(await spent("budget-deep"), 10);
+    assert.equal(await spent("budget-batch-deep"), 20);
+    assert.equal(await spent("budget-async-deep"), 10);
   });
 });
 

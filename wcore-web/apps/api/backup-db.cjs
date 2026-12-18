@@ -41,12 +41,41 @@ async function collectBackup(client, timestamp = new Date().toISOString(), onMod
   return backup;
 }
 
+// La tâche planifiée tourne à 2 h et à l'ouverture de session (le PC est souvent éteint la
+// nuit). Une sauvegarde de moins de 20 h suffit : deux passages par jour réduiraient sinon
+// l'historique gardé (7 fichiers) à trois jours et demi. --force passe outre.
+const FRESH_BACKUP_MAX_AGE_MS = 20 * 60 * 60 * 1000;
+
+// Only regular files count (a folder named like a backup proves nothing), and a file dated in
+// the future (clock moved back) is ignored rather than taken as fresh.
+function latestBackupAgeMs(outDir, now = Date.now()) {
+  if (!fs.existsSync(outDir)) return null;
+  const times = fs.readdirSync(outDir)
+    .filter((f) => f.startsWith('wcore-backup-') && f.endsWith('.json'))
+    .map((f) => fs.statSync(path.join(outDir, f)))
+    .filter((st) => st.isFile() && st.mtimeMs <= now)
+    .map((st) => st.mtimeMs);
+  return times.length ? now - Math.max(...times) : null;
+}
+
+function shouldSkipBackup(outDir, { now = Date.now(), force = false } = {}) {
+  if (force) return false;
+  const age = latestBackupAgeMs(outDir, now);
+  return age !== null && age >= 0 && age < FRESH_BACKUP_MAX_AGE_MS;
+}
+
 async function main() {
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) throw new Error('DATABASE_URL not set');
 
-  const p = new PrismaClient({ datasourceUrl: dbUrl });
   const outDir = path.join(__dirname, '..', '..', 'backups');
+  if (shouldSkipBackup(outDir, { force: process.argv.includes('--force') })) {
+    const hours = (latestBackupAgeMs(outDir) / 3600000).toFixed(1);
+    console.log(`Recent backup exists (${hours} h old), skipping. Use --force to back up anyway.`);
+    return;
+  }
+
+  const p = new PrismaClient({ datasourceUrl: dbUrl });
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const outFile = path.join(outDir, `wcore-backup-${timestamp}.json`);
@@ -78,7 +107,7 @@ async function main() {
   }
 }
 
-module.exports = { BACKUP_MODELS, collectBackup, serializeBackup };
+module.exports = { BACKUP_MODELS, collectBackup, serializeBackup, latestBackupAgeMs, shouldSkipBackup, FRESH_BACKUP_MAX_AGE_MS };
 
 if (require.main === module) {
   main().catch((error) => {

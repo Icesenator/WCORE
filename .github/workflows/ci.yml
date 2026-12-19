@@ -40,13 +40,30 @@ jobs:
       # chez l'editeur ne change pas ce qui tourne ici. Mise a jour : nouveau SHA + commentaire.
       - name: Actions epinglees a un commit
         run: |
-          # Toute ligne qui porte la cle "uses" doit avoir la forme simple : une table en ligne, une cle
-          # entre guillemets, une valeur a la ligne ou un faux SHA en commentaire sont refuses.
-          if find .github/workflows -name '*.yml' -o -name '*.yaml' | xargs cat \
-            | grep -E "(^|[^A-Za-z0-9_-])uses[\"']?[[:space:]]*:" | grep -vE '^[[:space:]]*#' \
-            | grep -vE "^[[:space:]]*(-[[:space:]]+)?uses[:][[:space:]]+[\"']?(\./[^[:space:]\"']+|docker://[^[:space:]\"']+@sha256:[0-9a-f]{64}|[A-Za-z0-9_./-]+@[0-9a-f]{40})[\"']?([[:space:]]+#.*)?[[:space:]]*$"; then
-            echo "::error::action non epinglee a un SHA de 40 caracteres"; exit 1
-          fi
+          # Le YAML est lu par un analyseur, pas par motif : tables en ligne, cles entre guillemets
+          # ou echappees, ancres et valeurs a la ligne donnent toutes la meme valeur "uses".
+          python3 - <<'PY'
+          import pathlib, re, sys, yaml
+          pinned = re.compile(r"\./\S+|docker://\S+@sha256:[0-9a-f]{64}|[A-Za-z0-9_./-]+@[0-9a-f]{40}")
+          def uses(node):
+              if isinstance(node, dict):
+                  for key, value in node.items():
+                      if key == "uses":
+                          yield value
+                      yield from uses(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      yield from uses(value)
+          bad = [f"{path}: {value}"
+                 for path in sorted(pathlib.Path(".github/workflows").glob("*.y*ml"))
+                 for document in yaml.safe_load_all(path.read_text(encoding="utf-8"))
+                 for value in uses(document)
+                 if not pinned.fullmatch(str(value))]
+          if bad:
+              print("::error::action non epinglee a un SHA de 40 caracteres")
+              print("\n".join(bad))
+              sys.exit(1)
+          PY
 
       - name: Graph artifact guard (sources suivies uniquement)
         run: node scripts/graph-artifact-guard.test.cjs

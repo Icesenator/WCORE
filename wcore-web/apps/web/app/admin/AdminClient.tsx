@@ -504,6 +504,22 @@ function FunnelTab({ rows, loading, error, range, onRangeChange, campaign, onCam
           </div>
 
           <div className="mb-6 rounded-lg border border-border bg-card p-4">
+            <h2 className="text-sm font-semibold mb-3">Page landings</h2>
+            {Object.keys(stats.pageLandings).length === 0 ? (
+              <p className="text-xs text-muted">No campaign link opened on /gm or /sentinel in this period.</p>
+            ) : (
+              <div className="space-y-1">
+                {Object.entries(stats.pageLandings).sort(([, a], [, b]) => b - a).map(([surface, count]) => (
+                  <div key={surface} className="flex items-center justify-between text-xs rounded border border-border/60 bg-bg/30 px-3 py-1.5">
+                    <span className="font-mono">/{surface}</span>
+                    <span className="font-semibold">{count}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mb-6 rounded-lg border border-border bg-card p-4">
             <h2 className="text-sm font-semibold mb-3">Portfolio actions</h2>
             {Object.keys(stats.portfolioActions).length === 0 ? (
               <p className="text-xs text-muted">No portfolio actions yet.</p>

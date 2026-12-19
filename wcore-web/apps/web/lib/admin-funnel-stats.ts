@@ -16,11 +16,14 @@ export interface FunnelStats {
   successRate: number | null;
   eventCounts: Record<string, number>;
   portfolioActions: Record<string, number>;
+  /** Campaign links opened on other pages than home (page_landing_viewed), by surface: gm, sentinel. */
+  pageLandings: Record<string, number>;
 }
 
 export function processFunnelEvents(rows: FunnelEventRow[], campaign: string): FunnelStats {
   const eventCounts: Record<string, number> = {};
   const portfolioActions: Record<string, number> = {};
+  const pageLandings: Record<string, number> = {};
   let landing = 0;
   let starts = 0;
   let completed = 0;
@@ -30,6 +33,7 @@ export function processFunnelEvents(rows: FunnelEventRow[], campaign: string): F
     if (row.campaign !== campaign) continue;
     eventCounts[row.event] = (eventCounts[row.event] ?? 0) + row.count;
     if (row.event === "campaign_landing_viewed") landing += row.count;
+    if (row.event === "page_landing_viewed") pageLandings[row.surface] = (pageLandings[row.surface] ?? 0) + row.count;
     if (row.event === "scan_started") starts += row.count;
     if (row.event === "scan_completed") completed += row.count;
     if (row.event === "scan_failed") failed += row.count;
@@ -52,6 +56,7 @@ export function processFunnelEvents(rows: FunnelEventRow[], campaign: string): F
     successRate: outcomes > 0 ? completed / outcomes : null,
     eventCounts,
     portfolioActions,
+    pageLandings,
   };
 }
 

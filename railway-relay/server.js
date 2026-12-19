@@ -1815,6 +1815,24 @@ async function bybitFetchFund(rows, seen, creds) {
   }
 }
 
+// Audit of 11/11 (P2-DATA-BYBIT-FUND-OPTIONAL): a FUND read that failed was skipped in silence, and
+// its coins vanished from the response, then from the sheet and the account. Only a key without the
+// wallet permission (retCode 10005) has no FUND to read and keeps the UNIFIED rows alone. Any other
+// failure (network, rate limit, server error) fails the whole read, so the caller keeps its holdings.
+function isBybitPermissionDenied(err) {
+  return /\bretCode 10005\b/.test(String(err && err.message ? err.message : err));
+}
+
+async function bybitFetchFundOrFail(fetchFund) {
+  try {
+    await fetchFund();
+  } catch (errFund) {
+    const msg = String(errFund && errFund.message ? errFund.message : errFund);
+    if (!isBybitPermissionDenied(errFund)) throw new Error("Bybit collection incomplete (FUND unavailable): previous holdings kept. " + msg.slice(0, 200));
+    console.log("bybit FUND skipped, key without wallet permission: " + msg);
+  }
+}
+
 async function bybitFetchUnifiedExact(rows, seen, creds) {
   const data = await bybitAuthGet("/v5/account/wallet-balance", { accountType: "UNIFIED" }, creds);
   const list = data && data.result && data.result.list;
@@ -1849,12 +1867,7 @@ app.get("/bybit", async (req, res) => {
     const creds = { key: getEnv("BYBIT_API_KEY"), secret: getEnv("BYBIT_API_SECRET") };
     const rows = [], seen = {};
     await bybitFetchUnified(rows, seen, creds);
-    try {
-      await bybitFetchFund(rows, seen, creds);
-    } catch (errFund) {
-      // FUND optional: keep UNIFIED rows if FUND fails
-      console.log("bybit FUND fetch skipped: " + (errFund && errFund.message ? errFund.message : errFund));
-    }
+    await bybitFetchFundOrFail(() => bybitFetchFund(rows, seen, creds));
     const spot = await enrichRowsWithUsdPricesSafe(rows, app.locals.fetchBybitPricesUsd || fetchBybitPricesUsd, "bybit");
     res.json({ ok: true, ts: new Date().toISOString(), spot: spot });
   } catch (err) {
@@ -1876,11 +1889,7 @@ app.post("/bybit/account", async (req, res) => {
     const creds = { key: key, secret: secret };
     const rows = [], seen = {};
     await bybitFetchUnifiedExact(rows, seen, creds);
-    try {
-      await bybitFetchFundExact(rows, seen, creds);
-    } catch (errFund) {
-      console.log("bybit FUND fetch skipped: " + (errFund && errFund.message ? errFund.message : errFund));
-    }
+    await bybitFetchFundOrFail(() => bybitFetchFundExact(rows, seen, creds));
     const prices = await fetchBybitPricesEur(rows.map((r) => r[0])).catch((errPrices) => {
       console.log("bybit price fetch skipped: " + (errPrices && errPrices.message ? errPrices.message : errPrices));
       return {};
@@ -2016,7 +2025,7 @@ app.get("/all", async (req, res) => {
       (async () => {
         const rows = [], seen = {};
         await bybitFetchUnified(rows, seen, credsBybit);
-        try { await bybitFetchFund(rows, seen, credsBybit); } catch (errFund) { console.log("bybit FUND fetch skipped: " + (errFund && errFund.message ? errFund.message : errFund)); }
+        await bybitFetchFundOrFail(() => bybitFetchFund(rows, seen, credsBybit));
         const spot = await enrichRowsWithUsdPricesSafe(rows, app.locals.fetchBybitPricesUsd || fetchBybitPricesUsd, "bybit");
         return { provider: "bybit", ok: true, spot };
       })(),
@@ -2036,14 +2045,16 @@ app.get("/all", async (req, res) => {
     ]);
 
     const out = { ok: true, ts: new Date().toISOString(), providers: {} };
-    for (const r of results) {
+    // Same order as the reads above: a failure is reported under its own provider.
+    const names = ["binance", "bybit", "coinbase", "okx"];
+    results.forEach((r, i) => {
       if (r.status === "fulfilled") {
         out.providers[r.value.provider] = r.value;
       } else {
         const msg = r.reason && r.reason.message ? String(r.reason.message).slice(0, 300) : "unknown error";
-        out.providers[r.reason && r.reason.provider || "unknown"] = { ok: false, error: msg };
+        out.providers[names[i]] = { ok: false, error: msg };
       }
-    }
+    });
     res.json(out);
   } catch (err) {
     res.status(502).json({ ok: false, error: String(err && err.message ? err.message : err) });

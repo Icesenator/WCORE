@@ -77,8 +77,6 @@ export interface GsheetPluginOptions {
   scanRunner?: (input: GsheetScanInput, signal: AbortSignal) => Promise<GsheetScanResult>;
   /** Scan deadline; defaults to the ordinary chain scan's (SCAN_CHAIN_TIMEOUT_MS). */
   scanTimeoutMs?: number;
-  /** Scans running at once before the next one gets the degraded fallback; defaults to GSHEET_MAX_CONCURRENT_SCANS. */
-  maxConcurrentScans?: number;
   cacheWriter?: {
     set: (key: string, value: unknown, ttlMs: number) => Promise<unknown>;
     get: (key: string) => Promise<unknown>;
@@ -1281,7 +1279,7 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
     if (!parsed.ok) return reply.code(400).send({ error: parsed.error });
     // Not a 429: the sheet counts it as a failed call and, after three, stops scanning every
     // chain for 30 minutes. The degraded 200 keeps its cache (shape agreed with Finances, 19/12).
-    if (activeScans >= (opts.maxConcurrentScans ?? GSHEET_MAX_CONCURRENT_SCANS)) {
+    if (activeScans >= GSHEET_MAX_CONCURRENT_SCANS) {
       app.log.warn({ chain: parsed.input.chain, active: activeScans }, "gsheet scan refused: too many at once");
       return failedScanReply(parsed.input, "scan_busy: too many scans at once");
     }

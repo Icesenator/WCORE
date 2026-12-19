@@ -128,7 +128,7 @@ describe("auth nonce/login flow", () => {
       },
     });
 
-    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}` });
+    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}`, headers: authHeader(user.id, ownerAddress) });
     const nonceData = JSON.parse(nonceRes.payload) as { message: string };
     const signature = await TEST_ACCOUNT.signMessage({ message: nonceData.message });
 
@@ -153,7 +153,7 @@ describe("auth nonce/login flow", () => {
     const signerPublicKey = ed25519.getPublicKey(signerPrivateKey);
     const claimedAddress = bs58.encode(ed25519.getPublicKey(new Uint8Array(32).fill(2)));
 
-    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${claimedAddress}` });
+    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${claimedAddress}`, headers: authHeader(user.id, ownerAddress) });
     const nonceData = JSON.parse(nonceRes.payload) as { message: string };
     const signature = bs58.encode(ed25519.sign(new TextEncoder().encode(nonceData.message), signerPrivateKey));
 
@@ -178,7 +178,7 @@ describe("auth nonce/login flow", () => {
     const otherPublicKey = secp256k1.getPublicKey(new Uint8Array(32).fill(4), true);
     const claimedAddress = toBech32("cosmos", ripemd160(sha256(otherPublicKey)));
 
-    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${claimedAddress}` });
+    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${claimedAddress}`, headers: authHeader(user.id, ownerAddress) });
     const nonceData = JSON.parse(nonceRes.payload) as { message: string };
     const msgBytes = new TextEncoder().encode(nonceData.message);
     const signature = toBase64(secp256k1.sign(sha256(sha256(msgBytes)), signerPrivateKey));
@@ -193,6 +193,90 @@ describe("auth nonce/login flow", () => {
     assert.equal(res.statusCode, 400);
     const data = JSON.parse(res.payload) as { error?: string };
     assert.equal(data.error, "invalid_signature");
+  });
+
+  test("GET /api/wallets/nonce needs a session, and its message names the account (A6)", async () => {
+    const ownerAddress = "0x3300000000000000000000000000000000000003";
+    await prisma.user.deleteMany({ where: { address: ownerAddress } });
+    const user = await prisma.user.create({ data: { address: ownerAddress } });
+    const anonymous = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}` });
+    assert.equal(anonymous.statusCode, 401);
+    const res = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}`, headers: authHeader(user.id, ownerAddress) });
+    const data = JSON.parse(res.payload) as { message: string };
+    assert.match(data.message, new RegExp(`^Account: ${ownerAddress}$`, "m"));
+  });
+
+  test("a link signature issued for one account cannot link the wallet to another account (A6)", async () => {
+    const [aAddress, bAddress] = ["0x3400000000000000000000000000000000000003", "0x3500000000000000000000000000000000000003"];
+    await prisma.user.deleteMany({ where: { address: { in: [aAddress, bAddress] } } });
+    const a = await prisma.user.create({ data: { address: aAddress } });
+    const b = await prisma.user.create({ data: { address: bAddress } });
+    await prisma.linkedWallet.deleteMany({ where: { address: TEST_ACCOUNT.address.toLowerCase(), verificationStatus: "SIGNED" } });
+
+    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}`, headers: authHeader(a.id, aAddress) });
+    const { message } = JSON.parse(nonceRes.payload) as { message: string };
+    const signature = await TEST_ACCOUNT.signMessage({ message });
+    const payload = { address: TEST_ACCOUNT.address, signature, message };
+
+    const asB = await app.inject({ method: "POST", url: "/api/wallets", headers: authHeader(b.id, bAddress), payload });
+    assert.equal(asB.statusCode, 400);
+    assert.equal((JSON.parse(asB.payload) as { error?: string }).error, "invalid_or_expired_nonce");
+
+    const asA = await app.inject({ method: "POST", url: "/api/wallets", headers: authHeader(a.id, aAddress), payload });
+    assert.equal(asA.statusCode, 200);
+    assert.equal((JSON.parse(asA.payload) as { wallet?: { verificationStatus: string } }).wallet?.verificationStatus, "SIGNED");
+    await prisma.linkedWallet.deleteMany({ where: { userId: a.id } });
+  });
+
+  test("a link message changed after issue is refused, even with its nonce (A6)", async () => {
+    const ownerAddress = "0x3600000000000000000000000000000000000003";
+    await prisma.user.deleteMany({ where: { address: ownerAddress } });
+    const user = await prisma.user.create({ data: { address: ownerAddress } });
+    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}`, headers: authHeader(user.id, ownerAddress) });
+    const { message } = JSON.parse(nonceRes.payload) as { message: string };
+    const altered = message.replace(/^Account: .*$/m, "Account: someone-else");
+    assert.notEqual(altered, message);
+    const signature = await TEST_ACCOUNT.signMessage({ message: altered });
+    const res = await app.inject({ method: "POST", url: "/api/wallets", headers: authHeader(user.id, ownerAddress), payload: { address: TEST_ACCOUNT.address, signature, message: altered } });
+    assert.equal(res.statusCode, 400);
+    assert.equal((JSON.parse(res.payload) as { error?: string }).error, "invalid_or_expired_nonce");
+  });
+
+  test("a second sign-in nonce for an address no longer cancels the first one (A7)", async () => {
+    const url = `/api/auth/nonce?address=${TEST_ACCOUNT.address}&chainId=1`;
+    const first = JSON.parse((await app.inject({ method: "GET", url })).payload) as { message: string };
+    await app.inject({ method: "GET", url }); // anyone may ask for a nonce for this address
+    const signature = await TEST_ACCOUNT.signMessage({ message: first.message });
+    const login = () => app.inject({ method: "POST", url: "/api/auth/login", payload: { message: first.message, signature, address: TEST_ACCOUNT.address } });
+    const ok = await login();
+    const body = JSON.parse(ok.payload) as { error?: string; user?: { address?: string } };
+    assert.equal(body.error, undefined, `login refused: ${ok.payload.slice(0, 200)}`);
+    const replay = JSON.parse((await login()).payload) as { error?: string };
+    assert.equal(replay.error, "invalid_or_expired_nonce", "a nonce is single use");
+  });
+
+  test("two simultaneous sign-ins with the same nonce: only one succeeds", async () => {
+    const url = `/api/auth/nonce?address=${TEST_ACCOUNT.address}&chainId=1`;
+    const { message } = JSON.parse((await app.inject({ method: "GET", url })).payload) as { message: string };
+    const signature = await TEST_ACCOUNT.signMessage({ message });
+    const login = () => app.inject({ method: "POST", url: "/api/auth/login", payload: { message, signature, address: TEST_ACCOUNT.address } });
+    const results = await Promise.all([login(), login()]);
+    const errors = results.map((r) => (JSON.parse(r.payload) as { error?: string }).error);
+    assert.equal(errors.filter((e) => e === undefined).length, 1, `exactly one sign-in must succeed: ${JSON.stringify(errors)}`);
+    assert.equal(errors.filter((e) => e === "invalid_or_expired_nonce").length, 1);
+  });
+
+  test("two simultaneous wallet links with the same nonce: only one is accepted", async () => {
+    const ownerAddress = "0x3600000000000000000000000000000000000004";
+    await prisma.user.deleteMany({ where: { address: ownerAddress } });
+    const user = await prisma.user.create({ data: { address: ownerAddress } });
+    const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}`, headers: authHeader(user.id, ownerAddress) });
+    const { message } = JSON.parse(nonceRes.payload) as { message: string };
+    const signature = await TEST_ACCOUNT.signMessage({ message });
+    const link = () => app.inject({ method: "POST", url: "/api/wallets", headers: authHeader(user.id, ownerAddress), payload: { address: TEST_ACCOUNT.address, signature, message } });
+    const codes = (await Promise.all([link(), link()])).map((r) => r.statusCode).sort();
+    assert.deepEqual(codes, [200, 400]);
+    await prisma.linkedWallet.deleteMany({ where: { userId: user.id } });
   });
 
   test("GET /api/leaderboard returns array", async () => {

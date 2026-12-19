@@ -86,12 +86,15 @@ function within(p, root) {
   return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
 }
 
+// The written path is checked before it is resolved: a path under _vault/RAW is refused even
+// when its drive or parent does not exist on this machine (resolving would fail first).
 function assertNotRaw(p) {
+  const isRaw = (v) => /(?:^|[\\/])_vault[\\/]raw(?:[\\/]|$)/i.test(v) || within(v, resolvedPath(RAW_ROOT));
+  const refuse = () => { throw new Error('REFUSED: chemin artefact sous _vault/RAW (interdit).'); };
   const abs = path.resolve(p);
+  if (isRaw(abs)) refuse();
   const real = resolvedPath(abs);
-  if ([abs, real].some((v) => /(?:^|[\\/])_vault[\\/]raw(?:[\\/]|$)/i.test(v) || within(v, resolvedPath(RAW_ROOT)))) {
-    throw new Error('REFUSED: chemin artefact sous _vault/RAW (interdit).');
-  }
+  if (isRaw(real)) refuse();
   return real;
 }
 

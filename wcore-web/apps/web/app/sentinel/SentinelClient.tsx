@@ -7,7 +7,9 @@ import {
   alertAnchorId, alertGroup, codeLabel, deadlineLabel, formatDeadlineAt, formatDeadlineCountdown, guideText, nextDeadline, opensAtLabel, recoveryGuideView, recoveryLabel, recoveryNoteFor, sentinelText, severityClass, sortAlerts, sourcePublisherFor, statusClass, statusLabel, upcomingTimeline,
   type SentinelAlertView, type SentinelChainView, type SentinelGuideItemView, type SentinelLang, type SentinelSourceView, type SentinelText,
 } from "@/lib/sentinel-view";
+import { safeHttpsUrl } from "@/lib/admin-sentinel";
 import { OfficialChanges } from "./OfficialChanges";
+import { trackPageLanding } from "@/lib/funnel-analytics";
 
 function useNow(stepMs = 60_000): number {
   const [now, setNow] = useState(() => Date.now());
@@ -16,10 +18,12 @@ function useNow(stepMs = 60_000): number {
 }
 
 function SourceLinks({ urls, tx, lang }: { urls: { url: string; publisher: string; publisherEn?: string | null; official: boolean }[]; tx: SentinelText; lang: SentinelLang }) {
-  if (!urls.length) return <span className="text-muted">{tx.noSource}</span>;
+  // Audit W8: a source that is not https is never turned into a link.
+  const safe = urls.filter((s) => safeHttpsUrl(s.url));
+  if (!safe.length) return <span className="text-muted">{tx.noSource}</span>;
   return (
     <span className="flex flex-wrap gap-x-3 gap-y-1">
-      {urls.map((s) => (
+      {safe.map((s) => (
         <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-dotted hover:text-fg">
           {sourcePublisherFor(s, lang)}{s.official ? "" : tx.unofficial}
         </a>
@@ -31,7 +35,7 @@ function SourceLinks({ urls, tx, lang }: { urls: { url: string; publisher: strin
 function InlineSources({ sources, lang }: { sources: SentinelSourceView[]; lang: SentinelLang }) {
   return (
     <span className="ml-1 opacity-70">
-      ({sources.map((s, i) => (
+      ({sources.filter((s) => safeHttpsUrl(s.url)).map((s, i) => (
         <span key={s.url}>{i > 0 ? ", " : ""}<a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-dotted hover:text-fg">{sourcePublisherFor(s, lang)}</a></span>
       ))})
     </span>
@@ -144,6 +148,13 @@ export function SentinelClient() {
   // les donnees la, en ouvrant d'abord le groupe replie qui contient la cible (sinon le lien tomberait dans le vide).
   // Une seule fois par chargement : un rafraichissement des donnees ne fait pas redefiler la page.
   const scrolledToHash = useRef(false);
+  // Campaign links from @WCORExyz posts (pinned post, chain shutdown posts): counted once per page load.
+  const landingTrackedRef = useRef(false);
+  useEffect(() => {
+    if (landingTrackedRef.current) return;
+    landingTrackedRef.current = true;
+    trackPageLanding("sentinel", window.location.search);
+  }, []);
   useEffect(() => {
     if (!chains || scrolledToHash.current || typeof window === "undefined" || !window.location.hash) return;
     let id: string;

@@ -11,6 +11,7 @@ import { ConnectButton } from "@/components/ConnectButton";
 import { VmBadge } from "@/components/ChainCard";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { LogoSpinner } from "@/components/LogoSpinner";
+import { httpsLogoUrl } from "@/components/TokenIcon";
 import { buildPortfolioCsv, withoutFailedChains } from "@/lib/csv-export";
 import { isFailedChain, portfolioCsvFilename } from "@/lib/share-card";
 
@@ -164,7 +165,7 @@ export function ScanDetailClient({ id }: { id: string }) {
                       <tr key={i} className="border-b border-border/20 last:border-0">
                         <td className="py-1.5 pr-2">
                           <div className="flex items-center gap-1.5">
-                            {asset.logoUrl ? <img src={asset.logoUrl} alt="" className="w-4 h-4 rounded-full" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} /> : null}
+                            {httpsLogoUrl(asset.logoUrl) ? <img src={httpsLogoUrl(asset.logoUrl)!} alt="" className="w-4 h-4 rounded-full" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} /> : null}
                             <span className="font-medium">{asset.symbol}</span>
                             <span className="text-muted truncate max-w-[120px]">{asset.name}</span>
                           </div>

@@ -163,7 +163,9 @@ export function AdminClient() {
   }, [tab, isAdmin, fetchAuth]);
 
   useEffect(() => {
-    const interval = setInterval(async () => {
+    const refresh = async () => {
+      // Hidden tab: no polling (audit of 11/11, W8). Showing the tab again refreshes at once.
+      if (document.visibilityState === "hidden") return;
       try {
         const [hRes, eRes] = await Promise.all([
           fetchAuth(`${API_URL}/api/health/detailed`),
@@ -174,8 +176,10 @@ export function AdminClient() {
         const eData = await eRes.json() as { events: OpsEventItem[] };
         setEvents(eData.events || []);
       } catch { /* */ }
-    }, 30_000);
-    return () => clearInterval(interval);
+    };
+    const interval = setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearInterval(interval); document.removeEventListener("visibilitychange", refresh); };
   }, [fetchAuth]);
 
   useEffect(() => {
@@ -496,6 +500,22 @@ function FunnelTab({ rows, loading, error, range, onRangeChange, campaign, onCam
                 {Object.entries(stats.eventCounts).sort(([, a], [, b]) => b - a).map(([event, count]) => (
                   <div key={event} className="flex items-center justify-between text-xs rounded border border-border/60 bg-bg/30 px-3 py-1.5">
                     <span className="font-mono">{event}</span>
+                    <span className="font-semibold">{count}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mb-6 rounded-lg border border-border bg-card p-4">
+            <h2 className="text-sm font-semibold mb-3">Page landings</h2>
+            {Object.keys(stats.pageLandings).length === 0 ? (
+              <p className="text-xs text-muted">No campaign link opened on /gm or /sentinel in this period.</p>
+            ) : (
+              <div className="space-y-1">
+                {Object.entries(stats.pageLandings).sort(([, a], [, b]) => b - a).map(([surface, count]) => (
+                  <div key={surface} className="flex items-center justify-between text-xs rounded border border-border/60 bg-bg/30 px-3 py-1.5">
+                    <span className="font-mono">/{surface}</span>
                     <span className="font-semibold">{count}</span>
                   </div>
                 ))}

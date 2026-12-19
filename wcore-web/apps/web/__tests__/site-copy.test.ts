@@ -32,7 +32,8 @@ test("public site copy advertises selected DeFi coverage without stale claims", 
   const about = source("app/about/page.tsx");
   const layout = source("app/layout.tsx");
   const footer = source("components/SidebarLayout.tsx");
-  const welcome = source("components/WelcomeModal.tsx");
+  // Le texte de la fenetre d'accueil vit aussi dans lib/i18n.ts (cles welcome*) : il passe les memes controles.
+  const welcome = [source("components/WelcomeModal.tsx"), ...homeCopy.split(/\r?\n/).filter((line) => /^\s*welcome[A-Za-z]*: \{/.test(line))].join("\n");
   const all = [home, homeKeys, homeClient, about, layout, footer, welcome].join("\n");
 
   assert.match(home, /t\("homeDefi"\)/);
@@ -44,9 +45,11 @@ test("public site copy advertises selected DeFi coverage without stale claims", 
   const chains = registryChainCount();
   assert.match(layout, /coverage\.chainConfigCount} tracked chains/);
   assert.match(layout, /getCoverageStats/);
-  assert.match(footer, /coverage\.chainConfigCount} tracked chains/);
+  assert.match(footer, /coverage\.chainConfigCount} \{t\("footerTrackedChains"\)\}/);
   assert.match(footer, /coverage\.cexProviderCount} CEX/);
-  assert.match(footer, /coverage\.gmEnabledChainCount} GM chains/);
+  assert.match(footer, /coverage\.gmEnabledChainCount} \{t\("footerGmChains"\)\}/);
+  assert.match(homeCopy, /footerTrackedChains: \{ en: "tracked chains", fr: "chaînes suivies" \}/);
+  assert.match(homeCopy, /footerGmChains: \{ en: "GM chains", fr: "chaînes GM" \}/);
 
   // No page may advertise a different count from the one the registry ships.
   for (const [name, text] of [["home", home], ["homeCopy", homeKeys], ["homeClient", homeClient], ["about", about], ["welcome", welcome]] as const) {

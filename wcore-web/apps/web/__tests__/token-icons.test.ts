@@ -2,7 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { getTokenIconSource, getTokenLogoUrl, TokenIcon } from "../components/TokenIcon";
+import { getTokenIconSource, getTokenLogoUrl, httpsLogoUrl, TokenIcon } from "../components/TokenIcon";
 
 (globalThis as typeof globalThis & { React: typeof React }).React = React;
 
@@ -45,6 +45,15 @@ describe("token icons", () => {
     assert.match(markup, /object-contain/);
     assert.doesNotMatch(markup, /object-cover/);
     assert.match(markup, /apple\.com\.ico/);
+  });
+
+  test("a logo received with a scan result is loaded only over https; anything else falls back to the CDN", () => {
+    const cdn = getTokenLogoUrl("ZZZZ");
+    assert.equal(getTokenIconSource("ZZZZ", "https://example.org/z.png", 0), "https://example.org/z.png");
+    for (const bad of ["http://example.org/z.png", "data:image/svg+xml,<svg/>", "javascript:alert(1)", "/z.png", "not a url", ""]) {
+      assert.equal(httpsLogoUrl(bad), null, bad);
+      assert.equal(getTokenIconSource("ZZZZ", bad, 0), cdn, bad);
+    }
   });
 
   test("resolves missing third fallback without render-time state mutation", () => {

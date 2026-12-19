@@ -60,7 +60,7 @@ export function TopBar({ title, onMenuToggle }: TopBarProps) {
         <NotificationsBell />
         <GmWithdrawNotification />
         <GmButton />
-        <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" aria-label={t("wcoreOnX")} className="text-xs text-muted hover:text-accent transition">𝕏</a>
+        <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" aria-label={t("wcoreOnX")} className="text-xs text-muted hover:text-accent transition"><span aria-hidden="true">𝕏</span></a>
         <SettingsBar />
         <ConnectButton />
       </div>
@@ -81,7 +81,7 @@ export function TopBar({ title, onMenuToggle }: TopBarProps) {
             <NotificationsBell />
             <GmWithdrawNotification />
             <GmButton />
-        <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" aria-label={t("wcoreOnX")} className="text-xs text-muted hover:text-accent transition">𝕏</a>
+            <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" aria-label={t("wcoreOnX")} className="text-xs text-muted hover:text-accent transition"><span aria-hidden="true">𝕏</span></a>
             <SettingsBar />
             <ConnectButton />
           </div>

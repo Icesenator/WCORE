@@ -16,6 +16,39 @@ const backfillBody = z.object({
   toDay: z.string().optional(),
 });
 
+/**
+ * Total time POST /api/gm/onchain may spend waiting for a receipt (audit of 11/11, A5: the wait
+ * used to last about 2 minutes, even for a hash that no chain knows). The site calls the route
+ * only once the wallet has seen the receipt, and gives up on each call after 15, 30 then 45 s,
+ * with up to 3 calls: a lagging RPC is still covered across those calls.
+ */
+export const GM_RECEIPT_BUDGET_MS = 40_000;
+const GM_RECEIPT_RPC_TIMEOUT_MS = 8_000;
+
+/**
+ * Polls for a successful receipt with progressive backoff (0 s, 1.5 s, 4 s, 6.5 s…), within
+ * budgetMs in total, RPC time included: each lookup is given at most the time left. Returns the
+ * last receipt seen (successful or not), or undefined/null when none was found.
+ */
+export async function pollGmReceipt<R extends { status: string }>(
+  lookup: (timeoutMs: number) => Promise<{ accepted: R | null; settled: Array<R | null> }>,
+  { budgetMs = GM_RECEIPT_BUDGET_MS, now = Date.now, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }: { budgetMs?: number; now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<R | null | undefined> {
+  const deadline = now() + budgetMs;
+  let receipt: R | null | undefined;
+  for (let attempt = 0; ; attempt++) {
+    const left = deadline - now();
+    if (left <= 0) break;
+    const { accepted, settled } = await lookup(Math.min(GM_RECEIPT_RPC_TIMEOUT_MS, left));
+    receipt = accepted ?? settled.find((r) => r != null);
+    if (receipt?.status === "0x1") break;
+    const wait = Math.min(1500 + attempt * 2500, deadline - now());
+    if (wait <= 0) break;
+    await sleep(wait);
+  }
+  return receipt;
+}
+
 function parseUtcDay(day: string): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return NaN;
   const date = new Date(day + "T00:00:00.000Z");
@@ -45,7 +78,7 @@ export async function registerGmOnchainRoutes(
     startOfUtcDay: (date: Date) => Date;
     getChainRpc: (chainKey: string) => string | undefined;
     getChainRpcs: (chainKey: string) => string[] | undefined;
-    checkStreakBadges: (tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">, userId: string, streak: number) => Promise<void>;
+    checkStreakBadges: (tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">, userId: string, streak: number, options?: { inTransaction?: boolean }) => Promise<void>;
     addReferralBonus: (userId: string, pointsEarned: number) => Promise<void>;
     isAdminAuthorized: (req: { headers: Record<string, string | string[] | undefined> }) => boolean;
     GM_EVENT_SIG: string;
@@ -90,7 +123,7 @@ export async function registerGmOnchainRoutes(
     }
     if (!gmContract) return reply.code(400).send({ error: "no_gm_contract_for_chain", chainKey });
 
-    // Verify TX on-chain — try all RPCs concurrently, retry up to 3 times
+    // Verify TX on-chain: all RPCs concurrently, retried within GM_RECEIPT_BUDGET_MS
     let txVerified = false;
     const rpcs = getChainRpcs(chainKey) ?? [rpcUrl];
     const receiptRequest = {
@@ -99,8 +132,8 @@ export async function registerGmOnchainRoutes(
       params: [txHash],
     };
     type GmReceipt = { from: string; to: string; logs: Array<{ address: string; topics: string[]; data: string }>; status: string };
-    const fetchReceipts = () => rpcs.map((rpc) => async (outer: AbortSignal): Promise<GmReceipt | null> => {
-      const { signal, clear } = signalWithTimeout(outer, 8000);
+    const fetchReceipts = (timeoutMs: number) => rpcs.map((rpc) => async (outer: AbortSignal): Promise<GmReceipt | null> => {
+      const { signal, clear } = signalWithTimeout(outer, timeoutMs);
       try {
         const resp = await safeFetch(rpc, {
           method: "POST",
@@ -114,19 +147,12 @@ export async function registerGmOnchainRoutes(
       } catch { return null; } finally { clear(); }
     });
 
-    let receipt: { from: string; to: string; logs: Array<{ address: string; topics: string[]; data: string }>; status: string } | null | undefined;
-    // B3 and some newer chains have slow receipt indexing. Retry up to 10 times
-    // with progressive backoff (0s, 1.5s, 4s, 6.5s, 9s, 11.5s, 14s, 16.5s, 19s, 21.5s ≈ 2 min
-    // in total, as before). Each attempt keeps the PRIORITY order of the RPC list (rpcs[0] is the
-    // most trusted): it settles with the first successful receipt in that order, so a fast
+    // B3 and some newer chains have slow receipt indexing: pollGmReceipt retries with backoff,
+    // within GM_RECEIPT_BUDGET_MS. Each attempt keeps the PRIORITY order of the RPC list (rpcs[0]
+    // is the most trusted): it settles with the first successful receipt in that order, so a fast
     // secondary RPC can never override a slower primary one, while a fast primary settles it
     // without waiting for the slowest RPC (up to 8 s each).
-    for (let attempt = 0; attempt < 10; attempt++) {
-      const { accepted, settled } = await firstAccepted(fetchReceipts(), (r) => r.status === "0x1");
-      receipt = accepted ?? settled.find((r) => r != null);
-      if (receipt?.status === "0x1") break;
-      if (attempt < 9) await new Promise(r => setTimeout(r, 1500 + attempt * 2500));
-    }
+    const receipt = await pollGmReceipt((timeoutMs) => firstAccepted(fetchReceipts(timeoutMs), (r: GmReceipt) => r.status === "0x1"));
 
     if (receipt && receipt.status === "0x1") {
       const userAddr = (req.user!.address ?? "").toLowerCase();
@@ -228,7 +254,7 @@ export async function registerGmOnchainRoutes(
         const generalLongest = general.generalLongest;
         let scoreGain = general.scoreGain;
         const alreadyGeneralGm = general.alreadyGeneralGm;
-        if (general.claimed) await checkStreakBadges(tx, user.id, generalStreak);
+        if (general.claimed) await checkStreakBadges(tx, user.id, generalStreak, { inTransaction: true });
 
         // --- Per-chain GM tracking ---
         // Same scoring day and UTC rules as the general claim, compare-and-set write (see gm-streak-merge.ts).
@@ -487,7 +513,7 @@ export async function registerGmOnchainRoutes(
           const general = await claimGeneralDailyGmWithRetry({
             tx, userId, initial, scoringDay, gmDate: createdAt,
           });
-          if (general.claimed) await checkStreakBadges(tx, userId, general.generalStreak);
+          if (general.claimed) await checkStreakBadges(tx, userId, general.generalStreak, { inTransaction: true });
           const chain = await claimChainDailyGmWithRetry({ tx, userId, chainKey, scoringDay, gmDate: createdAt });
           if (chain.scoreGain > 0) {
             await tx.user.update({ where: { id: userId }, data: { score: { increment: chain.scoreGain } } });

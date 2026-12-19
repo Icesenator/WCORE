@@ -26,6 +26,7 @@ import {
 import type { CacheStore } from "../cache/index.js";
 import { DISCOVERY_CACHE_TTL_MS } from "../cache/index.js";
 import type { BalanceDecision, BalanceSource } from "../balances/index.js";
+import { staleBalanceFields } from "../balances/index.js";
 import type { CacheStats } from "./types.js";
 import {
   effectiveLogScanWindow,
@@ -508,12 +509,12 @@ export async function getEvmWalletsAssets(
   // data, matching the single-wallet path behavior. Grouped by BALANCE_FALLBACK_CONCURRENCY
   // to avoid serial RPC noise on per-token consensus reads (~3 RPCs each).
   const tokenCount = allTokens.length;
-  const walletBalances: Map<string, Array<{ token: DiscoveredToken; balance: number }>> = new Map();
+  const walletBalances: Map<string, Array<{ token: DiscoveredToken; balance: number; stale: ReturnType<typeof staleBalanceFields> }>> = new Map();
   const PER_TOKEN_FALLBACK_CONCURRENCY = 10;
 
   for (let wi = 0; wi < activeAddresses.length; wi++) {
     const addr = activeAddresses[wi]!;
-    const balances: Array<{ token: DiscoveredToken; balance: number }> = [];
+    const balances: Array<{ token: DiscoveredToken; balance: number; stale: ReturnType<typeof staleBalanceFields> }> = [];
     const baseIdx = wi * tokenCount;
 
     for (let batchStart = 0; batchStart < allTokens.length; batchStart += PER_TOKEN_FALLBACK_CONCURRENCY) {
@@ -523,9 +524,13 @@ export async function getEvmWalletsAssets(
         const result = balanceResults[idx];
 
         let raw: bigint | null = null;
+        let stale: ReturnType<typeof staleBalanceFields> = {};
+        // True only when Multicall3 returned this balance and it decoded: the only case cached as a fresh read.
+        let readByMulticall = false;
         if (result?.success && result.returnData && result.returnData !== "0x") {
           try {
             raw = token.balanceSelector ? decodeUint256FirstWord(result.returnData) : decodeUint256(result.returnData);
+            readByMulticall = true;
           } catch { /* decode failed ÔÇö fall through */ }
         }
 
@@ -547,6 +552,7 @@ export async function getEvmWalletsAssets(
             );
             if (ercDecision.skipped) return null;
             raw = ercDecision.decision.raw;
+            stale = staleBalanceFields(ercDecision.decision);
             // P1-7: Propagate [DEGRADED] balance errors into per-wallet errors,
             // matching the single-wallet path behavior.
             const wErrs = walletErrors.get(addr) ?? [];
@@ -559,7 +565,7 @@ export async function getEvmWalletsAssets(
 
         // P1-6: Write zero to cache when Multicall confirms balance is zero,
         // preventing stale positive cache from resurrection on future RPC failures.
-        if (raw === 0n && opts.cache && result?.success && result.returnData && result.returnData !== "0x") {
+        if (raw === 0n && opts.cache && readByMulticall) {
           const zeroDecision: BalanceDecision = {
             raw: 0n, source: "multicall", confidence: 0.9, degraded: false, reason: "live_consensus",
             votes: [liveVote("multicall", 0n, true, 0.9)],
@@ -569,8 +575,10 @@ export async function getEvmWalletsAssets(
 
         if (raw === 0n) return null;
 
-        // Fire-and-forget per-token balance cache
-        if (opts.cache) {
+        // Fire-and-forget per-token balance cache, only for a balance Multicall3 really read:
+        // a fallback balance written back here would come out later as a fresh live read,
+        // dated now (and lose its real balanceTs).
+        if (opts.cache && readByMulticall && !stale.balanceStale) {
           const decision: BalanceDecision = {
             raw, source: "multicall", confidence: 0.9, degraded: false, reason: "live_consensus",
             votes: [liveVote("multicall", raw, true, 0.9)],
@@ -580,7 +588,7 @@ export async function getEvmWalletsAssets(
         const explicitDecimals = chain.RPC?.TOKEN_DECIMALS?.[token.contract.toLowerCase()];
         const effectiveDecimals = explicitDecimals != null ? explicitDecimals : token.decimals;
         const balance = Number(formatUnits(raw, effectiveDecimals));
-        return balance > 0 ? { token, balance } : null;
+        return balance > 0 ? { token, balance, stale } : null;
       }));
 
       for (const item of resolved) {
@@ -732,12 +740,12 @@ export async function getEvmWalletsAssets(
     const nativeRaw = nativeDecision?.raw ?? 0n;
 
     // Price native token
-    const nativePrice = await priceNative(chain, nativeRaw, fxRate, sources, priceCache, [], opts.intraScanCache, opts.forceRefresh);
+    const nativePrice = { ...await priceNative(chain, nativeRaw, fxRate, sources, priceCache, [], opts.intraScanCache, opts.forceRefresh), ...staleBalanceFields(nativeDecision) };
 
     const tokens: EvmWalletToken[] = [];
     let totalValueEur = nativePrice.valueEur ?? 0;
 
-    for (const { token, balance } of balances) {
+    for (const { token, balance, stale } of balances) {
       const priceInfo = priceMap.get(tokenVariantKey(token));
       if (!priceInfo) continue;
 
@@ -749,6 +757,7 @@ export async function getEvmWalletsAssets(
         ...priceInfo,
         balance,
         valueEur,
+        ...stale,
       });
     }
 
@@ -772,7 +781,9 @@ export async function getEvmWalletsAssets(
 
     // Buffer balances for no-TX shortcut on next scan (flushed via pipeline below)
     const hasUnavailableBalance = allErrs.some((error) => error.includes("balance unavailable"));
-    if (opts.cache && !hasCustomTokens && !hasUnavailableBalance) {
+    // A stale balance must not come back as a fresh one through the no-activity shortcut.
+    const hasStaleBalance = nativePrice.balanceStale === true || tokens.some((t) => t.balanceStale === true);
+    if (opts.cache && !hasCustomTokens && !hasUnavailableBalance && !hasStaleBalance) {
       const balCacheKey = `bal_cache:${key.toLowerCase()}:${addr}`;
       cacheWrites.push({ key: balCacheKey, value: {
         nativeBalance: String(nativeRaw),

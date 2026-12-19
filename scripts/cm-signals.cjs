@@ -1,7 +1,6 @@
 // cm-signals.cjs — lecture read-only des notifications/mentions récentes (texte+auteur+link).
 'use strict';
-const path = require('path');
-const pw = require(path.join('K:/ProjetIA/WCORE/node_modules/playwright'));
+const pw = require('playwright');
 const ENDPOINT = 'http://127.0.0.1:9222';
 
 async function scrape(page, url, limit) {

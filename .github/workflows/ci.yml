@@ -31,10 +31,39 @@ jobs:
       run:
         working-directory: .
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+
+      # Chaque action est epinglee a un commit (audit du 11/11, D5) : une etiquette deplacee
+      # chez l'editeur ne change pas ce qui tourne ici. Mise a jour : nouveau SHA + commentaire.
+      - name: Actions epinglees a un commit
+        run: |
+          # Le YAML est lu par un analyseur, pas par motif : tables en ligne, cles entre guillemets
+          # ou echappees, ancres et valeurs a la ligne donnent toutes la meme valeur "uses".
+          python3 - <<'PY'
+          import pathlib, re, sys, yaml
+          pinned = re.compile(r"\./\S+|docker://\S+@sha256:[0-9a-f]{64}|[A-Za-z0-9_./-]+@[0-9a-f]{40}")
+          def uses(node):
+              if isinstance(node, dict):
+                  for key, value in node.items():
+                      if key == "uses":
+                          yield value
+                      yield from uses(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      yield from uses(value)
+          bad = [f"{path}: {value}"
+                 for path in sorted(pathlib.Path(".github/workflows").glob("*.y*ml"))
+                 for document in yaml.safe_load_all(path.read_text(encoding="utf-8"))
+                 for value in uses(document)
+                 if not pinned.fullmatch(str(value))]
+          if bad:
+              print("::error::action non epinglee a un SHA de 40 caracteres")
+              print("\n".join(bad))
+              sys.exit(1)
+          PY
 
       - name: Graph artifact guard (sources suivies uniquement)
         run: node scripts/graph-artifact-guard.test.cjs
@@ -42,6 +71,29 @@ jobs:
       # Publication du script Google : `npm run push` refuse, aucun acces clasp suivi.
       - name: Publication guard (aucun acces clasp suivi, push racine refuse)
         run: node --test scripts/refuse-root-push.test.cjs
+
+      # Tests de scripts du depot (audit du 11/11, D5). Restent hors CI, avec leur raison :
+      # hook-active verifie l'installation du poste ; cm-boundary et cm-continuity-admission
+      # lisent CM/ROADMAP.md (hors depot) et l'etat des processus du poste ; les tests des
+      # scripts du classeur (details-missing-rows, strat-tech-check, ledger-*) relevent de Finances.
+      - name: Script tests (racine, crochets git, x-cycle)
+        run: >-
+          node --test
+          scripts/cm-checkpoint-c2.test.cjs
+          scripts/cm-continuity-child-guard.test.cjs
+          scripts/cm-continuity-freshness.test.cjs
+          scripts/cm-continuity-owner.test.cjs
+          scripts/cm-continuity-runner.test.cjs
+          scripts/cm-continuity-session.test.cjs
+          scripts/cm-continuity-window.test.cjs
+          scripts/cm-discovery-qualify.test.cjs
+          scripts/cm-discovery-validate.test.cjs
+          scripts/cm-resident.test.cjs
+          scripts/cm-turn-end-guard.test.cjs
+          scripts/git-hooks/pre-push.test.cjs
+          scripts/git-hooks/pre-push-denylist.test.cjs
+          wcore-web/scripts/x-cycle/market-cap-cycle.test.cjs
+          wcore-web/scripts/x-cycle/prove-your-balance-cycle.test.cjs
 
       # Garde-fous de deploiement Railway : aucun appel a Railway, un faux `railway` est
       # place en tete du PATH. Parite service -> Dockerfile -> watchPatterns -> upload.
@@ -57,8 +109,8 @@ jobs:
       run:
         working-directory: .
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -81,11 +133,11 @@ jobs:
   typecheck-test-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.34.4
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -134,11 +186,11 @@ jobs:
       TEST_REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci-only-api-integration-secret-at-least-32-characters
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.34.4
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -184,11 +236,11 @@ jobs:
     env:
       DATABASE_URL: postgresql://wcore:wcore@localhost:5432/wcore_migrations?schema=public
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.34.4
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -235,13 +287,13 @@ jobs:
     # Without this a hung npm audit request would pin the job for the 6h default.
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.34.4
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -279,7 +331,7 @@ jobs:
           fi
 
       - name: gitleaks
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: ${{ github.workspace }}/wcore-web/.gitleaks.toml
@@ -313,11 +365,11 @@ jobs:
     # the critical flows never ran. Pinned until @playwright/test is upgraded.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 10.34.4
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -344,7 +396,7 @@ jobs:
       - name: E2E tests (critical flows)
         run: pnpm --dir apps/web exec playwright test --config=playwright.ci.config.ts e2e/critical-flows.spec.ts e2e/embed-frame.spec.ts e2e/bridge-execution.spec.ts e2e/csp-report-only.spec.ts
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report

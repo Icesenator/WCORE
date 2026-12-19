@@ -87,8 +87,19 @@ export function getTokenLogoUrl(symbol: string): string {
   return TOKEN_LOGO_OVERRIDES[key] ?? `${ICON_CDN}/${key}.svg`;
 }
 
+/**
+ * A logo URL that came with a scan result (token lists, explorers) is loaded only over
+ * https. Anything else (http, data:, a relative path, a malformed value) is dropped and the
+ * icon falls back to the CDN (audit of 11/11, W8: token logo loaded as received).
+ */
+export function httpsLogoUrl(url: string | null | undefined): string | null {
+  if (typeof url !== "string" || !url) return null;
+  try { return new URL(url).protocol === "https:" ? url : null; } catch { return null; }
+}
+
 export function getTokenIconSource(symbol: string, logoUrl: string | undefined, errorLevel: number): string | null {
-  if (logoUrl && errorLevel === 0) return logoUrl;
+  const received = httpsLogoUrl(logoUrl);
+  if (received && errorLevel === 0) return received;
   if (errorLevel <= 1) return getTokenLogoUrl(symbol);
   if (errorLevel <= 2) {
     const cmcId = CMC_IDS[symbol.toLowerCase()];

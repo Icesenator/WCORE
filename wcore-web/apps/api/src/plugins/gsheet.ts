@@ -8,6 +8,7 @@ import { apiConfig } from "../config.js";
 import { summarizeScanErrors } from "../lib/scan-error-summary.js";
 import { hasDegradingErrors } from "../server-helpers.js";
 import { goPlusWeight, type ScamEnrichmentLoader, type ScamScanLogEntry } from "./scam-enrichment.js";
+import { runWithTimeout } from "./scan-utils.js";
 import type { StockValuation } from "../stocks/stock-valuation.js";
 
 export interface GsheetScamEnrichment {
@@ -42,7 +43,10 @@ export interface GsheetPluginOptions {
   token: string;
   cache?: CacheStore;
   priceBatcher?: (input: GsheetPriceBatchInput) => Promise<GsheetPriceBatchResult>;
-  scanRunner?: (input: GsheetScanInput) => Promise<GsheetScanResult>;
+  /** The signal aborts at the scan deadline or when the caller has gone. */
+  scanRunner?: (input: GsheetScanInput, signal: AbortSignal) => Promise<GsheetScanResult>;
+  /** Scan deadline; defaults to the ordinary chain scan's (SCAN_CHAIN_TIMEOUT_MS). */
+  scanTimeoutMs?: number;
   cacheWriter?: {
     set: (key: string, value: unknown, ttlMs: number) => Promise<unknown>;
     get: (key: string) => Promise<unknown>;
@@ -1105,6 +1109,7 @@ async function defaultScanRunner(
   input: GsheetScanInput,
   cache?: CacheStore,
   resolvedChain?: Awaited<ReturnType<typeof resolveGsheetScanChain>>,
+  signal?: AbortSignal,
 ): Promise<GsheetScanResult> {
   const { core, chain } = resolvedChain ?? await resolveGsheetScanChain(input.chain);
   const fxRate = await core.getEurUsdRate();
@@ -1116,6 +1121,7 @@ async function defaultScanRunner(
     strictTokens: input.strictTokens,
     forceRefresh: input.forceRefresh,
     fxRate,
+    signal,
   });
   const errors = Array.isArray(assets.errors) ? assets.errors.map(String) : [];
 
@@ -1254,9 +1260,24 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
       const resolvedChain = await resolveGsheetScanChain(parsed.input.chain);
       const priceBatcher = opts.priceBatcher || ((input: GsheetPriceBatchInput) => defaultPriceBatcher(input, opts.cache));
       const scanStartedAt = Date.now();
-      const result = opts.scanRunner
-        ? await opts.scanRunner(parsed.input)
-        : await defaultScanRunner(parsed.input, opts.cache, resolvedChain);
+      // Same deadline as an ordinary chain scan, and the scan is aborted when the caller has gone
+      // (the sheet's custom function dies at 30 s): no engine call outlives the request for long
+      // (audit of 11/11, point 10). A deadline answers the degraded fallback below (chain_timeout).
+      const callerGone = new AbortController();
+      const onClose = () => { if (!reply.raw.writableFinished) callerGone.abort(); };
+      reply.raw.once("close", onClose);
+      let result: GsheetScanResult;
+      try {
+        result = await runWithTimeout(
+          (signal) => opts.scanRunner
+            ? opts.scanRunner(parsed.input, signal)
+            : defaultScanRunner(parsed.input, opts.cache, resolvedChain, signal),
+          opts.scanTimeoutMs ?? apiConfig.scan.chainTimeoutMs,
+          callerGone.signal,
+        ).promise;
+      } finally {
+        reply.raw.off("close", onClose);
+      }
       const scanMs = Date.now() - scanStartedAt;
       const repairStartedAt = Date.now();
       // The scan itself succeeded: a failed price repair must not throw it away for the empty

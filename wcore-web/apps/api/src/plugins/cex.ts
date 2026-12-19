@@ -8,7 +8,7 @@ import { CexAccountBodySchema, CexAccountParamsSchema } from "../schemas.js";
 import { normalizeBinanceBuckets, normalizeBitpandaBuckets, normalizeBitfinexBuckets, normalizeBybitBuckets, normalizeCoinbaseBuckets, normalizeOkxBuckets, type BitfinexBuckets, type BitpandaBuckets, type BybitBuckets, type CoinbaseBuckets, type OkxBuckets, type RawCexRow, type RelayBuckets } from "../cex/normalizers.js";
 import { type StockPriceCache } from "../cex/stock-pricing.js";
 import { fetchStockPricesViaRelay } from "../cex/stock-relay.js";
-import { mapWithConcurrencyLimit } from "./gsheet.js";
+import { mapWithConcurrencyLimit } from "../lib/concurrency.js";
 import { createKrakenBalanceReader, createPrismaKrakenGuardStore, KrakenGuardError, type KrakenBalanceReader } from "../cex/kraken-guard.js";
 
 export interface CexPluginDeps {

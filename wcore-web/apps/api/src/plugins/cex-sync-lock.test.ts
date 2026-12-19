@@ -69,6 +69,36 @@ describe("CEX sync: one at a time per account", () => {
     }
   });
 
+  test("a newer sync committed during this one is not overwritten, even with the lock still held", async () => {
+    const { user } = await freshAccount();
+    const created = await app.inject({ method: "POST", url: "/api/cex/accounts", headers: authHeader(user.id), payload: { provider: "bitpanda", apiKey: "test-api-key-0000" } });
+    const id = (JSON.parse(created.payload) as { account: { id: string } }).account.id;
+    const newer = new Date("2026-01-02T00:00:00Z");
+    const originalFetch = globalThis.fetch;
+    // The exchange answers after another sync has committed: the gap between lock check and write.
+    for (const answer of [200, 500]) {
+      globalThis.fetch = (async (input: unknown) => {
+        if (String(input).endsWith("/v1/wallets")) {
+          await prisma.cexHolding.deleteMany({ where: { accountId: id } });
+          await prisma.cexHolding.create({ data: { accountId: id, provider: "bitpanda", symbol: "KEPT", bucket: "spot", balance: 1, source: "test" } });
+          await prisma.cexAccount.update({ where: { id }, data: { lastSyncAt: newer, lastSyncStatus: "ok" } });
+          newer.setUTCMinutes(newer.getUTCMinutes() + 1);
+          return new Response(JSON.stringify({ data: [] }), { status: answer });
+        }
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }) as typeof fetch;
+      try {
+        const res = await app.inject({ method: "POST", url: `/api/cex/accounts/${id}/sync`, headers: authHeader(user.id) });
+        assert.equal(res.statusCode, answer === 200 ? 409 : 502, res.payload.slice(0, 200));
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+      const account = await prisma.cexAccount.findUniqueOrThrow({ where: { id } });
+      assert.equal(account.lastSyncStatus, "ok", "the newer result stands");
+      assert.equal(await prisma.cexHolding.count({ where: { accountId: id, symbol: "KEPT" } }), 1);
+    }
+  });
+
   test("the lock is released when a sync ends, even on failure", async () => {
     const { user, account } = await freshAccount();
     const res = await app.inject({ method: "POST", url: `/api/cex/accounts/${account.id}/sync`, headers: authHeader(user.id) });

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { Prisma, PrismaClient } from "@wcore/db";
+import type { PrismaClient } from "@wcore/db";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { safeEq } from "../admin-auth.js";
 import { apiConfig, resolveCexEncryptionSecret, resolveRelayBaseUrl, resolveRelayToken } from "../config.js";
@@ -631,7 +631,10 @@ export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
       return reply.code(409).send({ error: "sync_failed", message: "sync_in_progress" });
     }
     const ownsLock = async () => (await syncLocks.get(syncLock)) === owner;
+    // Read under the lock: the fence below refuses to overwrite a sync committed after this point.
+    let fence: Date | null = account.lastSyncAt;
     try {
+      fence = (await prisma.cexAccount.findUnique({ where: { id }, select: { lastSyncAt: true } }))?.lastSyncAt ?? null;
       const rows = account.provider === "binance"
         ? await fetchBinanceRows(decryptJson<BinanceCredentials>(account.encryptedCredentials))
         : account.provider === "bybit"
@@ -644,18 +647,22 @@ export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
         ? await fetchBitfinexRows(decryptJson<BitfinexCredentials>(account.encryptedCredentials))
         : await fetchBitpandaRows(decryptJson<BitpandaCredentials>(account.encryptedCredentials));
       const holdings = await pricedRows(rows, stockPriceCache, deps.sharedCache);
-      const writes: Prisma.PrismaPromise<unknown>[] = [
-        prisma.cexHolding.deleteMany({ where: { accountId: account.id } }),
-      ];
-      if (holdings.length > 0) {
-        writes.push(prisma.cexHolding.createMany({
-          data: holdings.map((h) => ({ accountId: account.id, provider: account.provider, symbol: h.symbol, bucket: h.bucket, balance: h.balance, priceEur: h.priceEur, valueEur: h.valueEur, source: h.priceSource ? `${h.source}:${h.priceSource}` : h.source })),
-        }));
-      }
-      writes.push(prisma.cexAccount.update({ where: { id: account.id }, data: { lastSyncAt: new Date(), lastSyncStatus: "ok", lastSyncError: null } }));
       // Return the body without send() inside this block: Fastify then answers after the lock is released.
       if (!(await ownsLock())) { reply.code(409); return { error: "sync_failed", message: "sync_in_progress" }; }
-      await prisma.$transaction(writes);
+      // The lock check above and the writes are not atomic. The account row is: it is claimed
+      // first, only if no other sync committed meanwhile, and stays locked until the commit.
+      const written = await prisma.$transaction(async (tx) => {
+        const claim = await tx.cexAccount.updateMany({ where: { id: account.id, lastSyncAt: fence }, data: { lastSyncAt: new Date(), lastSyncStatus: "ok", lastSyncError: null } });
+        if (claim.count === 0) return false;
+        await tx.cexHolding.deleteMany({ where: { accountId: account.id } });
+        if (holdings.length > 0) {
+          await tx.cexHolding.createMany({
+            data: holdings.map((h) => ({ accountId: account.id, provider: account.provider, symbol: h.symbol, bucket: h.bucket, balance: h.balance, priceEur: h.priceEur, valueEur: h.valueEur, source: h.priceSource ? `${h.source}:${h.priceSource}` : h.source })),
+          });
+        }
+        return true;
+      });
+      if (!written) { reply.code(409); return { error: "sync_failed", message: "sync_in_progress" }; }
       return { ok: true, rows: holdings.length, totalEur: holdings.reduce((sum, h) => sum + (h.valueEur ?? 0), 0) };
     } catch (e) {
       const raw = e instanceof Error ? e.message : String(e);
@@ -664,7 +671,7 @@ export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
       console.error(`[cex] sync failed for ${account.provider} account ${account.id}:`, raw);
       const reason = describeCexSyncFailure(raw);
       if (await ownsLock().catch(() => false)) {
-        await prisma.cexAccount.update({ where: { id: account.id }, data: { lastSyncAt: new Date(), lastSyncStatus: "error", lastSyncError: reason } }).catch(() => {});
+        await prisma.cexAccount.updateMany({ where: { id: account.id, lastSyncAt: fence }, data: { lastSyncAt: new Date(), lastSyncStatus: "error", lastSyncError: reason } }).catch(() => {});
       }
       reply.code(502);
       return { error: "sync_failed", message: reason };

@@ -177,6 +177,24 @@ test("production only takes commits merged into origin/master; staging takes any
   }
 });
 
+test("a branch cannot rewrite the rules that judge it: the manifest is read on origin/master (audit D4)", async () => {
+  const f = fixture();
+  try {
+    sh(f.repo, "checkout", "--quiet", "-b", "self-judged");
+    const path = join(f.repo, "wcore-web/railway/deploy-manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    manifest.productionEnvironment = "staging";
+    writeFileSync(path, JSON.stringify(manifest, null, 2));
+    sh(f.repo, "commit", "--quiet", "-am", "rename production");
+    sh(f.repo, "push", "--quiet", "origin", "self-judged");
+    const argv = ["--service", "api", "--ref", "origin/self-judged", "--project", PROJECT, "--dry-run"];
+    await rejectsWith(f.run([...argv, "--environment", "production"], VALID_PROXY), "E_NOT_ON_MASTER");
+    assert.deepEqual(ups(f), []);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("modified, untracked and ignored files never reach the uploaded context", async () => {
   const f = fixture();
   try {

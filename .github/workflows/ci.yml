@@ -40,7 +40,11 @@ jobs:
       # chez l'editeur ne change pas ce qui tourne ici. Mise a jour : nouveau SHA + commentaire.
       - name: Actions epinglees a un commit
         run: |
-          if grep -rhE '^\s*(-\s+)?uses:\s' .github/workflows | grep -vE '@[0-9a-f]{40}(\s|$)'; then
+          # Toute ligne qui porte la cle "uses" doit avoir la forme simple : une table en ligne, une cle
+          # entre guillemets, une valeur a la ligne ou un faux SHA en commentaire sont refuses.
+          if find .github/workflows -name '*.yml' -o -name '*.yaml' | xargs cat \
+            | grep -E "(^|[^A-Za-z0-9_-])uses[\"']?[[:space:]]*:" | grep -vE '^[[:space:]]*#' \
+            | grep -vE "^[[:space:]]*(-[[:space:]]+)?uses[:][[:space:]]+[\"']?(\./[^[:space:]\"']+|docker://[^[:space:]\"']+@sha256:[0-9a-f]{64}|[A-Za-z0-9_./-]+@[0-9a-f]{40})[\"']?([[:space:]]+#.*)?[[:space:]]*$"; then
             echo "::error::action non epinglee a un SHA de 40 caracteres"; exit 1
           fi
 

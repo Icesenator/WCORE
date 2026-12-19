@@ -78,7 +78,7 @@ export async function registerGmOnchainRoutes(
     startOfUtcDay: (date: Date) => Date;
     getChainRpc: (chainKey: string) => string | undefined;
     getChainRpcs: (chainKey: string) => string[] | undefined;
-    checkStreakBadges: (tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">, userId: string, streak: number) => Promise<void>;
+    checkStreakBadges: (tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">, userId: string, streak: number, options?: { inTransaction?: boolean }) => Promise<void>;
     addReferralBonus: (userId: string, pointsEarned: number) => Promise<void>;
     isAdminAuthorized: (req: { headers: Record<string, string | string[] | undefined> }) => boolean;
     GM_EVENT_SIG: string;
@@ -254,7 +254,7 @@ export async function registerGmOnchainRoutes(
         const generalLongest = general.generalLongest;
         let scoreGain = general.scoreGain;
         const alreadyGeneralGm = general.alreadyGeneralGm;
-        if (general.claimed) await checkStreakBadges(tx, user.id, generalStreak);
+        if (general.claimed) await checkStreakBadges(tx, user.id, generalStreak, { inTransaction: true });
 
         // --- Per-chain GM tracking ---
         // Same scoring day and UTC rules as the general claim, compare-and-set write (see gm-streak-merge.ts).
@@ -513,7 +513,7 @@ export async function registerGmOnchainRoutes(
           const general = await claimGeneralDailyGmWithRetry({
             tx, userId, initial, scoringDay, gmDate: createdAt,
           });
-          if (general.claimed) await checkStreakBadges(tx, userId, general.generalStreak);
+          if (general.claimed) await checkStreakBadges(tx, userId, general.generalStreak, { inTransaction: true });
           const chain = await claimChainDailyGmWithRetry({ tx, userId, chainKey, scoringDay, gmDate: createdAt });
           if (chain.scoreGain > 0) {
             await tx.user.update({ where: { id: userId }, data: { score: { increment: chain.scoreGain } } });

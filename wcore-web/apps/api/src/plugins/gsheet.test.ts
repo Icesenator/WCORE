@@ -2236,6 +2236,40 @@ describe("POST /api/gsheet/scan : échéance et appelant parti (audit du 11/11, 
     await app.close();
   });
 
+  test("au-delà du plafond, le scan suivant reçoit le repli dégradé sans appeler le moteur, puis la place se libère", async () => {
+    const releases: Array<() => void> = [];
+    let calls = 0;
+    const app = Fastify();
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      maxConcurrentScans: 2,
+      scanRunner: async () => {
+        calls += 1;
+        await new Promise<void>((resolve) => releases.push(resolve));
+        throw new Error("chain_not_found");
+      },
+    });
+    const scan = () => app.inject({ method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" }, payload: { address: ADDRESS, chain: "ETHEREUM" } });
+    const running = [scan().then((r) => r), scan().then((r) => r)];
+    while (releases.length < 2) await new Promise((r) => setTimeout(r, 5));
+    const refused = await app.inject({ method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" }, payload: { address: ADDRESS, chain: "ETHEREUM", customTokens: ["0x1111111111111111111111111111111111111111"] } });
+    assert.equal(refused.statusCode, 200);
+    const body = JSON.parse(refused.body);
+    assert.equal(body.ok, true);
+    assert.equal(body.degraded, true);
+    assert.match(body.errors[0], /^\[WEB_SCAN_ERROR\] scan_busy/);
+    assert.equal(body.native.balance, 0);
+    assert.deepEqual(body.requestedTokens.map((t: { status: string }) => t.status), ["unknown"]);
+    assert.equal(calls, 2, "le moteur n'est pas appelé");
+    releases.splice(0).forEach((release) => release());
+    assert.deepEqual((await Promise.all(running)).map((r) => r.statusCode), [404, 404]);
+    const after = scan().then((r) => r);
+    while (releases.length < 1) await new Promise((r) => setTimeout(r, 5));
+    releases.splice(0).forEach((release) => release());
+    assert.equal((await after).statusCode, 404, "la place est libérée, même après un échec");
+    await app.close();
+  });
+
   test("quand l'appelant coupe la connexion, le scan est annulé sans attendre l'échéance", async () => {
     const seen: { signal?: AbortSignal; abortedAt?: number } = {};
     const app = Fastify();

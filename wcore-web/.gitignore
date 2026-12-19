@@ -59,6 +59,9 @@ scripts/*
 !scripts/deploy.ps1
 !scripts/deploy-ps1.test.ps1
 !scripts/railway-deploy.mjs
+# Suivis depuis longtemps mais ignorés par scripts/* (audit du 11/11, D10).
+!scripts/bridge-contracts-sync.mjs
+!scripts/build-post-market-cap.cjs
 !scripts/railway-deploy.test.mjs
 !scripts/railway-trust-proxy-attestation.test.mjs
 !scripts/ci-build-context.mjs
@@ -72,6 +75,8 @@ scripts/*
 !scripts/setup-backup-task.ps1
 !scripts/analyze-errors.ps1
 !scripts/audit-chain-lifecycle.mjs
+!scripts/audit-chain-lifecycle.test.mjs
+!scripts/chain-lifecycle-ids.mjs
 !scripts/build-post-gm-8-new-chains.cjs
 !scripts/build-post-gm-8-more-chains.cjs
 !scripts/build-post-scam-flags.cjs
@@ -112,6 +117,8 @@ gas-executions.md
 gas-filelist.md
 astar-snapshot.md
 *.png
+# Image du post « market cap », suivie (audit du 11/11, D10).
+!apps/web/public/wcore-post-market-cap.png
 *.jpg
 *.jpeg
 !apps/web/public/wcore-banner.png

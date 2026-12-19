@@ -1,6 +1,6 @@
 # Dossiers locaux/gitignores de WCORE : jamais dans le corpus d'extraction Graphify.
 #
-# Lu par K:\ProjetIA\scripts\graphify-project.ps1 (fichier optionnel, un fragment de
+# Lu par D:\ProjetIA\scripts\graphify-project.ps1 (fichier optionnel, un fragment de
 # regex par ligne, lignes vides et commentaires # ignores) et applique aux deux
 # passes de staging (code + markdown) en plus des exclusions generiques.
 #

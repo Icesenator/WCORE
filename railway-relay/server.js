@@ -797,39 +797,22 @@ function timingSafeEqual(a, b) {
 // log and in Referer headers. The header is the only correct place; a POST body is
 // acceptable since it is never logged as part of the URL.
 //
-// The query string is accepted ONLY where a caller already relies on it: the legacy GET
-// endpoints that wcore-gsheet drives. It is opt-in per endpoint rather than global, so
-// this refactor cannot widen where a token is accepted, and every such use is reported
-// once so the remaining callers can be migrated to the header.
-const warnedQueryTokenPaths = new Set();
-
-function readRelayToken(req, allowQueryToken) {
+// Never from the query string (audit of 11/11, W5): a token in a URL leaks into access logs
+// and Referer headers. The legacy GET endpoints accepted it with a warning since 03/08; no
+// caller has used it since (no warning after the restart of 16/12 despite hourly calls).
+function readRelayToken(req) {
   const header = typeof req.get === "function" ? (req.get("x-relay-token") || "") : "";
   if (header) return { token: header, source: "header" };
   const auth = typeof req.get === "function" ? (req.get("authorization") || "") : "";
   if (auth.startsWith("Bearer ")) return { token: auth.slice(7), source: "header" };
   const bodyToken = req.body && req.body.token ? String(req.body.token) : "";
   if (bodyToken) return { token: bodyToken, source: "body" };
-  if (allowQueryToken) {
-    const queryToken = req.query && req.query.token ? String(req.query.token) : "";
-    if (queryToken) return { token: queryToken, source: "query" };
-  }
   return { token: "", source: "none" };
 }
 
-function relayAuthorized(req, opts) {
-  const allowQueryToken = Boolean(opts && opts.allowQueryToken);
-  const expected = getEnv("RELAY_TOKEN");
-  const { token, source } = readRelayToken(req, allowQueryToken);
-  if (!timingSafeEqual(token, expected)) return false;
-  if (source === "query") {
-    const path = req.path || req.url || "unknown";
-    if (!warnedQueryTokenPaths.has(path)) {
-      warnedQueryTokenPaths.add(path);
-      console.warn("[relay] deprecated: token read from the query string on " + path + "; send it as the x-relay-token header instead");
-    }
-  }
-  return true;
+function relayAuthorized(req) {
+  const { token } = readRelayToken(req);
+  return timingSafeEqual(token, getEnv("RELAY_TOKEN"));
 }
 
 // --- Multi-user (WCORE web) ---------------------------------------------------
@@ -1565,7 +1548,7 @@ async function fetchStockPricesEur(symbols, options) {
 app.post("/stock/prices", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const symbols = Array.isArray(body.symbols) ? body.symbols.slice(0, 300) : [];
@@ -1626,7 +1609,7 @@ app.post("/stock/fx-quotes", async (req, res) => {
 
 app.get("/coinbase", async (req, res) => {
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const spotRaw = await coinbaseFetchAccounts();
@@ -1639,7 +1622,7 @@ app.get("/coinbase", async (req, res) => {
 
 app.get("/okx", async (req, res) => {
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const fetchBalances = app.locals.okxFetchBalances || okxFetchBalances;
@@ -1654,7 +1637,7 @@ app.get("/okx", async (req, res) => {
 app.post("/coinbase/account", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const keyName = String(body.apiKey || "").trim();
@@ -1676,7 +1659,7 @@ app.post("/coinbase/account", async (req, res) => {
 app.post("/okx/account", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const key = String(body.apiKey || "").trim();
@@ -1815,6 +1798,24 @@ async function bybitFetchFund(rows, seen, creds) {
   }
 }
 
+// Audit of 11/11 (P2-DATA-BYBIT-FUND-OPTIONAL): a FUND read that failed was skipped in silence, and
+// its coins vanished from the response, then from the sheet and the account. Only a key without the
+// wallet permission (retCode 10005) has no FUND to read and keeps the UNIFIED rows alone. Any other
+// failure (network, rate limit, server error) fails the whole read, so the caller keeps its holdings.
+function isBybitPermissionDenied(err) {
+  return /\bretCode 10005\b/.test(String(err && err.message ? err.message : err));
+}
+
+async function bybitFetchFundOrFail(fetchFund) {
+  try {
+    await fetchFund();
+  } catch (errFund) {
+    const msg = String(errFund && errFund.message ? errFund.message : errFund);
+    if (!isBybitPermissionDenied(errFund)) throw new Error("Bybit collection incomplete (FUND unavailable): previous holdings kept. " + msg.slice(0, 200));
+    console.log("bybit FUND skipped, key without wallet permission: " + msg);
+  }
+}
+
 async function bybitFetchUnifiedExact(rows, seen, creds) {
   const data = await bybitAuthGet("/v5/account/wallet-balance", { accountType: "UNIFIED" }, creds);
   const list = data && data.result && data.result.list;
@@ -1843,18 +1844,13 @@ async function bybitFetchFundExact(rows, seen, creds) {
 
 app.get("/bybit", async (req, res) => {
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const creds = { key: getEnv("BYBIT_API_KEY"), secret: getEnv("BYBIT_API_SECRET") };
     const rows = [], seen = {};
     await bybitFetchUnified(rows, seen, creds);
-    try {
-      await bybitFetchFund(rows, seen, creds);
-    } catch (errFund) {
-      // FUND optional: keep UNIFIED rows if FUND fails
-      console.log("bybit FUND fetch skipped: " + (errFund && errFund.message ? errFund.message : errFund));
-    }
+    await bybitFetchFundOrFail(() => bybitFetchFund(rows, seen, creds));
     const spot = await enrichRowsWithUsdPricesSafe(rows, app.locals.fetchBybitPricesUsd || fetchBybitPricesUsd, "bybit");
     res.json({ ok: true, ts: new Date().toISOString(), spot: spot });
   } catch (err) {
@@ -1865,7 +1861,7 @@ app.get("/bybit", async (req, res) => {
 app.post("/bybit/account", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const key = String(body.apiKey || "").trim();
@@ -1876,11 +1872,7 @@ app.post("/bybit/account", async (req, res) => {
     const creds = { key: key, secret: secret };
     const rows = [], seen = {};
     await bybitFetchUnifiedExact(rows, seen, creds);
-    try {
-      await bybitFetchFundExact(rows, seen, creds);
-    } catch (errFund) {
-      console.log("bybit FUND fetch skipped: " + (errFund && errFund.message ? errFund.message : errFund));
-    }
+    await bybitFetchFundOrFail(() => bybitFetchFundExact(rows, seen, creds));
     const prices = await fetchBybitPricesEur(rows.map((r) => r[0])).catch((errPrices) => {
       console.log("bybit price fetch skipped: " + (errPrices && errPrices.message ? errPrices.message : errPrices));
       return {};
@@ -1893,7 +1885,7 @@ app.post("/bybit/account", async (req, res) => {
 
 app.get("/binance", async (req, res) => {
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const creds = { key: getEnv("BINANCE_API_KEY"), secret: getEnv("BINANCE_API_SECRET") };
@@ -1921,7 +1913,7 @@ app.get("/binance", async (req, res) => {
 app.post("/binance/account", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const key = String(body.apiKey || "").trim();
@@ -1994,7 +1986,7 @@ module.exports = {
 app.get("/all", async (req, res) => {
   const RELAY_RPC_MCP_VERSION = "CORE_MODE";
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const credsBinance = { key: getEnv("BINANCE_API_KEY"), secret: getEnv("BINANCE_API_SECRET") };
@@ -2016,7 +2008,7 @@ app.get("/all", async (req, res) => {
       (async () => {
         const rows = [], seen = {};
         await bybitFetchUnified(rows, seen, credsBybit);
-        try { await bybitFetchFund(rows, seen, credsBybit); } catch (errFund) { console.log("bybit FUND fetch skipped: " + (errFund && errFund.message ? errFund.message : errFund)); }
+        await bybitFetchFundOrFail(() => bybitFetchFund(rows, seen, credsBybit));
         const spot = await enrichRowsWithUsdPricesSafe(rows, app.locals.fetchBybitPricesUsd || fetchBybitPricesUsd, "bybit");
         return { provider: "bybit", ok: true, spot };
       })(),
@@ -2036,14 +2028,16 @@ app.get("/all", async (req, res) => {
     ]);
 
     const out = { ok: true, ts: new Date().toISOString(), providers: {} };
-    for (const r of results) {
+    // Same order as the reads above: a failure is reported under its own provider.
+    const names = ["binance", "bybit", "coinbase", "okx"];
+    results.forEach((r, i) => {
       if (r.status === "fulfilled") {
         out.providers[r.value.provider] = r.value;
       } else {
         const msg = r.reason && r.reason.message ? String(r.reason.message).slice(0, 300) : "unknown error";
-        out.providers[r.reason && r.reason.provider || "unknown"] = { ok: false, error: msg };
+        out.providers[names[i]] = { ok: false, error: msg };
       }
-    }
+    });
     res.json(out);
   } catch (err) {
     res.status(502).json({ ok: false, error: String(err && err.message ? err.message : err) });

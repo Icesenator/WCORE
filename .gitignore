@@ -63,7 +63,9 @@ graphify-out/20*/
 /CM/
 
 # Notes promues depuis _vault (2026-09-16) : non versionnees, comme avant.
-/Reviews/
+# Contenu de Reviews/ ignoré, sauf le .gitkeep suivi (un dossier ignoré ne permet aucune exception).
+/Reviews/*
+!/Reviews/.gitkeep
 /decisions/
 /docs/reference/
 /docs/superpowers/

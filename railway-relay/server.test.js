@@ -201,7 +201,9 @@ test("legacy OKX endpoint enriches funding and earn rows with OKX ticker prices"
   };
   try {
     await withServer(async (baseUrl) => {
-      const response = await fetch(baseUrl + "/okx?token=test-token");
+      const viaQuery = await fetch(baseUrl + "/okx?token=test-token");
+      assert.equal(viaQuery.status, 401, "a token in the URL is no longer accepted (audit W5)");
+      const response = await fetch(baseUrl + "/okx", { headers: { "x-relay-token": "test-token" } });
       assert.equal(response.status, 200);
       const body = await response.json();
       assert.deepEqual(body.spot, [["SLX", 8, "funding", 0.96, 0.12], ["BTC", 0.1, "earn", 10000, 100000]]);
@@ -696,7 +698,7 @@ test("stock quote endpoints abort outbound work when the client disconnects", as
   }
 });
 
-test("POST /stock/prices keeps legacy query token compatibility", async () => {
+test("POST /stock/prices refuses a query token and accepts it in the body", async () => {
   const previousToken = process.env.RELAY_TOKEN;
   const previousFetch = global.fetch;
   process.env.RELAY_TOKEN = "relay-test-token";
@@ -704,7 +706,9 @@ test("POST /stock/prices keeps legacy query token compatibility", async () => {
   try {
     await withServer(async (baseUrl) => {
       const response = await previousFetch(baseUrl + "/stock/prices?token=relay-test-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbols: [] }) });
-      assert.equal(response.status, 200);
+      assert.equal(response.status, 401, "a token in the URL is no longer accepted (audit W5)");
+      const viaBody = await previousFetch(baseUrl + "/stock/prices", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: "relay-test-token", symbols: [] }) });
+      assert.equal(viaBody.status, 200);
     });
   } finally {
     global.fetch = previousFetch;

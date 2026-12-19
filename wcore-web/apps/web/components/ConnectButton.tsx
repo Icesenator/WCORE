@@ -284,7 +284,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }
     const target = injectedIds[0] ?? connectors[0];
     if (!target) {
-      setError("No wallet detected. Install MetaMask or use WalletConnect.");
+      setError("no_wallet_detected");
       return;
     }
     await connectWith(target.id);
@@ -407,7 +407,7 @@ export function ConnectButton() {
         </div>
         {error && (
           <div className="text-xs text-destructive">
-            {walletErrorLabel(error)}
+            {walletErrorLabel(error, t)}
             <button onClick={clearError} className="ml-1 underline">{t("dismiss")}</button>
           </div>
         )}
@@ -439,7 +439,7 @@ export function ConnectButton() {
       </div>
       {error && (
         <div className="text-xs text-destructive">
-          {walletErrorLabel(error)}
+          {walletErrorLabel(error, t)}
           <button onClick={clearError} className="ml-1 underline">{t("dismiss")}</button>
         </div>
       )}

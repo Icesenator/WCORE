@@ -8,6 +8,7 @@ import {
   type SentinelAlertView, type SentinelChainView, type SentinelGuideItemView, type SentinelLang, type SentinelSourceView, type SentinelText,
 } from "@/lib/sentinel-view";
 import { OfficialChanges } from "./OfficialChanges";
+import { trackPageLanding } from "@/lib/funnel-analytics";
 
 function useNow(stepMs = 60_000): number {
   const [now, setNow] = useState(() => Date.now());
@@ -144,6 +145,13 @@ export function SentinelClient() {
   // les donnees la, en ouvrant d'abord le groupe replie qui contient la cible (sinon le lien tomberait dans le vide).
   // Une seule fois par chargement : un rafraichissement des donnees ne fait pas redefiler la page.
   const scrolledToHash = useRef(false);
+  // Campaign links from @WCORExyz posts (pinned post, chain shutdown posts): counted once per page load.
+  const landingTrackedRef = useRef(false);
+  useEffect(() => {
+    if (landingTrackedRef.current) return;
+    landingTrackedRef.current = true;
+    trackPageLanding("sentinel", window.location.search);
+  }, []);
   useEffect(() => {
     if (!chains || scrolledToHash.current || typeof window === "undefined" || !window.location.hash) return;
     let id: string;

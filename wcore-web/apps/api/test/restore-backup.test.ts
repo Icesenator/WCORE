@@ -44,9 +44,12 @@ function fakeClient(initial: Record<string, Array<Record<string, unknown>>> = {}
   const delegate = (m: string) => ({
     count: async () => rows[m]!.length,
     findMany: async ({ select }: { select: Record<string, true> }) => rows[m]!.map((r) => Object.fromEntries(Object.keys(select).map((k) => [k, r[k]]))),
-    deleteMany: async ({ where }: { where: { id: { in: string[] } } }) => {
+    deleteMany: async ({ where }: { where: { id: { in: string[] }; OR?: Array<Record<string, unknown>> } }) => {
       calls.push(`delete ${m} ${where.id.in.join(",")}`);
-      rows[m] = rows[m]!.filter((r) => !where.id.in.includes(r.id as string));
+      const hit = (r: Record<string, unknown>) => where.id.in.includes(r.id as string) && (!where.OR || where.OR.some((e) => Object.entries(e).every(([k, v]) => r[k] === v)));
+      const before = rows[m]!.length;
+      rows[m] = rows[m]!.filter((r) => !hit(r));
+      return { count: before - rows[m]!.length };
     },
     createMany: async ({ data }: { data: Array<Record<string, unknown>> }) => { calls.push(`create ${m} ${data.length}`); rows[m]!.push(...data); },
     update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
@@ -131,6 +134,15 @@ test("checks the whole backup before the first write, and writes in one transact
   const withTx = { ...client, $transaction: async (fn: (db: unknown) => Promise<void>) => { calls.push("begin"); await fn(client); calls.push("commit"); } };
   await restore.restoreBackup(withTx, BACKUP, { fieldsOf: FIELDS, Prisma: NULLS, models: ["post", "user"] });
   assert.deepEqual(calls, ["begin", "create user 2", "create post 1", "update user u1", "commit"]);
+});
+
+test("a migration row changed after the check is not overwritten", async () => {
+  const { client, calls, rows } = fakeClient({ post: [{ id: "seed-1", slug: "hello", userId: "u2", nonce: 1n, payload: null, body: "seed" }] });
+  // Another writer changes the row between the check and the write.
+  const racing = { ...client, $transaction: async (fn: (db: unknown) => Promise<void>) => { rows.post![0]!.userId = "u9"; await fn(client); } };
+  await assert.rejects(restore.restoreBackup(racing, BACKUP, { fieldsOf: FIELDS, Prisma: NULLS, models: ["post", "user"], migrationRows: SEEDED }), /Base modifiee pendant la restauration \(post\)/);
+  assert.equal(rows.post![0]!.userId, "u9", "the concurrent change survives");
+  assert.ok(!calls.includes("create post 1"), "nothing is written over it");
 });
 
 test("refuses a backup with a column the schema does not know, or a missing table", async () => {

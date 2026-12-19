@@ -125,7 +125,7 @@ async function restoreBackup(client, backup, { fieldsOf, keysOf = {}, Prisma, mo
     const existing = await client[m].findMany({ select: Object.fromEntries([...checked].map((k) => [k, true])) });
     const laidByMigration = (row) => expected.some((e) => Object.keys(e).every((k) => row[k] === e[k]));
     if (existing.some((row) => !laidByMigration(row) || !keys.some((key) => inBackup.has(keyOf(row, key))))) throw refuse();
-    seeded[m] = { idField, ids: existing.map((row) => row[idField]) };
+    seeded[m] = { idField, ids: existing.map((row) => row[idField]), expected };
   }
   // Toute la sauvegarde est validee avant la premiere ecriture.
   const deferred = [];
@@ -152,7 +152,13 @@ async function restoreBackup(client, backup, { fieldsOf, keysOf = {}, Prisma, mo
   // Une seule transaction quand le client en offre une : une erreur ne laisse pas une base a moitie rechargee.
   const write = async (db) => {
     for (const { m, rows } of prepared) {
-      if (seeded[m]) await db[m].deleteMany({ where: { [seeded[m].idField]: { in: seeded[m].ids } } });
+      if (seeded[m]) {
+        // Le contenu est reverifie au moment de supprimer : une ligne modifiee depuis le controle
+        // n'est pas ecrasee, et la transaction est annulee.
+        const { idField, ids, expected } = seeded[m];
+        const { count } = await db[m].deleteMany({ where: { [idField]: { in: ids }, OR: expected } });
+        if (count !== ids.length) throw new Error(`Base modifiee pendant la restauration (${m}) : rien n'est ecrase.`);
+      }
       for (let i = 0; i < rows.length; i += CHUNK) await db[m].createMany({ data: rows.slice(i, i + CHUNK) });
       log(m, rows.length, seeded[m] ? seeded[m].ids.length : 0);
     }

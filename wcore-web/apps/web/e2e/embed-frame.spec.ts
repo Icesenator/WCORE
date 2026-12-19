@@ -25,8 +25,7 @@ const embedRequestAllowed = (raw: string, origin: string, path: string) => {
   let u: URL;
   try { u = new URL(raw); } catch { return false; }
   if (u.protocol === "data:" || u.protocol === "blob:") return true;
-  if (u.pathname.startsWith("/api/cmc/")) return true;
-  return u.origin === origin && (u.pathname === path || STATIC_FILE.test(u.pathname));
+  return u.origin === origin && (u.pathname === path || u.pathname.startsWith("/api/cmc/") || STATIC_FILE.test(u.pathname));
 };
 
 const stubMarket = async (page: import("@playwright/test").Page) =>

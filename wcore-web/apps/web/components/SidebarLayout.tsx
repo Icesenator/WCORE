@@ -5,11 +5,14 @@ import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/Sidebar";
 import { TopBar } from "@/components/TopBar";
 import { Logo } from "@/components/Logo";
+import { useOptionalPreferences } from "@/components/PreferencesProvider";
 import { getApiUrl } from "@/lib/api";
 import type { CoverageStats } from "@/lib/coverage";
 import { isBareBubblesRoute } from "@/lib/bare-routes";
 
 export function SidebarLayout({ children, coverage }: { children: ReactNode; coverage: CoverageStats }) {
+  // Optional: the bare Bubbles pages (embed, popup) have no PreferencesProvider.
+  const prefs = useOptionalPreferences();
   const [collapsed, setCollapsed] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -51,7 +54,8 @@ export function SidebarLayout({ children, coverage }: { children: ReactNode; cov
     setSidebarOpen(false);
   }, []);
 
-  if (bare) return <>{children}</>;
+  if (bare || !prefs) return <>{children}</>;
+  const { t } = prefs;
 
   return (
     <>
@@ -68,16 +72,16 @@ export function SidebarLayout({ children, coverage }: { children: ReactNode; cov
         </div>
         <footer className="py-6 flex flex-col items-center gap-2">
           <Logo className="h-5 w-5 text-accent/30" />
-          <p className="text-center text-xs text-muted">{coverage.chainConfigCount} tracked chains · 4 VMs · Selected DeFi · {coverage.cexProviderCount} CEX · {coverage.gmEnabledChainCount} GM chains</p>
+          <p className="text-center text-xs text-muted">{coverage.chainConfigCount} {t("footerTrackedChains")} · {t("footerVms")} · {t("footerDefi")} · {coverage.cexProviderCount} CEX · {coverage.gmEnabledChainCount} {t("footerGmChains")}</p>
           <p className="text-center text-xs text-muted">
-            Read only{coreVersion ? ` · v${coreVersion}` : ""} · <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">@WCORExyz</a>
+            {t("readOnly")}{coreVersion ? ` · v${coreVersion}` : ""} · <a href="https://x.com/wcorexyz" target="_blank" rel="noopener noreferrer" className="text-accent hover:underline">@WCORExyz</a>
           </p>
         </footer>
       </div>
       {sidebarOpen ? (
         <button
           type="button"
-          aria-label="Close menu overlay"
+          aria-label={t("closeMenu")}
           className="fixed inset-0 bg-black/50 z-30 sm:hidden"
           onClick={handleCloseSidebar}
         />

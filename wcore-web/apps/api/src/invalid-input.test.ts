@@ -12,6 +12,11 @@ const auth = () => ({ authorization: `Bearer ${jwt.sign({ sub: userId, address: 
 
 describe("invalid input answers 400, not 500", () => {
   before(async () => {
+    // A route of the test, registered before ready(): errors a route can raise itself.
+    app.get<{ Params: { status: string } }>("/__test/error/:status", async (req, reply) => {
+      reply.header("retry-after", "7");
+      throw Object.assign(new Error("test-failure"), { statusCode: Number(req.params.status) });
+    });
     await app.ready();
     await prisma.user.deleteMany({ where: { address: OWNER } });
     userId = (await prisma.user.create({ data: { address: OWNER } })).id;
@@ -38,6 +43,23 @@ describe("invalid input answers 400, not 500", () => {
     const res = await app.inject({ method: "PATCH", url: "/api/wallets/clabcdefghijklmnopqrstuvw", headers: { ...auth(), "content-type": "application/json" }, payload: "{" });
     assert.equal(res.statusCode, 400);
     assert.equal((JSON.parse(res.payload) as { code?: string }).code, "FST_ERR_CTP_INVALID_JSON_BODY");
+  });
+
+  test("a route error keeps its status, message and headers (429, 500)", async () => {
+    for (const status of [429, 500]) {
+      const res = await app.inject({ method: "GET", url: `/__test/error/${status}` });
+      assert.equal(res.statusCode, status);
+      assert.equal((JSON.parse(res.payload) as { message?: string }).message, "test-failure");
+      assert.equal(res.headers["retry-after"], "7");
+    }
+  });
+
+  test("a body too large stays a 413 and an unknown content type a 415", async () => {
+    const url = "/api/wallets/clabcdefghijklmnopqrstuvw";
+    const big = await app.inject({ method: "PATCH", url, headers: { ...auth(), "content-type": "application/json" }, payload: JSON.stringify({ label: "x".repeat(2_000_000) }) });
+    assert.equal(big.statusCode, 413);
+    const xml = await app.inject({ method: "PATCH", url, headers: { ...auth(), "content-type": "application/xml" }, payload: "<a/>" });
+    assert.equal(xml.statusCode, 415);
   });
 
   test("an unknown route is still a 404", async () => {

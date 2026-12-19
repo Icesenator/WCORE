@@ -69,6 +69,46 @@ test("a key without the wallet permission (10005) keeps the UNIFIED rows, as bef
   assert.deepEqual(out.body.spot.map((r) => r[0]), ["BTC"]);
 });
 
+async function get(path, fund) {
+  const previous = { token: process.env.RELAY_TOKEN, key: process.env.BYBIT_API_KEY, secret: process.env.BYBIT_API_SECRET, bnKey: process.env.BINANCE_API_KEY, bnSecret: process.env.BINANCE_API_SECRET, fetch: global.fetch };
+  process.env.RELAY_TOKEN = "relay-test-token";
+  process.env.BYBIT_API_KEY = "fakefakefake";
+  process.env.BYBIT_API_SECRET = "fakefakefake";
+  process.env.BINANCE_API_KEY = "fakefakefake";
+  process.env.BINANCE_API_SECRET = "fakefakefake";
+  global.fetch = fakeBybit(fund);
+  try {
+    let out;
+    await withServer(async (base) => {
+      const res = await previous.fetch(base + path + "?token=relay-test-token", { headers: { "x-relay-token": "relay-test-token" } });
+      out = { status: res.status, body: await res.json() };
+    });
+    return out;
+  } finally {
+    global.fetch = previous.fetch;
+    for (const [name, value] of [["RELAY_TOKEN", previous.token], ["BYBIT_API_KEY", previous.key], ["BYBIT_API_SECRET", previous.secret], ["BINANCE_API_KEY", previous.bnKey], ["BINANCE_API_SECRET", previous.bnSecret]]) {
+      if (value == null) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+const rateLimited = (reply) => reply(200, { retCode: 10006, retMsg: "Too many visits!" });
+
+test("GET /bybit fails too when FUND is unavailable", async () => {
+  const out = await get("/bybit", rateLimited);
+  assert.equal(out.status, 502);
+  assert.equal(out.body.ok, false);
+});
+
+test("GET /all reports the failure under bybit, not under unknown", async () => {
+  const out = await get("/all", rateLimited);
+  assert.equal(out.status, 200, JSON.stringify(out.body));
+  assert.equal(out.body.providers.bybit.ok, false);
+  assert.match(out.body.providers.bybit.error, /FUND unavailable/);
+  assert.equal(out.body.providers.unknown, undefined);
+});
+
 test("a FUND read that works adds its coins", async () => {
   const out = await postAccount((reply) => reply(200, { retCode: 0, result: { balance: [{ coin: "USDC", walletBalance: "12" }] } }));
   assert.equal(out.status, 200);

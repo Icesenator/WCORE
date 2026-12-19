@@ -2045,14 +2045,16 @@ app.get("/all", async (req, res) => {
     ]);
 
     const out = { ok: true, ts: new Date().toISOString(), providers: {} };
-    for (const r of results) {
+    // Same order as the reads above: a failure is reported under its own provider.
+    const names = ["binance", "bybit", "coinbase", "okx"];
+    results.forEach((r, i) => {
       if (r.status === "fulfilled") {
         out.providers[r.value.provider] = r.value;
       } else {
         const msg = r.reason && r.reason.message ? String(r.reason.message).slice(0, 300) : "unknown error";
-        out.providers[r.reason && r.reason.provider || "unknown"] = { ok: false, error: msg };
+        out.providers[names[i]] = { ok: false, error: msg };
       }
-    }
+    });
     res.json(out);
   } catch (err) {
     res.status(502).json({ ok: false, error: String(err && err.message ? err.message : err) });

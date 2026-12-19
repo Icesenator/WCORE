@@ -21,7 +21,17 @@ for (const p of PAGES) {
     await expect(page.locator("main").first()).toBeVisible();
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(1500);
+    // Une page rendue par le serveur dont le JavaScript ne demarre pas ne signalerait rien :
+    // React doit avoir hydrate son element principal.
+    await page.waitForFunction(() => Object.keys(document.querySelector("main") ?? {}).some((k) => k.startsWith("__reactFiber")));
     const violations = await page.evaluate(() => (window as unknown as { __cspViolations: string[] }).__cspViolations);
     expect(violations, "signalements de la politique script-src").toEqual([]);
+    // Temoin : un script d'une autre origine doit etre signale, sinon la liste vide ne prouve rien.
+    await page.evaluate(() => {
+      const script = document.createElement("script");
+      script.src = "https://temoin.invalid/x.js";
+      document.body.appendChild(script);
+    });
+    await page.waitForFunction(() => (window as unknown as { __cspViolations: string[] }).__cspViolations.some((v) => v.includes("temoin.invalid")));
   });
 }

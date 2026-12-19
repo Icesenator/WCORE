@@ -6,6 +6,7 @@ import type { ScamEnrichment } from "@wcore/shared";
 import { safeEq } from "../admin-auth.js";
 import { apiConfig } from "../config.js";
 import { summarizeScanErrors } from "../lib/scan-error-summary.js";
+import { mapWithConcurrencyLimit } from "../lib/concurrency.js";
 import { hasDegradingErrors } from "../server-helpers.js";
 import { goPlusWeight, type ScamEnrichmentLoader, type ScamScanLogEntry } from "./scam-enrichment.js";
 import { runWithTimeout } from "./scan-utils.js";
@@ -239,18 +240,8 @@ export interface GsheetStockPortfolioSnapshot {
   };
 }
 
-export async function mapWithConcurrencyLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const workers = Array.from({ length: Math.min(Math.max(1, limit | 0), items.length) }, async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]!);
-    }
-  });
-  await Promise.all(workers);
-  return out;
-}
+// Shared with the stock and CEX code; re-exported here for the existing imports.
+export { mapWithConcurrencyLimit };
 
 function tokenNumberField(obj: unknown, key: string): number | null {
   const value = (obj as Record<string, unknown> | undefined)?.[key];

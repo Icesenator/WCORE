@@ -7,7 +7,7 @@ tags: [moc]
 ---
 # WCORE - Index du vault
 
-> Point d'entrée du vault Obsidian couvrant le monorepo `K:\ProjetIA\WCORE`.
+> Point d'entrée du vault Obsidian couvrant le monorepo `D:\ProjetIA\WCORE`.
 > [[../HOME\|ProjetIA HOME]] · Taxonomie : `type` (`plan`, `spec`, `guide`, `reference`, `audit`, `moc`, `daily-log`) ; `status` (`draft`, `planned`, `active`, `done`, `archived`, `superseded`) ; `project` (`wcore`, `gsheet`, `web`).
 
 ## Documentation par projet

@@ -40,6 +40,35 @@ export interface GsheetCryptoPortfolioSnapshot {
   stats: { ranked: number; unpriced: number };
 }
 
+/**
+ * The sheet sees a failed scan as a degraded 200, not as an HTTP error: it logs the message and
+ * keeps the cache it has.
+ */
+function failedScanReply(input: GsheetScanInput, message: string) {
+  return {
+    ok: true,
+    chain: String(input.chain || "").toUpperCase(),
+    chainName: String(input.chain || ""),
+    vm: "",
+    timestamp: new Date().toISOString(),
+    native: { symbol: "N/A", balance: 0, priceEur: null, valueEur: null },
+    tokens: [],
+    blockedContracts: [],
+    totalValueEur: 0,
+    errors: [`[WEB_SCAN_ERROR] ${message} chain=${input.chain}`],
+    degraded: true,
+    fxRate: 0,
+    scanMs: 0,
+    cacheStats: { hits: 0, misses: 0, stale: 0, skipped: 0 },
+    ...(input.customTokens.length > 0
+      ? { requestedTokens: buildGsheetRequestedTokens(input.customTokens, [], [], "scan_failed") }
+      : {}),
+  };
+}
+
+/** The sheet scans one chain at a time, three at once at most (production logs, 19/12). */
+export const GSHEET_MAX_CONCURRENT_SCANS = 6;
+
 export interface GsheetPluginOptions {
   token: string;
   cache?: CacheStore;
@@ -1243,9 +1272,18 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
     }
   });
 
+  let activeScans = 0;
+
   app.post("/api/gsheet/scan", async (req, reply) => {
     const parsed = normalizeGsheetScanRequest(req.body);
     if (!parsed.ok) return reply.code(400).send({ error: parsed.error });
+    // Not a 429: the sheet counts it as a failed call and, after three, stops scanning every
+    // chain for 30 minutes. The degraded 200 keeps its cache (shape agreed with Finances, 19/12).
+    if (activeScans >= GSHEET_MAX_CONCURRENT_SCANS) {
+      app.log.warn({ chain: parsed.input.chain, active: activeScans }, "gsheet scan refused: too many at once");
+      return failedScanReply(parsed.input, "scan_busy: too many scans at once");
+    }
+    activeScans += 1;
     const startedAt = Date.now();
     try {
       const resolvedChain = await resolveGsheetScanChain(parsed.input.chain);
@@ -1326,25 +1364,9 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
       // errors are written to the errors[] array, which the GSheet surface
       // surfaces in the scan diagnostics).
       app.log.warn({ err: message, chain: parsed.input.chain }, "gsheet scan failed");
-      return {
-        ok: true,
-        chain: String(parsed.input.chain || "").toUpperCase(),
-        chainName: String(parsed.input.chain || ""),
-        vm: "",
-        timestamp: new Date().toISOString(),
-        native: { symbol: "N/A", balance: 0, priceEur: null, valueEur: null },
-        tokens: [],
-        blockedContracts: [],
-        totalValueEur: 0,
-        errors: [`[WEB_SCAN_ERROR] ${message} chain=${parsed.input.chain}`],
-        degraded: true,
-        fxRate: 0,
-        scanMs: 0,
-        cacheStats: { hits: 0, misses: 0, stale: 0, skipped: 0 },
-        ...(parsed.input.customTokens.length > 0
-          ? { requestedTokens: buildGsheetRequestedTokens(parsed.input.customTokens, [], [], "scan_failed") }
-          : {}),
-      };
+      return failedScanReply(parsed.input, message);
+    } finally {
+      activeScans -= 1;
     }
   });
 

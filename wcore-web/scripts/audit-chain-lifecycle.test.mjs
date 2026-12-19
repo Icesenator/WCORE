@@ -126,6 +126,8 @@ test("only the ids of the RETIRED_CHAINS list exempt a chain, never another ids 
     "const OTHER = [{ ids: [\"ethereum\", \"1\"] }];",
     "const RETIRED_CHAINS: ReadonlyArray<{ ids: readonly string[] }> = [",
     "  { label: \"Superseed\", ids: [\"superseed\", \"5330\"] },",
+    "  // ids: [\"optimism\"]",
+    "  /* ids: [\"arbitrum\"] */ // ids: [\"linea\"]",
     "];",
     "const LATER = [{ ids: [\"base\", \"8453\"] }];",
   ].join("\n");

@@ -6,7 +6,9 @@ export function retiredIdsFromSource(source) {
   const open = start < 0 ? -1 : source.indexOf("= [", start);
   const end = open < 0 ? -1 : source.indexOf("\n];", open);
   if (end < 0) throw new Error("RETIRED_CHAINS list not found in chain-lifecycle.ts");
-  const ids = [...source.slice(open, end).matchAll(/\bids:\s*(\[[^\]\r\n]*\])/g)].flatMap((match) => JSON.parse(match[1]));
+  // Comments never count: an example `ids` array written in one would exempt a live chain.
+  const list = source.slice(open, end).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  const ids = [...list.matchAll(/\bids:\s*(\[[^\]\r\n]*\])/g)].flatMap((match) => JSON.parse(match[1]));
   if (ids.length === 0) throw new Error("No retired chain identifiers found in chain-lifecycle.ts");
   return new Set(ids.map((id) => String(id).toLowerCase()));
 }

@@ -19,7 +19,8 @@ const SNAPSHOT = {
 };
 // Liste d'AUTORISATION des requetes d'une page embed : le document, les fichiers statiques de l'origine et
 // l'instantane de marche (/api/cmc/, simule ici). Toute autre requete, meme vers l'origine, est un ecart.
-const STATIC_FILE = /^\/(_next\/|favicon|icons\/|images\/|logo)|\.(png|svg|ico|webp|jpe?g|woff2?)$/;
+// Bundles du build, favicon et logos de public/ : rien d'autre, meme avec une extension d'image.
+const STATIC_FILE = /^\/(_next\/static\/|(favicon|icon|apple-icon)[\w.-]*\.(ico|svg|png)$|(chains|cex)\/[\w.-]+\.(png|svg|ico|webp|jpe?g)$)/;
 const embedRequestAllowed = (raw: string, origin: string, path: string) => {
   let u: URL;
   try { u = new URL(raw); } catch { return false; }

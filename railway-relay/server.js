@@ -1043,6 +1043,19 @@ async function fetchBybitPricesUsd(symbols) {
   return mapBybitTickerPricesUsd(symbols, list);
 }
 
+// Audit of 11/11, W3: Coinbase prices are read one request per symbol, and they all left at
+// once. At most COINBASE_PRICE_CONCURRENCY requests now run together (same pattern as the stock quotes).
+const COINBASE_PRICE_CONCURRENCY = 4;
+
+/** Runs fn on every item, at most `limit` at a time; rejects like Promise.all on the first error. */
+async function forEachLimit(items, limit, fn) {
+  let next = 0;
+  async function worker() {
+    while (next < items.length) await fn(items[next++]);
+  }
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, () => worker()));
+}
+
 async function fetchCoinbasePricesEur(symbols) {
   const unique = Array.from(new Set((symbols || []).map((s) => String(s || "").trim().toUpperCase()).filter(Boolean)));
   const wanted = unique.filter((s) => !["EUR", "EURI", "EURC", "BCPEUR", "USD", "USDT", "USDC", "TUSD", "FDUSD", "BUSD", "DAI"].includes(s));
@@ -1056,13 +1069,13 @@ async function fetchCoinbasePricesEur(symbols) {
   const eurUsd = await eurPerUsdWithFallback(parseAmount(eurJson && eurJson.data && eurJson.data.rates && eurJson.data.rates.USD));
 
   const rates = {};
-  await Promise.all(wanted.map(async (s) => {
+  await forEachLimit(wanted, COINBASE_PRICE_CONCURRENCY, async (s) => {
     const resp = await fetch(COINBASE_BASE_URL + "/v2/prices/" + encodeURIComponent(s + "-USD") + "/spot");
     const text = await resp.text();
     if (!resp.ok) return;
     const json = text ? JSON.parse(text) : null;
     if (json && json.data) rates[s] = json.data;
-  }));
+  });
   Object.assign(out, mapCoinbaseTickerPricesEur(unique, rates, eurUsd));
   return out;
 }
@@ -1070,7 +1083,7 @@ async function fetchCoinbasePricesEur(symbols) {
 async function fetchCoinbasePricesUsd(symbols) {
   const unique = Array.from(new Set((symbols || []).map((s) => String(s || "").trim().toUpperCase()).filter(Boolean)));
   const prices = {};
-  await Promise.all(unique.map(async (s) => {
+  await forEachLimit(unique, COINBASE_PRICE_CONCURRENCY, async (s) => {
     if (["USD", "USDT", "USDC", "TUSD", "FDUSD", "BUSD", "DAI"].includes(s)) {
       prices[s] = 1;
       return;
@@ -1081,7 +1094,7 @@ async function fetchCoinbasePricesUsd(symbols) {
     const json = text ? JSON.parse(text) : null;
     const price = parseAmount(json && json.data && json.data.amount);
     if (price > 0) prices[s] = price;
-  }));
+  });
   return prices;
 }
 
@@ -1979,6 +1992,9 @@ module.exports = {
   normalizeStockQuoteSymbols,
   relayFetch: fetch,
   fetchStockPricesEur,
+  COINBASE_PRICE_CONCURRENCY,
+  fetchCoinbasePricesEur,
+  fetchCoinbasePricesUsd,
 };
 
 // v4.16.30 — Bulk CEX endpoint: runs all legacy relay-based CEXs in one HTTP call.

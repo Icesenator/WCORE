@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { usePreferences } from "@/components/PreferencesProvider";
 
 export default function GmError({
   error,
@@ -9,6 +10,7 @@ export default function GmError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const { t } = usePreferences();
   useEffect(() => {
     console.error("GM error boundary:", error);
   }, [error]);
@@ -16,15 +18,15 @@ export default function GmError({
   return (
     <main className="flex min-h-[40vh] w-full items-center justify-center p-4">
       <div className="max-w-md space-y-4 text-center">
-        <h2 className="text-xl font-semibold">GM page unavailable</h2>
+        <h2 className="text-xl font-semibold">{t("gmPageUnavailable")}</h2>
         <p className="text-sm text-muted">
-          Could not load the GM dashboard. Your session is still active.
+          {t("gmPageUnavailableBody")}
         </p>
         <button
           onClick={reset}
           className="rounded-lg bg-accent/20 px-4 py-2 text-sm font-medium text-accent transition hover:bg-accent/30"
         >
-          Try again
+          {t("tryAgain")}
         </button>
       </div>
     </main>

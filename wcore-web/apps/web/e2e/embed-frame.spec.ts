@@ -17,6 +17,20 @@ const SNAPSHOT = {
     changes: { h1: 0.5 - i * 0.2, d1: 1.2 - i * 0.5, w1: 3 - i, m1: 5 - i * 2 },
   })),
 };
+// Liste d'AUTORISATION des requetes d'une page embed : le document, les fichiers statiques de l'origine et
+// l'instantane de marche (/api/cmc/, simule ici). Toute autre requete, meme vers l'origine, est un ecart.
+// Bundles du build, favicon et logos de public/ : rien d'autre, meme avec une extension d'image.
+const STATIC_FILE = /^\/(_next\/static\/|(favicon|icon|apple-icon)[\w.-]*\.(ico|svg|png)$|(chains|cex)\/[\w.-]+\.(png|svg|ico|webp|jpe?g)$)/;
+const LOCAL_HOSTS = ["127.0.0.1", "localhost"];
+const embedRequestAllowed = (raw: string, origin: string, path: string) => {
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (u.protocol === "data:" || u.protocol === "blob:") return true;
+  // L'instantane vient de l'API : meme origine, ou l'API locale du banc d'essai (autre port).
+  if (u.pathname.startsWith("/api/cmc/")) return u.origin === origin || LOCAL_HOSTS.includes(u.hostname);
+  return u.origin === origin && (u.pathname === path || STATIC_FILE.test(u.pathname));
+};
+
 const stubMarket = async (page: import("@playwright/test").Page) =>
   page.route((url) => url.pathname.startsWith("/api/cmc/"), (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SNAPSHOT) }));
@@ -117,7 +131,10 @@ test.describe("Bubbles embed : options d'URL (valeurs initiales)", () => {
 
 test.describe("Bubbles embed : aucune navigation ni appel de session depuis le cadre", () => {
   for (const p of EMBEDS) {
-    test(`${p} : pas de menu, pas de lien, pas d'appel de session`, async ({ page }) => {
+    test(`${p} : pas de menu, pas de lien, pas d'appel de session`, async ({ page, baseURL }) => {
+      const origin = new URL(baseURL ?? "http://localhost:3000").origin;
+      const offList: string[] = [];
+      page.on("request", (req) => { if (!embedRequestAllowed(req.url(), origin, p)) offList.push(req.url()); });
       const sessionCalls: string[] = [];
       page.on("request", (req) => {
         // Session de compte, ou service de connexion de portefeuille (WalletConnect) : rien de tout cela dans un cadre tiers.
@@ -141,6 +158,7 @@ test.describe("Bubbles embed : aucune navigation ni appel de session depuis le c
       expect(await page.locator("a[href]").count()).toBe(0);
       expect(await page.locator("nav, aside").count()).toBe(0);
       expect(sessionCalls).toEqual([]);
+      expect(offList, "requetes hors de la liste d'autorisation").toEqual([]);
       expect(sockets).toEqual([]);
       expect([...hosts].filter((h) => /walletconnect|reown|coinbase|cb-w|wc\.org/i.test(h))).toEqual([]);
     });

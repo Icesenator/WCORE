@@ -1,8 +1,7 @@
 // cm-probe.cjs — lecture read-only de la surface X @WCORExyz via le navigateur CDP project-owned.
 // Aucune publication. Sert au cycle CM frais (WC-01) : auth, notifications, mentions, with_replies, profil.
 'use strict';
-const path = require('path');
-const pw = require(path.join('K:/ProjetIA/WCORE/node_modules/playwright'));
+const pw = require('playwright');
 
 const URL = 'https://x.com/WCORExyz';
 const ENDPOINT = 'http://127.0.0.1:9222';

@@ -12,6 +12,7 @@ import {
 import { getBitpandaSecurity, mapTopMarketCapTicker } from "./mappings.js";
 import { resolveStockPrice, type ResolvedStockPrice } from "./stock-pricing.js";
 import { parseTopMarketCapCsv } from "./top-market-cap.js";
+import { mapWithConcurrencyLimit } from "../lib/concurrency.js";
 
 const CMC_URL = "https://companiesmarketcap.com/?download=csv";
 const DEFAULT_SNAPSHOT_LIMIT = 300;
@@ -405,29 +406,6 @@ export class CanonicalStockService {
 // final, deux divergences invisibles tant que CEX_RELAY_URL etait pose.
 function stockRelayUrl(): string {
   return resolveRelayBaseUrl(process.env, "stock");
-}
-
-async function mapWithConcurrencyLimit<T, R>(items: T[], concurrency: number, mapper: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-  let failed = false;
-  let firstError: unknown;
-  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-    while (!failed && nextIndex < items.length) {
-      const index = nextIndex++;
-      try {
-        results[index] = await mapper(items[index]!);
-      } catch (error) {
-        if (!failed) {
-          failed = true;
-          firstError = error;
-        }
-      }
-    }
-  });
-  await Promise.all(workers);
-  if (failed) throw firstError;
-  return results;
 }
 
 function validateLimit(limit: number): number {

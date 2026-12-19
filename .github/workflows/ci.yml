@@ -55,6 +55,29 @@ jobs:
       - name: Publication guard (aucun acces clasp suivi, push racine refuse)
         run: node --test scripts/refuse-root-push.test.cjs
 
+      # Tests de scripts du depot (audit du 11/11, D5). Restent hors CI, avec leur raison :
+      # hook-active verifie l'installation du poste ; cm-boundary et cm-continuity-admission
+      # lisent CM/ROADMAP.md (hors depot) et l'etat des processus du poste ; les tests des
+      # scripts du classeur (details-missing-rows, strat-tech-check, ledger-*) relevent de Finances.
+      - name: Script tests (racine, crochets git, x-cycle)
+        run: >-
+          node --test
+          scripts/cm-checkpoint-c2.test.cjs
+          scripts/cm-continuity-child-guard.test.cjs
+          scripts/cm-continuity-freshness.test.cjs
+          scripts/cm-continuity-owner.test.cjs
+          scripts/cm-continuity-runner.test.cjs
+          scripts/cm-continuity-session.test.cjs
+          scripts/cm-continuity-window.test.cjs
+          scripts/cm-discovery-qualify.test.cjs
+          scripts/cm-discovery-validate.test.cjs
+          scripts/cm-resident.test.cjs
+          scripts/cm-turn-end-guard.test.cjs
+          scripts/git-hooks/pre-push.test.cjs
+          scripts/git-hooks/pre-push-denylist.test.cjs
+          wcore-web/scripts/x-cycle/market-cap-cycle.test.cjs
+          wcore-web/scripts/x-cycle/prove-your-balance-cycle.test.cjs
+
       # Garde-fous de deploiement Railway : aucun appel a Railway, un faux `railway` est
       # place en tete du PATH. Parite service -> Dockerfile -> watchPatterns -> upload.
       - name: Railway deploy guards

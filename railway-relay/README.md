@@ -69,7 +69,7 @@ Invoke-RestMethod "$env:CEX_RELAY_URL/stock/prices" -Method Post -Headers $heade
   -ContentType "application/json" -Body '{"symbols":["AAPL"]}'
 ```
 
-Les query strings `?token=...` restent temporairement compatibles sur les endpoints legacy, mais sont depreciees.
+Le jeton n'est plus accepté dans l'adresse (`?token=...`) depuis le 17/12/2026 (audit W5) : en-tête `x-relay-token` (ou `Authorization: Bearer`), ou champ `token` du corps JSON.
 
 ## Variables Railway
 

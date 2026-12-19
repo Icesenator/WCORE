@@ -2207,3 +2207,73 @@ describe("POST /api/gsheet/kraken/balances (P2-DATA-KRAKEN-VIA-API)", () => {
     await app.close();
   });
 });
+
+describe("POST /api/gsheet/scan : échéance et appelant parti (audit du 11/11, point 10)", () => {
+  const ADDRESS = "0x17d518736Ee9341dcDc0A2498e013D33cFcDD080";
+  // Runner that only settles when its signal aborts, like an engine scan stuck on a slow RPC.
+  const stuckRunner = (seen: { signal?: AbortSignal; abortedAt?: number }) => async (_input: unknown, signal: AbortSignal) => {
+    seen.signal = signal;
+    return new Promise<never>((_resolve, reject) => {
+      signal.addEventListener("abort", () => { seen.abortedAt = Date.now(); reject(new Error("aborted")); }, { once: true });
+    });
+  };
+
+  test("au-delà de l'échéance, le scan est annulé et la réponse est le repli dégradé chain_timeout", async () => {
+    const seen: { signal?: AbortSignal; abortedAt?: number } = {};
+    const app = Fastify();
+    await app.register(gsheetPlugin, { token: "secret", scanTimeoutMs: 50, scanRunner: stuckRunner(seen) });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/gsheet/scan",
+      headers: { "x-gsheet-token": "secret" },
+      payload: { address: ADDRESS, chain: "ETHEREUM" },
+    });
+    assert.equal(res.statusCode, 200);
+    const body = JSON.parse(res.body);
+    assert.equal(body.degraded, true);
+    assert.match(body.errors[0], /chain_timeout/);
+    assert.equal(seen.signal?.aborted, true);
+    await app.close();
+  });
+
+  test("quand l'appelant coupe la connexion, le scan est annulé sans attendre l'échéance", async () => {
+    const seen: { signal?: AbortSignal; abortedAt?: number } = {};
+    const app = Fastify();
+    await app.register(gsheetPlugin, { token: "secret", scanTimeoutMs: 60_000, scanRunner: stuckRunner(seen) });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const { port } = app.server.address() as { port: number };
+    const http = await import("node:http");
+    const body = JSON.stringify({ address: ADDRESS, chain: "ETHEREUM" });
+    const req = http.request({ host: "127.0.0.1", port, method: "POST", path: "/api/gsheet/scan", headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body), "x-gsheet-token": "secret" } });
+    req.on("error", () => {});
+    req.end(body);
+    const started = Date.now();
+    while (!seen.signal && Date.now() - started < 5_000) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(seen.signal, "le scan a démarré");
+    assert.equal(seen.signal.aborted, false);
+    const cutAt = Date.now();
+    req.destroy();
+    while (!seen.abortedAt && Date.now() - cutAt < 5_000) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(seen.abortedAt, "le scan est annulé après la coupure");
+    assert.ok(seen.abortedAt - cutAt < 2_000, `annulé ${seen.abortedAt - cutAt} ms après la coupure`);
+    await app.close();
+  });
+
+  test("un scan terminé à temps n'est pas annulé", async () => {
+    let signal: AbortSignal | undefined;
+    const app = Fastify();
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      scanTimeoutMs: 5_000,
+      scanRunner: async (_input, s) => {
+        signal = s;
+        return { ok: true, chain: "ETHEREUM", chainName: "Ethereum", vm: "EVM", timestamp: new Date().toISOString(), native: { symbol: "ETH", balance: 0, priceEur: null, valueEur: null }, tokens: [], totalValueEur: 0, errors: [], degraded: false, fxRate: 0.86, scanMs: 1 };
+      },
+    });
+    const res = await app.inject({ method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" }, payload: { address: ADDRESS, chain: "ETHEREUM" } });
+    assert.equal(res.statusCode, 200);
+    assert.equal(JSON.parse(res.body).degraded, false);
+    assert.equal(signal?.aborted, false);
+    await app.close();
+  });
+});

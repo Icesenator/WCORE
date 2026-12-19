@@ -58,10 +58,10 @@ test('separation test/officiel: writeTestArtifact refuse official=true et tout c
   const dir = mkTmp();
   assert.throws(() => writeTestArtifact(path.join(dir, 'x.json'), { official_checkpoint: true }), /official_checkpoint=false/);
 
-  const rawAlias = path.join('K:', 'ProjetIA', 'WCORE', '_VAULT', 'raw', 'CM', 'checkpoints', 'x.json');
+  const rawAlias = path.join(__dirname, '..', '_VAULT', 'raw', 'CM', 'checkpoints', 'x.json');
   assert.throws(() => assertNotRaw(rawAlias), /REFUSED/);
 
-  const traversal = path.join('K:', 'ProjetIA', 'WCORE', '_vault', 'RAW', 'CM', '..', 'evil.json');
+  const traversal = path.join(__dirname, '..', '_vault', 'RAW', 'CM', '..', 'evil.json');
   assert.throws(() => assertNotRaw(traversal), /REFUSED/);
 
   const safe = path.join(dir, 'safe.json');

@@ -3,7 +3,7 @@
 // Usage: node scripts/cm-verify-by-phrase.cjs --phrase "<texte exact>" [--handle WCORExyz] [--replies]
 // Exit 0 = exactement 1 correspondance (PUBLICIE + UNIQUE) ; 1 = 0 ou >1 (ne JAMAIS republier sur doute).
 'use strict';
-const { chromium } = require('K:/ProjetIA/WCORE/node_modules/playwright');
+const { chromium } = require('playwright');
 
 function parseArgs(argv) {
   const a = { phrase: null, handle: 'WCORExyz', replies: false };

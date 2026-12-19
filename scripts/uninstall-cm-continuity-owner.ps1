@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $TaskName = "WCORE CM Continuity Owner"
-$Wrapper  = "K:\ProjetIA\WCORE\scripts\cm-continuity-owner-task.cmd"
+$Wrapper  = Join-Path $PSScriptRoot "cm-continuity-owner-task.cmd"
 
 $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 if ($existing) {

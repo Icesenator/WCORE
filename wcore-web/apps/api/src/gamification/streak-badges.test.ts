@@ -35,3 +35,14 @@ test("outside a transaction (free GM), the same failure stays non-fatal for ever
   assert.equal(logged.length, 2);
 });
 
+
+test("a duplicate badge is absorbed by skipDuplicates, inside the transaction too", async () => {
+  const calls: Array<{ skipDuplicates?: boolean }> = [];
+  const tx = {
+    badge: { findUnique: async () => ({ id: "badge" }) },
+    // What Prisma answers for a badge the user already has: no row written, no error.
+    userBadge: { createMany: async (args: { skipDuplicates?: boolean }) => { calls.push(args); return { count: 0 }; } },
+  } as unknown as Tx;
+  await checkStreakBadges(tx, "user-1", 30, { inTransaction: true });
+  assert.deepEqual(calls.map((c) => c.skipDuplicates), [true, true]);
+});

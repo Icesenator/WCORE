@@ -21,11 +21,14 @@ const SNAPSHOT = {
 // l'instantane de marche (/api/cmc/, simule ici). Toute autre requete, meme vers l'origine, est un ecart.
 // Bundles du build, favicon et logos de public/ : rien d'autre, meme avec une extension d'image.
 const STATIC_FILE = /^\/(_next\/static\/|(favicon|icon|apple-icon)[\w.-]*\.(ico|svg|png)$|(chains|cex)\/[\w.-]+\.(png|svg|ico|webp|jpe?g)$)/;
+const LOCAL_HOSTS = ["127.0.0.1", "localhost"];
 const embedRequestAllowed = (raw: string, origin: string, path: string) => {
   let u: URL;
   try { u = new URL(raw); } catch { return false; }
   if (u.protocol === "data:" || u.protocol === "blob:") return true;
-  return u.origin === origin && (u.pathname === path || u.pathname.startsWith("/api/cmc/") || STATIC_FILE.test(u.pathname));
+  // L'instantane vient de l'API : meme origine, ou l'API locale du banc d'essai (autre port).
+  if (u.pathname.startsWith("/api/cmc/")) return u.origin === origin || LOCAL_HOSTS.includes(u.hostname);
+  return u.origin === origin && (u.pathname === path || STATIC_FILE.test(u.pathname));
 };
 
 const stubMarket = async (page: import("@playwright/test").Page) =>

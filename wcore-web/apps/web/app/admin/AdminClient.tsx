@@ -163,7 +163,9 @@ export function AdminClient() {
   }, [tab, isAdmin, fetchAuth]);
 
   useEffect(() => {
-    const interval = setInterval(async () => {
+    const refresh = async () => {
+      // Hidden tab: no polling (audit of 11/11, W8). Showing the tab again refreshes at once.
+      if (document.visibilityState === "hidden") return;
       try {
         const [hRes, eRes] = await Promise.all([
           fetchAuth(`${API_URL}/api/health/detailed`),
@@ -174,8 +176,10 @@ export function AdminClient() {
         const eData = await eRes.json() as { events: OpsEventItem[] };
         setEvents(eData.events || []);
       } catch { /* */ }
-    }, 30_000);
-    return () => clearInterval(interval);
+    };
+    const interval = setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearInterval(interval); document.removeEventListener("visibilitychange", refresh); };
   }, [fetchAuth]);
 
   useEffect(() => {

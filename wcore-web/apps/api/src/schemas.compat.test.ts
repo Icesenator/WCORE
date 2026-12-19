@@ -29,6 +29,14 @@ const EVM = "0x17d518736EE9341dcdc0a2498e013d33cfcdd080";
 const TX = `0x${"ab".repeat(32)}`;
 const funnelEvent = { event: "scan_started", campaign: "unknown", surface: "home", variant: "control", dimensions: {} };
 
+test("funnel: a campaign landing on /gm or /sentinel is accepted; an unknown surface or event is not", () => {
+  const gm = { event: "page_landing_viewed", campaign: "x_post", surface: "gm", variant: "control", dimensions: {} };
+  assert.equal(FunnelEventsBodySchema.safeParse({ events: [gm] }).success, true);
+  assert.equal(FunnelEventsBodySchema.safeParse({ events: [{ ...gm, surface: "sentinel", campaign: "x_pinned" }] }).success, true);
+  assert.equal(FunnelEventsBodySchema.safeParse({ events: [{ ...gm, surface: "gm_page" }] }).success, false);
+  assert.equal(FunnelEventsBodySchema.safeParse({ events: [{ ...gm, event: "gm_viewed" }] }).success, false);
+});
+
 test("defaults are applied only when the field is absent", () => {
   assert.equal(GmOnchainBodySchema.parse({ txHash: TX }).chainKey, "base");
   assert.equal(GmOnchainBodySchema.parse({ txHash: TX, chainKey: "BASE" }).chainKey, "base");

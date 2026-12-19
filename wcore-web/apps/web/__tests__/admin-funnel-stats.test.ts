@@ -6,6 +6,18 @@ import { processFunnelEvents, formatFunnelRate } from "../lib/admin-funnel-stats
 const adminClientSource = readFileSync(new URL("../app/admin/AdminClient.tsx", import.meta.url), "utf8");
 
 describe("admin funnel stats", () => {
+  test("counts campaign links opened on /gm and /sentinel by page, apart from the home landing", () => {
+    const stats = processFunnelEvents([
+      { event: "campaign_landing_viewed", campaign: "x_pinned", surface: "home", variant: "control", dimensionKey: "none", count: 5 },
+      { event: "page_landing_viewed", campaign: "x_pinned", surface: "sentinel", variant: "control", dimensionKey: "none", count: 7 },
+      { event: "page_landing_viewed", campaign: "x_pinned", surface: "gm", variant: "control", dimensionKey: "none", count: 2 },
+      { event: "page_landing_viewed", campaign: "x_post", surface: "sentinel", variant: "control", dimensionKey: "none", count: 9 },
+    ], "x_pinned");
+    assert.deepEqual(stats.pageLandings, { sentinel: 7, gm: 2 });
+    assert.equal(stats.landingEvents, 5, "the home funnel is not diluted");
+    assert.match(adminClientSource, /stats\.pageLandings/);
+  });
+
   test("aggregates event counts and computes rates", () => {
     const events = [
       { event: "campaign_landing_viewed", campaign: "one_portfolio", surface: "home", variant: "control", dimensionKey: "none", count: 10 },

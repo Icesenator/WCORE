@@ -4,7 +4,7 @@
   "private": true,
   "description": "WCORE web - wallet analytics dashboard. Chain configs from @wcore/chains (gsheet). Web platform in apps/ and packages/.",
   "scripts": {
-    "test": "pnpm -r typecheck && pnpm -r --filter \"./packages/*\" --if-present test && pnpm --filter @wcore/web test",
+    "test": "node --test scripts/audit-chain-lifecycle.test.mjs && pnpm -r typecheck && pnpm -r --filter \"./packages/*\" --if-present test && pnpm --filter @wcore/web test",
     "test:api": "pnpm --filter @wcore/api test",
     "dev:api": "pnpm --filter @wcore api dev",
     "dev:web": "pnpm --filter @wcore/web dev",

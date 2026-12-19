@@ -175,7 +175,7 @@ async function main() {
 
   let browser = null;
   try {
-    const { chromium } = require('K:/ProjetIA/WCORE/node_modules/playwright');
+    const { chromium } = require('playwright');
     browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 30000 });
     const ctxs = browser.contexts();
     if (!ctxs.length) { out.status = 'CDP_NO_CONTEXT'; out.incidents.push('no browser context'); console.log(JSON.stringify(out, null, 1)); return 2; }

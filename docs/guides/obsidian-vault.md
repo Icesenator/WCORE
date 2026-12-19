@@ -5,7 +5,7 @@ project: wcore
 ---
 # Guide du vault Obsidian WCORE
 
-Le vault Obsidian est la **racine du monorepo** (`K:\ProjetIA\WCORE`). Tous les `.md` du repo sont des notes. Point d'entrée : [[HOME]].
+Le vault Obsidian est la **racine du monorepo** (`D:\ProjetIA\WCORE`). Tous les `.md` du repo sont des notes. Point d'entrée : [[HOME]].
 
 ## Conventions frontmatter
 

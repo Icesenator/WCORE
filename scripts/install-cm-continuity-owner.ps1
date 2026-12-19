@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $TaskName = "WCORE CM Continuity Owner"
-$Root = "K:\ProjetIA\WCORE"
+$Root = Split-Path $PSScriptRoot -Parent
 $Wrapper = Join-Path $Root "scripts\cm-continuity-owner-task.cmd"
 
 # 1) Wrapper .cmd (deterministe) : lance 1 tick du runner via node, mode invisible.
@@ -18,8 +18,8 @@ $invokeLine = if ($EnableAgentInvoke) { 'set CM_INVOKE_AGENT=1' } else { 'set CM
 $wrapperContent = @"
 @echo off
 $invokeLine
-cd /d "$Root"
-node "$Root\scripts\cm-continuity-runner.cjs" --tick=1 >> "$Root\.generated\cm-continuity\commands.log" 2>&1
+cd /d "%~dp0.."
+node "%~dp0cm-continuity-runner.cjs" --tick=1 >> "%~dp0..\.generated\cm-continuity\commands.log" 2>&1
 "@
 Set-Content -LiteralPath $Wrapper -Value $wrapperContent -Encoding ASCII
 
@@ -31,9 +31,10 @@ $vbsContent = @'
 ' Lance le tick CM continuity owner en mode totalement invisible (aucune fenetre console).
 ' Observabilite PRESERVEE : le wrapper .cmd redirige stdout/stderr vers commands.log.
 Set WshShell = CreateObject("WScript.Shell")
-WshShell.Run "cmd.exe /c ""__WRAPPER__""", 0, True
+Set fso = CreateObject("Scripting.FileSystemObject")
+here = fso.GetParentFolderName(WScript.ScriptFullName)
+WshShell.Run "cmd.exe /c """ & here & "\cm-continuity-owner-task.cmd""", 0, True
 '@
-$vbsContent = $vbsContent.Replace('__WRAPPER__', $Wrapper)
 Set-Content -LiteralPath $Vbs -Value $vbsContent -Encoding ASCII
 
 # 2) Tache planifiee : demarrage + repetition toutes les N minutes.

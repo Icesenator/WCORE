@@ -84,7 +84,7 @@ if (graph && Array.isArray(graph.links) && Array.isArray(graph.nodes)) {
 }
 
 // Le corpus d'extraction est aussi nettoye a la source par .graphify-exclude, lu par
-// le stager partage (K:\ProjetIA\scripts\graphify-project.ps1). Si un dossier local
+// le stager partage (D:\ProjetIA\scripts\graphify-project.ps1). Si un dossier local
 // disparait de ce fichier, il revient dans .tmp/graphify-input puis dans le graphe au
 // prochain rebuild : le garder aligne avec les dossiers locaux connus.
 const EXCLUDE_FILE = path.join(ROOT, ".graphify-exclude");

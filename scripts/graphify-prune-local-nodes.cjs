@@ -2,7 +2,7 @@
 // WCORE Graphify prune - retire du graphe publie les noeuds dont la source n'est
 // pas suivie par git.
 //
-// Pourquoi : le stager partage (K:\ProjetIA\scripts\graphify-project.ps1) copie
+// Pourquoi : le stager partage (D:\ProjetIA\scripts\graphify-project.ps1) copie
 // tous les .js/.ts/.gs du depot en excluant une liste codee en dur (node_modules,
 // .git, graphify-out, generated, backups, pw-profile...) mais il ne lit PAS le
 // .gitignore du projet. Il stage donc des dossiers locaux/gitignores de WCORE

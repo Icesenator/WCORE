@@ -71,6 +71,11 @@ function serializeLoggedRequest(request: { method?: string; url?: string; host?:
   };
 }
 
+/** A Zod validation error, also when a schema comes from another copy of zod. */
+function isValidationError(error: unknown): boolean {
+  return error instanceof Error && error.name === "ZodError" && Array.isArray((error as { issues?: unknown }).issues);
+}
+
 const app = Fastify({
   trustProxy,
   logger: apiConfig.runtime.isTest
@@ -78,6 +83,15 @@ const app = Fastify({
     : (apiConfig.server.usePrettyLogger
       ? { level: apiConfig.server.logLevel, transport: { target: "pino-pretty" }, serializers: { req: serializeLoggedRequest } }
       : { level: apiConfig.server.logLevel, serializers: { req: serializeLoggedRequest } }),
+});
+
+// Audit of 11/11, A9: routes validate with Schema.parse(), which throws on bad input. Fastify
+// answered those with a 500 that also echoed the schema's error details. A validation error is
+// the caller's mistake: 400, with no detail. Every other error goes on to Fastify's own handler,
+// unchanged. Set before any route is registered, since a route keeps the handler it was built with.
+app.setErrorHandler((error, _req, reply) => {
+  if (isValidationError(error)) return reply.code(400).send({ error: "invalid_request" });
+  throw error;
 });
 
 const trustProxyWarning = trustProxyStartupWarning(apiConfig.server.trustProxy, apiConfig.runtime.isProduction);

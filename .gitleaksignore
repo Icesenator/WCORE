@@ -22,3 +22,4 @@ ce737e239b139c88b3debbcf0c19bdfe5ab03ab8:wcore-web/apps/api/test/zerion-config-s
 4e55f667e5458730b3ead8f855c877a01e4e691c:wcore-web/apps/web/__tests__/fixtures/bridge-prepared.ts:generic-api-key:28
 6e0ce30ed9efbe910c3c57a9f2f21969ea4b6a3e:wcore-web/apps/api/src/bridge/lifi.test.ts:generic-api-key:86
 6e0ce30ed9efbe910c3c57a9f2f21969ea4b6a3e:wcore-web/apps/api/src/bridge/relay.test.ts:generic-api-key:91
+92e4724cabe4254fb210d6bb06b1724239d10e5e:railway-relay/tests/bybit-fund-failure.test.cjs:generic-api-key:40

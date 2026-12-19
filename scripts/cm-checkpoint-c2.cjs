@@ -86,12 +86,15 @@ function within(p, root) {
   return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
 }
 
+// The written path is checked before it is resolved: a path under _vault/RAW is refused even
+// when its drive or parent does not exist on this machine (resolving would fail first).
 function assertNotRaw(p) {
+  const isRaw = (v) => /(?:^|[\\/])_vault[\\/]raw(?:[\\/]|$)/i.test(v) || within(v, resolvedPath(RAW_ROOT));
+  const refuse = () => { throw new Error('REFUSED: chemin artefact sous _vault/RAW (interdit).'); };
   const abs = path.resolve(p);
+  if (isRaw(abs)) refuse();
   const real = resolvedPath(abs);
-  if ([abs, real].some((v) => /(?:^|[\\/])_vault[\\/]raw(?:[\\/]|$)/i.test(v) || within(v, resolvedPath(RAW_ROOT)))) {
-    throw new Error('REFUSED: chemin artefact sous _vault/RAW (interdit).');
-  }
+  if (isRaw(real)) refuse();
   return real;
 }
 
@@ -172,7 +175,7 @@ async function main() {
 
   let browser = null;
   try {
-    const { chromium } = require('K:/ProjetIA/WCORE/node_modules/playwright');
+    const { chromium } = require('playwright');
     browser = await chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 30000 });
     const ctxs = browser.contexts();
     if (!ctxs.length) { out.status = 'CDP_NO_CONTEXT'; out.incidents.push('no browser context'); console.log(JSON.stringify(out, null, 1)); return 2; }

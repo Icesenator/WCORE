@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { retiredIdsFromSource } from "./chain-lifecycle-ids.mjs";
 
 const apiUrl = (process.env.WCORE_API_URL || "https://api-production-b5bf.up.railway.app").replace(/\/$/, "");
 const adminToken = process.env.ADMIN_TOKEN || "";
@@ -8,21 +9,32 @@ const outText = process.env.CHAIN_AUDIT_TEXT || "C:/Users/strau/AppData/Local/Te
 
 if (!adminToken) throw new Error("ADMIN_TOKEN is required");
 
-const [rpcResponse, chainlistResponse] = await Promise.all([
+// The public Sentinel API already exposes the verified lifecycle statuses.
+// Tombstones are not exposed there: read the ids of the RETIRED_CHAINS list locally.
+const lifecycleSource = fs.readFileSync(new URL("../packages/shared/src/chain-lifecycle.ts", import.meta.url), "utf8");
+const retiredIds = retiredIdsFromSource(lifecycleSource);
+
+const [rpcResponse, chainlistResponse, sentinelResponse] = await Promise.all([
   fetch(`${apiUrl}/api/admin/chains/rpc-audit`, { headers: { "x-admin-token": adminToken } }),
   fetch("https://chainid.network/chains.json"),
+  fetch(`${apiUrl}/api/sentinel/chains`),
 ]);
 
 if (!rpcResponse.ok) throw new Error(`RPC audit failed: HTTP ${rpcResponse.status}`);
 if (!chainlistResponse.ok) throw new Error(`ChainList failed: HTTP ${chainlistResponse.status}`);
+if (!sentinelResponse.ok) throw new Error(`Sentinel failed: HTTP ${sentinelResponse.status}`);
 
 const rpcAudit = await rpcResponse.json();
 const chainlist = await chainlistResponse.json();
-const chainlistById = new Map(chainlist.map((chain) => [chain.chainId, chain]));
+const sentinel = await sentinelResponse.json();
+// Chain ids are compared as text: each source may give them as numbers or as strings.
+const retiredChainIds = new Set(sentinel.chains.filter((chain) => chain.status === "RETIRED").map((chain) => String(chain.chainId)));
+const chainlistById = new Map(chainlist.map((chain) => [String(chain.chainId), chain]));
 const rows = rpcAudit.rows.map((row) => {
-  const listed = chainlistById.get(row.chainId);
+  const listed = chainlistById.get(String(row.chainId));
   return {
     ...row,
+    known_retired: retiredChainIds.has(String(row.chainId)) || retiredIds.has(String(row.chainId)) || retiredIds.has(row.key.toLowerCase()),
     chainlistName: listed?.name || null,
     removedFromChainlist: !listed,
     allDead: row.alive === 0,
@@ -59,6 +71,13 @@ for (const row of candidates) {
   lines.push(`${row.key} chainId=${row.chainId} alive=${row.alive}/${row.total} reasons=${reasons.join(",")}`);
   for (const endpoint of row.endpoints) lines.push(`  ${endpoint.ok ? "OK" : "KO"} ${endpoint.url} ${endpoint.error || `${endpoint.ms}ms`}`);
 }
+lines.push("", "Chain ID mismatches");
+for (const row of report.mismatched) {
+  lines.push(`${row.key} chainId=${row.chainId}${row.known_retired ? " known_retired" : ""}`);
+  for (const endpoint of row.endpoints.filter((endpoint) => !endpoint.ok)) {
+    lines.push(`  KO ${endpoint.url} ${endpoint.error || `${endpoint.ms}ms`}`);
+  }
+}
 fs.writeFileSync(outText, `${lines.join("\n")}\n`);
 
 console.log(lines.join("\n"));
@@ -66,3 +85,4 @@ console.log(`JSON: ${outJson}`);
 console.log(`Text: ${outText}`);
 
 if (process.env.CHAIN_AUDIT_FAIL_ON_CANDIDATES === "1" && candidates.length > 0) process.exitCode = 2;
+if (report.mismatched.some((row) => !row.known_retired)) process.exitCode = 3;

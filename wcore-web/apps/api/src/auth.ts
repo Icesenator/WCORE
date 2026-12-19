@@ -179,6 +179,17 @@ export function profileView(user: Record<string, unknown> & { address: string },
   };
 }
 
+/** The nonce a sign-in or link message carries on its own "Nonce:" line (32 hex characters). */
+export function messageNonceOf(message: string): string | null {
+  return /^Nonce: ([0-9a-f]{32})\r?$/m.exec(message)?.[1] ?? null;
+}
+
+/** Pending sign-in nonce: one key per issued nonce, so a new request never replaces another. */
+export const loginNonceKey = (address: string, nonce: string) => `nonce:${address.toLowerCase()}:${nonce}`;
+
+/** Pending link nonce, bound to the account that asked for it and to the wallet it links. */
+export const linkNonceKey = (userId: string, wallet: string, nonce: string) => `link_nonce:${userId}:${wallet}:${nonce}`;
+
 export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cacheStore: CacheStore) {
   app.decorateRequest("user", undefined);
 
@@ -217,7 +228,9 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     if (!parsed.success) return { error: "missing_address" };
     const { address, chainId } = parsed.data;
     const nonce = randomBytes(16).toString("hex");
-    const key = `nonce:${address.toLowerCase()}`;
+    // One key per nonce (audit of 11/11, A7): a key per address let anyone overwrite the pending
+    // nonce of someone else's address, and so make their sign-in fail.
+    const key = loginNonceKey(address, nonce);
     await cacheStore.set(key, JSON.stringify({ nonce, chainId, issuedAt: new Date().toISOString() }), NONCE_TTL_MS);
 
     // Use the web app's domain for the SIWE message, not the API host.
@@ -269,7 +282,9 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     }
 
     try {
-      const nonceKey = `nonce:${address.toLowerCase()}`;
+      const messageNonce = messageNonceOf(message);
+      if (!messageNonce) return { error: "invalid_or_expired_nonce" };
+      const nonceKey = loginNonceKey(address, messageNonce);
       const storedRaw = await cacheStore.get<string>(nonceKey);
       if (!storedRaw) return { error: "invalid_or_expired_nonce" };
 
@@ -342,6 +357,8 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       if (recovered.toLowerCase() !== address.toLowerCase()) {
         return { error: "invalid_signature" };
       }
+      // Single use even under concurrent submissions: only the first claim wins (SET NX).
+      if (!(await cacheStore.add(`used:${nonceKey}`, "1", NONCE_TTL_MS))) return { error: "invalid_or_expired_nonce" };
       await cacheStore.delete(nonceKey);
 
       const normalizedAddress = address.toLowerCase();
@@ -545,19 +562,21 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     return profileView(user as unknown as Record<string, unknown> & { address: string }, req.user?.address);
   });
 
-  app.get("/api/wallets/nonce", async (req) => {
+  // Audit of 11/11, A6: the signed message names the WCORE account that links the wallet, and
+  // the nonce is valid only for that account and that wallet. POST /api/wallets accepts exactly
+  // the message issued here, so a signature obtained for one account cannot link the wallet to
+  // another one.
+  app.get("/api/wallets/nonce", async (req, reply) => {
+    if (!req.user) return reply.code(401).send({ error: "not_authenticated" });
     const wn = WalletNonceQuerySchema.safeParse(req.query);
     if (!wn.success) return { error: "missing_address" };
     const { address } = wn.data;
     const nonce = randomBytes(16).toString("hex");
     const trimmed = address.trim();
     const normalized = /^0x[0-9a-fA-F]{40}$/.test(trimmed) ? trimmed.toLowerCase() : trimmed;
-    const key = `link_nonce:${normalized}`;
-    await cacheStore.set(key, nonce, NONCE_TTL_MS);
-    return {
-      nonce,
-      message: `WCORE Link Wallet\n\nWallet: ${trimmed}\nNonce: ${nonce}\nExpires: ${new Date(Date.now() + NONCE_TTL_MS).toISOString()}`,
-    };
+    const message = `WCORE Link Wallet\n\nAccount: ${req.user.address ?? req.user.id}\nWallet: ${trimmed}\nNonce: ${nonce}\nExpires: ${new Date(Date.now() + NONCE_TTL_MS).toISOString()}`;
+    await cacheStore.set(linkNonceKey(req.user.id, normalized, nonce), message, NONCE_TTL_MS);
+    return { nonce, message };
   });
 
   app.post("/api/wallets", async (req, reply) => {
@@ -578,9 +597,10 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
 
     // Verify wallet ownership via signature
     if (!isViewOnly && body.signature && body.message) {
-      const linkKey = `link_nonce:${normalized}`;
-      const storedLinkNonce = await cacheStore.get<string>(linkKey);
-      if (!storedLinkNonce || !body.message.includes(storedLinkNonce)) {
+      const linkNonce = messageNonceOf(body.message);
+      const linkKey = linkNonce ? linkNonceKey(req.user.id, normalized, linkNonce) : null;
+      const issuedMessage = linkKey ? await cacheStore.get<string>(linkKey) : null;
+      if (!linkKey || !issuedMessage || issuedMessage !== body.message) {
         return reply.code(400).send({ error: "invalid_or_expired_nonce" });
       }
 
@@ -629,6 +649,10 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
 
       if (!verified) {
         return reply.code(400).send({ error: "invalid_signature" });
+      }
+      // Single use even under concurrent submissions: only the first claim wins (SET NX).
+      if (!(await cacheStore.add(`used:${linkKey}`, "1", NONCE_TTL_MS))) {
+        return reply.code(400).send({ error: "invalid_or_expired_nonce" });
       }
       await cacheStore.delete(linkKey);
     }

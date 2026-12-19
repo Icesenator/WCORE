@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveBalance, type BalanceVote } from "./consensus.js";
+import { resolveBalance, staleBalanceFields, type BalanceVote } from "./consensus.js";
 
 const NOW = 1_800_000;
 
@@ -93,4 +93,21 @@ test("no usable votes returns degraded zero", () => {
   assert.equal(decision.confidence, 0);
   assert.equal(decision.degraded, true);
   assert.equal(decision.reason, "no_votes");
+});
+
+test("staleBalanceFields dates only a balance taken from the cache after a failed live read", () => {
+  const failedLive = vote({ source: "rpc", raw: 0n, confidence: 0, error: "timeout" });
+  const fromCache = resolveBalance([failedLive, vote({ source: "cache", raw: 5n, observedAt: NOW - 60_000 })], { nowMs: NOW });
+  assert.equal(fromCache.source, "cache");
+  assert.deepEqual(staleBalanceFields(fromCache), { balanceStale: true, balanceTs: NOW - 60_000 });
+  // A legacy cache entry has no date: still stale, but no invented balanceTs.
+  const legacy = resolveBalance([failedLive, vote({ source: "cache", raw: 5n, observedAt: undefined })], { nowMs: NOW });
+  assert.equal(legacy.reason, "legacy_cache_fallback");
+  assert.deepEqual(staleBalanceFields(legacy), { balanceStale: true });
+  // A live balance, or a fallback that is not the cache, carries nothing.
+  assert.deepEqual(staleBalanceFields(resolveBalance([vote({ source: "rpc", raw: 5n, consensus: true })], { nowMs: NOW })), {});
+  const explorer = resolveBalance([failedLive, vote({ source: "explorer", raw: 5n })], { nowMs: NOW });
+  assert.equal(explorer.source, "explorer");
+  assert.deepEqual(staleBalanceFields(explorer), {});
+  assert.deepEqual(staleBalanceFields(undefined), {});
 });

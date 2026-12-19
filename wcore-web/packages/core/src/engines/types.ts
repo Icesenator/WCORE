@@ -50,6 +50,10 @@ export interface WalletAssetPrice {
   priceStale?: boolean;
   /** Epoch ms at which a stale price was observed. */
   priceTs?: number;
+  /** STALE_IS_NOT_FRESH: set when the balance comes from the cache because the live read failed. */
+  balanceStale?: boolean;
+  /** Epoch ms of the last real read behind a stale balance, when known. */
+  balanceTs?: number;
 }
 
 /** Internal provenance carried by enriched token-compatible assets. */

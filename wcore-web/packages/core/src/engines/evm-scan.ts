@@ -31,6 +31,7 @@ import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
 import type { CacheStore } from "../cache/index.js";
 import { DISCOVERY_CACHE_TTL_MS } from "../cache/index.js";
 import type { BalanceDecision, BalanceSource } from "../balances/index.js";
+import { staleBalanceFields } from "../balances/index.js";
 import {
   effectiveLogScanWindow,
   normalizeEvmAddress,
@@ -240,7 +241,7 @@ export async function getEvmWalletAssets(
     const nativeReadMs = Date.now() - nativeStart;
 
     const nativePriceStart = Date.now();
-    const native = await priceNative(chain, nativeBalance, fxRate, sources, priceCache, errors, opts.intraScanCache, opts.forceRefresh);
+    const native = { ...await priceNative(chain, nativeBalance, fxRate, sources, priceCache, errors, opts.intraScanCache, opts.forceRefresh), ...staleBalanceFields(nativeDecision) };
     return { native, nativeMs: Date.now() - nativeStart, nativeRaw: nativeBalance, nativeReadMs, nativePriceMs: Date.now() - nativePriceStart };
   })();
 
@@ -590,7 +591,7 @@ export async function getEvmWalletAssets(
   // Phase 2: Decode + filter > 0, with per-token fallback if multicall result failed.
   // Standard tokens use multicall + indexed balanceResults; custom-selector
   // tokens are read per-token with their custom selector.
-  const withBalances: Array<{ known: DiscoveredToken; balance: number }> = [];
+  const withBalances: Array<{ known: DiscoveredToken; balance: number; stale: ReturnType<typeof staleBalanceFields> }> = [];
   const BALANCE_FALLBACK_CONCURRENCY = 10;
   for (let i = 0; i < standardTokens.length; i += BALANCE_FALLBACK_CONCURRENCY) {
     const group = standardTokens.slice(i, i + BALANCE_FALLBACK_CONCURRENCY);
@@ -599,6 +600,7 @@ export async function getEvmWalletAssets(
       let raw: bigint;
       let reliable: boolean;
       let reason = "multicall";
+      let stale: ReturnType<typeof staleBalanceFields> = {};
       if (result?.success && result.returnData && isAbiWord(result.returnData)) {
         try {
           raw = decodeUint256(result.returnData);
@@ -624,6 +626,7 @@ export async function getEvmWalletAssets(
           raw = ercDecision.decision.raw;
           reliable = isReliableLiveDecision(ercDecision.decision) && ercDecision.wellFormed === true;
           reason = ercDecision.decision.reason;
+          stale = staleBalanceFields(ercDecision.decision);
           pushBalanceDecisionError(errors, known.symbol, ercDecision.decision);
         }
       } else {
@@ -635,13 +638,14 @@ export async function getEvmWalletAssets(
         raw = ercDecision.decision.raw;
         reliable = isReliableLiveDecision(ercDecision.decision) && ercDecision.wellFormed === true;
         reason = ercDecision.decision.reason;
+        stale = staleBalanceFields(ercDecision.decision);
         pushBalanceDecisionError(errors, known.symbol, ercDecision.decision);
       }
       const explicitDecimals = chain.RPC?.TOKEN_DECIMALS?.[known.contract.toLowerCase()];
       const effectiveDecimals = explicitDecimals != null ? explicitDecimals : known.decimals;
       const balance = formatUnits(raw, effectiveDecimals);
       recordRequested(known.contract, balance, reliable, reason);
-      return balance > 0 ? { known, balance } : null;
+      return balance > 0 ? { known, balance, stale } : null;
     }));
     for (const item of resolved) {
       if (item) withBalances.push(item);
@@ -666,7 +670,7 @@ export async function getEvmWalletAssets(
       const effectiveDecimals = explicitDecimals != null ? explicitDecimals : known.decimals;
       const balance = formatUnits(raw, effectiveDecimals);
       recordRequested(known.contract, balance, isReliableLiveDecision(ercDecision.decision) && ercDecision.wellFormed === true, ercDecision.decision.reason);
-      return balance > 0 ? { known, balance } : null;
+      return balance > 0 ? { known, balance, stale: staleBalanceFields(ercDecision.decision) } : null;
     }));
     for (const item of resolved) {
       if (item) withBalances.push(item);
@@ -727,7 +731,7 @@ export async function getEvmWalletAssets(
     const priced = await Promise.all(group.map(({ known, balance }) =>
       priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase())),
     ));
-    tokens.push(...priced);
+    tokens.push(...priced.map((token, j) => ({ ...token, ...group[j]!.stale })));
   }
   const pricingMs = Date.now() - pricingStart;
 
@@ -753,7 +757,10 @@ export async function getEvmWalletAssets(
 
   // Fire-and-forget: cache balances for no-TX shortcut on next scan
   const hasUnavailableBalance = errors.some((error) => error.includes("balance unavailable"));
-  if (cache && !hasCustomTokens && !hasUnavailableBalance) {
+  // A balance taken from the cache after a failed live read must not come back as a
+  // fresh one through the no-activity shortcut, without its balanceStale mark.
+  const hasStaleBalance = native.balanceStale === true || tokens.some((token) => token.balanceStale === true);
+  if (cache && !hasCustomTokens && !hasUnavailableBalance && !hasStaleBalance) {
     cache.set(balanceCacheKey, {
       nativeBalance: String(nativeRaw),
       nativePriceEur: native.priceEur,

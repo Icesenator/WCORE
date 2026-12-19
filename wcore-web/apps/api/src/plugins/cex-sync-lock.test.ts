@@ -47,6 +47,28 @@ describe("CEX sync: one at a time per account", () => {
     }
   });
 
+  test("a sync that lost its lock writes nothing and leaves the newer lock alone", async () => {
+    const { user } = await freshAccount();
+    const created = await app.inject({ method: "POST", url: "/api/cex/accounts", headers: authHeader(user.id), payload: { provider: "bitpanda", apiKey: "test-api-key-0000" } });
+    const id = (JSON.parse(created.payload) as { account: { id: string } }).account.id;
+    const originalFetch = globalThis.fetch;
+    // While the exchange answers, the lock expires and a newer sync takes it.
+    globalThis.fetch = (async (input: unknown) => {
+      if (String(input).endsWith("/v1/wallets")) await sharedCache.set(cexSyncLockKey(id), "newer", CEX_SYNC_LOCK_TTL_MS);
+      return new Response(JSON.stringify({ data: [] }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const res = await app.inject({ method: "POST", url: `/api/cex/accounts/${id}/sync`, headers: authHeader(user.id) });
+      assert.equal(res.statusCode, 409, res.payload.slice(0, 200));
+      const account = await prisma.cexAccount.findUniqueOrThrow({ where: { id } });
+      assert.equal(account.lastSyncStatus, "configured", "the stale sync records nothing");
+      assert.equal(await sharedCache.get(cexSyncLockKey(id)), "newer");
+    } finally {
+      globalThis.fetch = originalFetch;
+      await sharedCache.delete(cexSyncLockKey(id));
+    }
+  });
+
   test("the lock is released when a sync ends, even on failure", async () => {
     const { user, account } = await freshAccount();
     const res = await app.inject({ method: "POST", url: `/api/cex/accounts/${account.id}/sync`, headers: authHeader(user.id) });

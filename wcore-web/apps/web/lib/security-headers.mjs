@@ -43,6 +43,14 @@ function contentSecurityPolicy(frameAncestors) {
   ].join("; ");
 }
 
+// Step one of the script-src plan above (audit of 11/11, W9): reported, never enforced.
+// Inventory of 17/12 on wcore.xyz (home, bubbles, gm, sentinel, wallet menu opened): every
+// script comes from the site itself, plus the inline scripts of Next.js hydration. Zod's eval probe,
+// reported on every page at first, is turned off by lib/zod-csp.ts (no 'unsafe-eval' needed). A browser
+// only logs a violation of this policy (no report endpoint); e2e/csp-report-only.spec.ts fails
+// on any such log, which is the evidence needed before enforcing it.
+export const SCRIPT_SRC_REPORT_ONLY = "script-src 'self' 'unsafe-inline'";
+
 function commonHeaders(frameAncestors) {
   return [
     { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
@@ -50,6 +58,7 @@ function commonHeaders(frameAncestors) {
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
     { key: "Content-Security-Policy", value: contentSecurityPolicy(frameAncestors) },
+    { key: "Content-Security-Policy-Report-Only", value: SCRIPT_SRC_REPORT_ONLY },
     // Wallet extensions and WalletConnect rely on popups, so full same-origin
     // isolation is not an option here.
     { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },

@@ -797,39 +797,22 @@ function timingSafeEqual(a, b) {
 // log and in Referer headers. The header is the only correct place; a POST body is
 // acceptable since it is never logged as part of the URL.
 //
-// The query string is accepted ONLY where a caller already relies on it: the legacy GET
-// endpoints that wcore-gsheet drives. It is opt-in per endpoint rather than global, so
-// this refactor cannot widen where a token is accepted, and every such use is reported
-// once so the remaining callers can be migrated to the header.
-const warnedQueryTokenPaths = new Set();
-
-function readRelayToken(req, allowQueryToken) {
+// Never from the query string (audit of 11/11, W5): a token in a URL leaks into access logs
+// and Referer headers. The legacy GET endpoints accepted it with a warning since 03/08; no
+// caller has used it since (no warning after the restart of 16/12 despite hourly calls).
+function readRelayToken(req) {
   const header = typeof req.get === "function" ? (req.get("x-relay-token") || "") : "";
   if (header) return { token: header, source: "header" };
   const auth = typeof req.get === "function" ? (req.get("authorization") || "") : "";
   if (auth.startsWith("Bearer ")) return { token: auth.slice(7), source: "header" };
   const bodyToken = req.body && req.body.token ? String(req.body.token) : "";
   if (bodyToken) return { token: bodyToken, source: "body" };
-  if (allowQueryToken) {
-    const queryToken = req.query && req.query.token ? String(req.query.token) : "";
-    if (queryToken) return { token: queryToken, source: "query" };
-  }
   return { token: "", source: "none" };
 }
 
-function relayAuthorized(req, opts) {
-  const allowQueryToken = Boolean(opts && opts.allowQueryToken);
-  const expected = getEnv("RELAY_TOKEN");
-  const { token, source } = readRelayToken(req, allowQueryToken);
-  if (!timingSafeEqual(token, expected)) return false;
-  if (source === "query") {
-    const path = req.path || req.url || "unknown";
-    if (!warnedQueryTokenPaths.has(path)) {
-      warnedQueryTokenPaths.add(path);
-      console.warn("[relay] deprecated: token read from the query string on " + path + "; send it as the x-relay-token header instead");
-    }
-  }
-  return true;
+function relayAuthorized(req) {
+  const { token } = readRelayToken(req);
+  return timingSafeEqual(token, getEnv("RELAY_TOKEN"));
 }
 
 // --- Multi-user (WCORE web) ---------------------------------------------------
@@ -1565,7 +1548,7 @@ async function fetchStockPricesEur(symbols, options) {
 app.post("/stock/prices", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const symbols = Array.isArray(body.symbols) ? body.symbols.slice(0, 300) : [];
@@ -1626,7 +1609,7 @@ app.post("/stock/fx-quotes", async (req, res) => {
 
 app.get("/coinbase", async (req, res) => {
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const spotRaw = await coinbaseFetchAccounts();
@@ -1639,7 +1622,7 @@ app.get("/coinbase", async (req, res) => {
 
 app.get("/okx", async (req, res) => {
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const fetchBalances = app.locals.okxFetchBalances || okxFetchBalances;
@@ -1654,7 +1637,7 @@ app.get("/okx", async (req, res) => {
 app.post("/coinbase/account", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const keyName = String(body.apiKey || "").trim();
@@ -1676,7 +1659,7 @@ app.post("/coinbase/account", async (req, res) => {
 app.post("/okx/account", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const key = String(body.apiKey || "").trim();
@@ -1861,7 +1844,7 @@ async function bybitFetchFundExact(rows, seen, creds) {
 
 app.get("/bybit", async (req, res) => {
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const creds = { key: getEnv("BYBIT_API_KEY"), secret: getEnv("BYBIT_API_SECRET") };
@@ -1878,7 +1861,7 @@ app.get("/bybit", async (req, res) => {
 app.post("/bybit/account", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const key = String(body.apiKey || "").trim();
@@ -1902,7 +1885,7 @@ app.post("/bybit/account", async (req, res) => {
 
 app.get("/binance", async (req, res) => {
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const creds = { key: getEnv("BINANCE_API_KEY"), secret: getEnv("BINANCE_API_SECRET") };
@@ -1930,7 +1913,7 @@ app.get("/binance", async (req, res) => {
 app.post("/binance/account", async (req, res) => {
   try {
     const body = req.body || {};
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const key = String(body.apiKey || "").trim();
@@ -2003,7 +1986,7 @@ module.exports = {
 app.get("/all", async (req, res) => {
   const RELAY_RPC_MCP_VERSION = "CORE_MODE";
   try {
-    if (!relayAuthorized(req, { allowQueryToken: true })) {
+    if (!relayAuthorized(req)) {
       return res.status(401).json({ ok: false, error: "unauthorized" });
     }
     const credsBinance = { key: getEnv("BINANCE_API_KEY"), secret: getEnv("BINANCE_API_SECRET") };

@@ -342,3 +342,21 @@ test("CEX rows are priced a few at a time, each symbol once, in the order of the
   assert.deepEqual(rows.map((r) => r.symbol), [...symbols, "TOK0"]);
   assert.deepEqual(rows.map((r) => r.valueEur), [...symbols.map((_, i) => 2 * (i + 1)), 2]);
 });
+
+test("CEX row pricing keeps the row order when later rows finish first, and prices an in-flight duplicate once", async () => {
+  // TOK0 is priced last and its duplicate waits on the shared promise while other workers finish.
+  const symbols = ["TOK0", "TOK0", "TOK1", "TOK2", "TOK3", "TOK4"];
+  const calls: string[] = [];
+  const rows = await priceCexRowsForTest(symbols.map((symbol, i) => ({ symbol, balance: i + 1, bucket: "spot", source: "test" })), {
+    priceStockSymbolEur: async () => ({ priceEur: null, source: null }),
+    priceSymbolEur: async (symbol) => {
+      calls.push(symbol);
+      const n = Number(symbol.slice(3));
+      await new Promise((resolve) => setTimeout(resolve, 60 - n * 12));
+      return { priceEur: n + 1, source: "test" };
+    },
+  });
+  assert.deepEqual(rows.map((r) => r.symbol), symbols);
+  assert.deepEqual(rows.map((r) => r.priceEur), [1, 1, 2, 3, 4, 5]);
+  assert.equal(calls.filter((s) => s === "TOK0").length, 1);
+});

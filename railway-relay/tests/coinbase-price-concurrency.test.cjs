@@ -44,3 +44,23 @@ test("EUR prices: same cap after the exchange-rate request", async () => {
   assert.equal(Object.keys(prices).length, SYMBOLS.length);
   assert.ok(seen.peak > 1 && seen.peak <= relay.COINBASE_PRICE_CONCURRENCY, "peak " + seen.peak);
 });
+
+test("an empty list asks for no price", async () => {
+  const { seen, fetch } = fakeCoinbase();
+  assert.deepEqual(await withFetch(fetch, () => relay.fetchCoinbasePricesUsd([])), {});
+  assert.equal(seen.calls, 0);
+});
+
+test("a symbol Coinbase refuses is left without a price, the others keep theirs", async () => {
+  const { fetch } = fakeCoinbase();
+  const partial = async (url) => String(url).includes("TOK1-")
+    ? { ok: false, status: 404, text: async () => "{}" }
+    : fetch(url);
+  const prices = await withFetch(partial, () => relay.fetchCoinbasePricesUsd(["TOK0", "TOK1", "TOK2", "USDC"]));
+  assert.deepEqual(prices, { TOK0: 2, TOK2: 2, USDC: 1 });
+});
+
+test("a network error rejects the whole read, without hanging", async () => {
+  const down = async () => { throw new Error("network down"); };
+  await assert.rejects(withFetch(down, () => relay.fetchCoinbasePricesUsd(SYMBOLS)), /network down/);
+});

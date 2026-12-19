@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect } from "react";
-import { usePreferences } from "@/components/PreferencesProvider";
+import { TRANSLATIONS } from "@/lib/i18n";
+import { useStoredLanguage } from "@/lib/use-stored-language";
 
 export default function RouteError({
   error,
@@ -10,7 +11,9 @@ export default function RouteError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  const { t } = usePreferences();
+  // Not usePreferences(): this boundary also covers the bare Bubbles routes, which have no provider.
+  const lang = useStoredLanguage();
+  const t = (key: string) => TRANSLATIONS[key]?.[lang] ?? TRANSLATIONS[key]?.en ?? key;
   useEffect(() => {
     console.error("Route error boundary caught:", error);
   }, [error]);

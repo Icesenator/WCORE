@@ -219,7 +219,7 @@ export function ProfileClient({ defaultTab = "points" }: { defaultTab?: string }
     if (!address) return;
     setAddingWallet(true);
     try {
-      const nonceRes = await fetch(`${API_URL}/api/wallets/nonce?address=${encodeURIComponent(address)}`);
+      const nonceRes = await apiFetch(`/api/wallets/nonce?address=${encodeURIComponent(address)}`);
       const { nonce, message } = await nonceRes.json() as { nonce?: string; message?: string };
       if (!nonce || !message) { setAddingWallet(false); return; }
       if (!window.ethereum) { alert("No wallet detected"); setAddingWallet(false); return; }
@@ -255,14 +255,15 @@ export function ProfileClient({ defaultTab = "points" }: { defaultTab?: string }
     if (!addr) return;
     setAddingWallet(true);
     try {
-      const nonceRes = await fetch(`${API_URL}/api/wallets/nonce?address=${encodeURIComponent(addr)}`);
+      const nonceRes = await apiFetch(`/api/wallets/nonce?address=${encodeURIComponent(addr)}`);
       const { nonce, message } = await nonceRes.json() as { nonce?: string; message?: string };
       if (!nonce || !message) { setAddingWallet(false); return; }
       if (!window.ethereum) { alert("No wallet detected"); setAddingWallet(false); return; }
       const accounts = await window.ethereum.request({ method: "eth_requestAccounts" }) as string[];
       const signer = accounts.find((a: string) => a.toLowerCase() === addr.toLowerCase()) || accounts[0];
       const signature = await window.ethereum.request({ method: "personal_sign", params: [message, signer] }) as string;
-      await apiFetch(`/api/wallets/${walletAddress}/verify`, { method: "POST", body: JSON.stringify({ signature, message }) });
+      // POST /api/wallets turns an existing view-only wallet into a signed one (there is no /verify route).
+      await apiFetch("/api/wallets", { method: "POST", body: JSON.stringify({ address: addr, label: null, signature, message }) });
       window.location.reload();
     } catch (_e) { console.error("Failed to sign wallet:", _e); /* ignore */ }
     setAddingWallet(false);

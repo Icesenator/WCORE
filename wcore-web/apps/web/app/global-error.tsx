@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { defaultLanguage, TRANSLATIONS, type Language } from "@/lib/i18n";
+import { useEffect } from "react";
+import { TRANSLATIONS } from "@/lib/i18n";
+import { useStoredLanguage } from "@/lib/use-stored-language";
 
 export default function GlobalError({
   error,
@@ -11,13 +12,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   // Rendered instead of the root layout, so without PreferencesProvider: read the language here.
-  const [lang, setLang] = useState<Language>("en");
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("wcore_language");
-      setLang(stored === "fr" || stored === "en" ? stored : defaultLanguage(navigator.languages ?? [navigator.language]));
-    } catch { /* storage unavailable: keep English */ }
-  }, []);
+  const lang = useStoredLanguage();
   const t = (key: string) => TRANSLATIONS[key]?.[lang] ?? TRANSLATIONS[key]?.en ?? key;
 
   useEffect(() => {

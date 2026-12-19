@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeBinanceBuckets, normalizeBitpandaBuckets, normalizeBitfinexBuckets, normalizeBybitBuckets, normalizeCoinbaseBuckets, normalizeKrakenBuckets, normalizeOkxBuckets, bitfinexCanonicalSymbol, krakenCanonicalSymbol, okxCanonicalSymbol } from "./normalizers.js";
 import { priceYahooStockSymbolEur, yahooStockSymbolCandidates } from "./stock-pricing.js";
-import { priceCexRowsForTest } from "../plugins/cex.js";
+import { CEX_ROW_PRICING_CONCURRENCY, priceCexRowsForTest } from "../plugins/cex.js";
 
 test("Binance normalization preserves USDC, TUSD and USDT as separate assets", () => {
   const rows = normalizeBinanceBuckets({
@@ -316,4 +316,47 @@ test("Kraken normalization handles XXBT and XXRP aliases correctly", () => {
     ["XRP", 5000, "spot", "kraken-spot"],
     ["ETH", 2, "spot", "kraken-spot"],
   ]);
+});
+
+test("CEX rows are priced a few at a time, each symbol once, in the order of the rows", async () => {
+  let inFlight = 0;
+  let peak = 0;
+  const calls: string[] = [];
+  const symbols = Array.from({ length: 12 }, (_, i) => `TOK${i}`);
+  const rows = await priceCexRowsForTest(
+    [...symbols, "TOK0"].map((symbol) => ({ symbol, balance: 2, bucket: "spot", source: "binance" })),
+    {
+      priceStockSymbolEur: async () => ({ priceEur: null, source: null }),
+      priceSymbolEur: async (symbol) => {
+        calls.push(symbol);
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight--;
+        return { priceEur: Number(symbol.slice(3)) + 1, source: "defillama" };
+      },
+    },
+  );
+  assert.ok(peak <= CEX_ROW_PRICING_CONCURRENCY && peak > 1, `${peak} lookups ran at once`);
+  assert.equal(calls.length, 12, "the repeated symbol is looked up once");
+  assert.deepEqual(rows.map((r) => r.symbol), [...symbols, "TOK0"]);
+  assert.deepEqual(rows.map((r) => r.valueEur), [...symbols.map((_, i) => 2 * (i + 1)), 2]);
+});
+
+test("CEX row pricing keeps the row order when later rows finish first, and prices an in-flight duplicate once", async () => {
+  // TOK0 is priced last and its duplicate waits on the shared promise while other workers finish.
+  const symbols = ["TOK0", "TOK0", "TOK1", "TOK2", "TOK3", "TOK4"];
+  const calls: string[] = [];
+  const rows = await priceCexRowsForTest(symbols.map((symbol, i) => ({ symbol, balance: i + 1, bucket: "spot", source: "test" })), {
+    priceStockSymbolEur: async () => ({ priceEur: null, source: null }),
+    priceSymbolEur: async (symbol) => {
+      calls.push(symbol);
+      const n = Number(symbol.slice(3));
+      await new Promise((resolve) => setTimeout(resolve, 60 - n * 12));
+      return { priceEur: n + 1, source: "test" };
+    },
+  });
+  assert.deepEqual(rows.map((r) => r.symbol), symbols);
+  assert.deepEqual(rows.map((r) => r.priceEur), [1, 1, 2, 3, 4, 5]);
+  assert.equal(calls.filter((s) => s === "TOK0").length, 1);
 });

@@ -107,6 +107,24 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
   // One upstream refresh per chain at a time: the GM page asks for ~130 prices at once.
   const nativePriceInFlight = new Map<string, Promise<{ price: number; source: string } | null>>();
 
+  // The GM page asks for every chain at once: one DefiLlama call per chain timed out and left
+  // chains without a price. DefiLlama takes a list, so requests arriving together share one call.
+  let llamaBatch: { ids: Set<string>; coins: Promise<Record<string, { price: number }>> } | null = null;
+  const llamaPrice = (id: string) => {
+    if (!llamaBatch) {
+      const ids = new Set<string>();
+      const coins = new Promise<void>((resolve) => setTimeout(resolve, 50)).then(async () => {
+        llamaBatch = null;
+        const res = await fetch(`https://coins.llama.fi/prices/current/${[...ids].join(",")}?searchWidth=4h`, { signal: AbortSignal.timeout(5000) });
+        const data = await res.json() as { coins?: Record<string, { price: number }> };
+        return data.coins ?? {};
+      });
+      llamaBatch = { ids, coins };
+    }
+    llamaBatch.ids.add(id);
+    return llamaBatch.coins.then((coins) => coins[id]?.price);
+  };
+
   app.get("/api/price/native", async (req, reply) => {
     reply.header("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
     const chainKey = (NativePriceQuerySchema.parse(req.query).chain || "ethereum").toLowerCase();
@@ -138,9 +156,8 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
       // null price that hard-breaks the GM tip flow ("Native price zero for X").
       if (llamaId) {
         try {
-          const res = await fetch(`https://coins.llama.fi/prices/current/${llamaId}?searchWidth=4h`, { signal: AbortSignal.timeout(5000) });
-          const data = await res.json() as { coins?: Record<string, { price: number }> };
-          if (data.coins?.[llamaId]?.price) return persist(data.coins[llamaId].price, "defillama");
+          const price = await llamaPrice(llamaId);
+          if (price) return persist(price, "defillama");
         } catch (e) { console.error("native price defillama error:", (e as Error).message); }
       }
       try {

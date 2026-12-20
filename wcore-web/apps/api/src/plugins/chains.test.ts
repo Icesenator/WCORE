@@ -53,8 +53,8 @@ async function withFetch(impl: (url: string) => Promise<Response>, run: (calls: 
 // Any requested id gets the same price, from either provider.
 const upstreamOk = async (url: string) => {
   if (url.includes("coins.llama.fi")) {
-    const id = decodeURIComponent(new URL(url).pathname.replace("/prices/current/", ""));
-    return new Response(JSON.stringify({ coins: { [id]: { price: 3000 } } }));
+    const ids = decodeURIComponent(new URL(url).pathname.replace("/prices/current/", "")).split(",");
+    return new Response(JSON.stringify({ coins: Object.fromEntries(ids.map((id) => [id, { price: 3000 }])) }));
   }
   const id = new URL(url).searchParams.get("ids") ?? "";
   return new Response(JSON.stringify({ [id]: { usd: 3000 } }));
@@ -146,6 +146,18 @@ test("/api/price/native falls back to the last known price (undated entries incl
   await withFetch(upstreamDown, async () => {
     const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
     assert.deepEqual(res.json(), { price: 1234, source: "defillama-cached" });
+  });
+  await app.close();
+});
+
+test("/api/price/native asks DefiLlama once for chains requested together", async () => {
+  // The GM page asks for every chain at once: one call per chain timed out and left chains without a price.
+  const { app } = await priceApp();
+  await withFetch(upstreamOk, async (calls) => {
+    const chains = ["polygon", "ethereum", "bsc", "mantle", "swan"];
+    const all = await Promise.all(chains.map((c) => app.inject({ method: "GET", url: `/api/price/native?chain=${c}` })));
+    for (const res of all) assert.equal(res.json().price, 3000);
+    assert.equal(calls.length, 1);
   });
   await app.close();
 });

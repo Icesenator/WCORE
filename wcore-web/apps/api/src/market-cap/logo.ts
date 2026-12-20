@@ -281,6 +281,7 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
   }
 
   function remember(url: string, buf: Buffer): Buffer {
+    bytes.delete(url); // remplacer une copie expiree ne prend pas de place : aucun autre logo n'est evince pour elle
     if (bytes.size >= BYTES_MAX_ENTRIES) { const oldest = bytes.keys().next().value; if (oldest !== undefined) bytes.delete(oldest); }
     bytes.set(url, { at: now(), buf, etag: `"${createHash("sha1").update(buf).digest("hex").slice(0, 20)}"` });
     return buf;

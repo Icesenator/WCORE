@@ -546,8 +546,8 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     },
     // Le blog ne decrit aucune recuperation apres l'arret : inconnu.
     recoveryAfterShutdown: "UNKNOWN",
-    recoveryNote: "Mode retrait seul depuis le 18/12/2026 (dépôts et nouveaux contrats désactivés). Retrait vers la couche 1 par un contrat de réclamation contrôlé, minimum 10 IOTA. Le blog annonce que les pertes des deux exploits de décembre seront couvertes.",
-    recoveryNoteEn: "Withdrawal-only mode since 18 Dec 2026 (deposits and new contracts disabled). Withdrawals to Layer 1 go through a gated claim contract, minimum 10 IOTA. The blog says losses from the two December exploits will be covered.",
+    recoveryNote: "Mode retrait seul depuis le 18/12/2026 (dépôts et nouveaux contrats désactivés). Retrait vers la couche 1 par un contrat de réclamation contrôlé, minimum 10 IOTA. Le blog demande de retirer bien avant l'arrêt et annonce que les pertes des deux exploits de décembre seront couvertes.",
+    recoveryNoteEn: "Withdrawal-only mode since 18 Dec 2026 (deposits and new contracts disabled). Withdrawals to Layer 1 go through a gated claim contract, minimum 10 IOTA. The blog asks users to withdraw well ahead of the shutdown and says losses from the two December exploits will be covered.",
     lastVerifiedAt: "2026-12-20T16:40:00Z",
   },
 ];

@@ -425,4 +425,14 @@ describe("adaptateur scans -> expositions", () => {
   it("chaine non demandee ignoree", () => {
     expect(exposuresFromScans([scan({ chainKey: "base", native: tok("ETH", 1), tokens: [], errors: [], degraded: false, cachedAt: null })], ["abstract"])).toEqual([]);
   });
+  it("IOTA EVM : un scan IOTA_EVM est rattache a la fiche iota_evm (deux echeances au 31/01/2027, recuperation inconnue)", () => {
+    const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "iota_evm")!;
+    expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate])).toEqual([["WITHDRAW_LAST", "2027-01-31T00:00:00Z", true], ["NETWORK_SHUTDOWN", "2027-01-31T00:00:00Z", true]]);
+    expect(r.recoveryAfterShutdown).toBe("UNKNOWN");
+    const ex = exposuresFromScans([scan({ chainKey: "IOTA_EVM", native: tok("IOTA", 12), tokens: [], errors: [], degraded: false, cachedAt: "2026-12-20T16:00:00Z" })], ["iota_evm"]);
+    expect(new Set(ex.map((e) => e.chainKey))).toEqual(new Set(["iota_evm"]));
+    const a = evaluateChain(r, ex, Date.parse("2026-12-20T17:00:00Z"))!;
+    expect(a.exposure).toBe("POSITIVE");
+    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+  });
 });

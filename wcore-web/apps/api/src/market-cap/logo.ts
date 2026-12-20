@@ -23,7 +23,7 @@ const MAX_BYTES = 150 * 1024;
 const FETCH_TIMEOUT_MS = 5_000;
 const BYTES_TTL_MS = 7 * 24 * 3600_000;
 const BYTES_MAX_ENTRIES = 800;
-const FAILURE_TTL_MS = 5 * 60_000;
+const FAILURE_TTL_MS = 60_000; // un rate passager de l'amont ne prive pas les pages de logo plus d'une minute
 const INDEX_TTL_MS = 10 * 60_000;
 const WARM_RETRY_MS = 30_000;
 const WARM_TIMEOUT_MS = 20_000;
@@ -325,20 +325,20 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
     if (!url) return notFound(); // symbole inconnu : reponse immediate, aucun appel sortant
 
     let entry = bytes.get(url);
-    if (entry && now() - entry.at >= BYTES_TTL_MS) { bytes.delete(url); entry = undefined; }
+    // Une copie expiree reste en memoire : elle est servie si l'amont ne repond pas, jusqu'a un telechargement reussi.
+    const stale = entry && now() - entry.at >= BYTES_TTL_MS ? entry : undefined;
+    if (stale) entry = undefined;
     if (entry) { bytes.delete(url); bytes.set(url, entry); } // LRU : l'entree consultee devient la plus recente
+    let cache = "public, max-age=86400"; // un jour, sans revalidation perimee : le logo d'un symbole change quand le classement bouge
     if (!entry) {
       const failedAt = failures.get(url);
-      if (failedAt !== undefined && now() - failedAt < FAILURE_TTL_MS) return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
-      const buf = await download(url, kind);
-      if (buf === "busy") return reply.code(503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_busy" });
-      if (!buf) return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
-      entry = bytes.get(url);
+      const buf = failedAt !== undefined && now() - failedAt < FAILURE_TTL_MS ? null : await download(url, kind);
+      entry = buf && buf !== "busy" ? bytes.get(url) : undefined;
+      if (!entry && stale) { entry = stale; cache = "public, max-age=300"; } // copie expiree, redemandee sous 5 min
+      if (!entry && buf === null) return reply.code(502).header("cache-control", "no-store").send({ error: "logo_upstream_unavailable" });
       if (!entry) return reply.code(503).header("retry-after", "2").header("cache-control", "no-store").send({ error: "logo_busy" });
     }
 
-    // Un jour, sans revalidation perimee : deux actifs de meme symbole changent de logo quand le classement bouge.
-    const cache = "public, max-age=86400";
     if (sameEtag(req.headers["if-none-match"], entry.etag)) {
       return reply.code(304).header("etag", entry.etag).header("cache-control", cache).header("cross-origin-resource-policy", "cross-origin").send();
     }

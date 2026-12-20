@@ -286,6 +286,33 @@ test("route : amont en echec = 502 sans cache, puis pas de nouvel appel pendant 
   await app.close();
 });
 
+test("route : copie expiree servie (cache court) si l'amont tombe ; fenetre d'echec d'une minute", async () => {
+  let t = 1_000_000; let down = false; let fetches = 0;
+  const f: FetchLike = async (...a) => { fetches++; if (down) throw new Error("down"); return okFetch()(...a); };
+  const { app, logos } = await build(f, {}, () => t);
+  logos.feed("crypto", BTC);
+  logos.feed("stock", [{ rank: 1, symbol: "AAPL", logoUrl: STOCK_URL }]);
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" })).statusCode, 200);
+  t += 8 * 24 * 3600_000; down = true;
+  logos.feed("crypto", BTC); logos.feed("stock", [{ rank: 1, symbol: "AAPL", logoUrl: STOCK_URL }]);
+  const stale = await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
+  assert.equal(stale.statusCode, 200);
+  assert.deepEqual(stale.rawPayload, PNG);
+  assert.equal(stale.headers["cache-control"], "public, max-age=300");
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" })).statusCode, 200, "toujours servie pendant la fenetre d'echec");
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/stock/AAPL.png" })).statusCode, 502, "sans copie : 502");
+  const n = fetches;
+  t += 30_000;
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/stock/AAPL.png" })).statusCode, 502);
+  assert.equal(fetches, n, "pas de nouvel appel avant une minute");
+  t += 31_000; down = false;
+  const back = await app.inject({ method: "GET", url: "/api/logo/stock/AAPL.png" });
+  assert.equal(back.statusCode, 200, "retente apres une minute");
+  const fresh = await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
+  assert.equal(fresh.headers["cache-control"], "public, max-age=86400", "copie rafraichie");
+  await app.close();
+});
+
 test("route : 6 telechargements simultanes au plus, les suivants attendent (file) au lieu d'echouer", async () => {
   let active = 0; let peak = 0; const releases: Array<() => void> = [];
   const f: FetchLike = () => new Promise((resolve) => {

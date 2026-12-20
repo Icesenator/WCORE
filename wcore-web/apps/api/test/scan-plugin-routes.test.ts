@@ -370,6 +370,11 @@ describe("POST /api/scan", () => {
       assert.equal((await scan([FAKE_CHAIN, ENGINE_CHAIN], "user-partial")).statusCode, 200);
       await flushFireAndForget();
       assert.deepEqual(questAwards, [{ userId: "user-partial", questId: "quest:first_scan" }], "one scanned chain is enough");
+
+      questAwards.length = 0;
+      assert.equal((await scan(Array(10).fill(ENGINE_CHAIN), "user-repeat")).statusCode, 200);
+      await flushFireAndForget();
+      assert.deepEqual(questAwards, [{ userId: "user-repeat", questId: "quest:first_scan" }], "one chain repeated 10 times is not Explorer");
     } finally {
       await sharedCache.delete(scanCacheKey(ADDR_A, ENGINE_CHAIN));
     }

@@ -286,6 +286,51 @@ test("route : amont en echec = 502 sans cache, puis pas de nouvel appel pendant 
   await app.close();
 });
 
+test("route : copie expiree servie (cache court) si l'amont tombe ; fenetre d'echec d'une minute", async () => {
+  let t = 1_000_000; let down = false; let fetches = 0;
+  const f: FetchLike = async (...a) => { fetches++; if (down) throw new Error("down"); return okFetch()(...a); };
+  const { app, logos } = await build(f, {}, () => t);
+  logos.feed("crypto", BTC);
+  logos.feed("stock", [{ rank: 1, symbol: "AAPL", logoUrl: STOCK_URL }]);
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" })).statusCode, 200);
+  t += 8 * 24 * 3600_000; down = true;
+  logos.feed("crypto", BTC); logos.feed("stock", [{ rank: 1, symbol: "AAPL", logoUrl: STOCK_URL }]);
+  const stale = await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
+  assert.equal(stale.statusCode, 200);
+  assert.deepEqual(stale.rawPayload, PNG);
+  assert.equal(stale.headers["cache-control"], "public, max-age=300");
+  const nm = await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png", headers: { "if-none-match": String(stale.headers.etag) } });
+  assert.equal(nm.statusCode, 304);
+  assert.equal(nm.headers["cache-control"], "public, max-age=300", "304 sur copie expiree : cache court aussi");
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" })).statusCode, 200, "toujours servie pendant la fenetre d'echec");
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/stock/AAPL.png" })).statusCode, 502, "sans copie : 502");
+  const n = fetches;
+  t += 30_000;
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/stock/AAPL.png" })).statusCode, 502);
+  assert.equal(fetches, n, "pas de nouvel appel avant une minute");
+  t += 31_000; down = false;
+  const back = await app.inject({ method: "GET", url: "/api/logo/stock/AAPL.png" });
+  assert.equal(back.statusCode, 200, "retente apres une minute");
+  const fresh = await app.inject({ method: "GET", url: "/api/logo/crypto/BTC.png" });
+  assert.equal(fresh.headers["cache-control"], "public, max-age=86400", "copie rafraichie");
+  await app.close();
+});
+
+test("route : rafraichir une copie expiree a 800 entrees n'evince aucun autre logo", async () => {
+  let t = 1_000_000; let down = false;
+  const f: FetchLike = async (...a) => { if (down) throw new Error("down"); return okFetch()(...a); };
+  const rows: LogoRow[] = Array.from({ length: 800 }, (_, i) => ({ rank: i + 1, symbol: `S${i + 1}`, logoUrl: `https://s2.coinmarketcap.com/static/img/coins/64x64/${i + 1}.png` }));
+  const { app, logos } = await build(f, {}, () => t);
+  logos.feed("crypto", rows);
+  for (let i = 2; i <= 800; i++) assert.equal((await app.inject({ method: "GET", url: `/api/logo/crypto/S${i}.png` })).statusCode, 200);
+  t += 8 * 24 * 3600_000; logos.feed("crypto", rows);
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/S1.png" })).statusCode, 200); // 800 entrees, S2 la plus ancienne
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/S800.png" })).statusCode, 200); // copie expiree rafraichie
+  down = true;
+  assert.equal((await app.inject({ method: "GET", url: "/api/logo/crypto/S2.png" })).statusCode, 200, "S2 toujours en memoire, servie expiree");
+  await app.close();
+});
+
 test("route : 6 telechargements simultanes au plus, les suivants attendent (file) au lieu d'echouer", async () => {
   let active = 0; let peak = 0; const releases: Array<() => void> = [];
   const f: FetchLike = () => new Promise((resolve) => {

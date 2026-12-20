@@ -455,8 +455,11 @@ export const guideText = (it: Pick<SentinelGuideItemView, "fr" | "en">, lang: Se
  * l'exposition n'est pas connue (rien a faire tout de suite). Tout le reste, et toujours une P0,
  * est « now ». Une chaine sans fiche connue reste « now » (lecture prudente).
  */
-export function alertGroup(a: Pick<SentinelAlertView, "code" | "severity" | "actionByMs">, chain: Pick<SentinelChainView, "deadlines" | "recoveryAfterShutdown"> | undefined, nowMs: number): "now" | "closed" {
+export function alertGroup(a: Pick<SentinelAlertView, "code" | "severity" | "actionByMs"> & { acknowledged?: boolean }, chain: Pick<SentinelChainView, "deadlines" | "recoveryAfterShutdown"> | undefined, nowMs: number): "now" | "closed" {
   if (a.severity === "P0") return "now";
+  // A personal P1 not yet marked as seen is counted by the sidebar bell: hiding it in the folded group
+  // left the count with nothing to click (reported 20/12/2026).
+  if (a.severity === "P1" && a.acknowledged === false) return "now";
   // L'echeance portee par l'alerte elle-meme prime : une fiche en cache plus ancienne ne la replie jamais.
   if (typeof a.actionByMs === "number" && a.actionByMs > nowMs) return "now";
   if (a.code !== "EXPOSURE_UNKNOWN_AFTER_SHUTDOWN" && a.code !== "RETIRED_NO_EXPOSURE") return "now";

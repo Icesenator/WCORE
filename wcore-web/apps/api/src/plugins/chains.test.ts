@@ -53,8 +53,8 @@ async function withFetch(impl: (url: string) => Promise<Response>, run: (calls: 
 // Any requested id gets the same price, from either provider.
 const upstreamOk = async (url: string) => {
   if (url.includes("coins.llama.fi")) {
-    const id = decodeURIComponent(new URL(url).pathname.replace("/prices/current/", ""));
-    return new Response(JSON.stringify({ coins: { [id]: { price: 3000 } } }));
+    const ids = decodeURIComponent(new URL(url).pathname.replace("/prices/current/", "")).split(",");
+    return new Response(JSON.stringify({ coins: Object.fromEntries(ids.map((id) => [id, { price: 3000 }])) }));
   }
   const id = new URL(url).searchParams.get("ids") ?? "";
   return new Response(JSON.stringify({ [id]: { usd: 3000 } }));
@@ -148,4 +148,60 @@ test("/api/price/native falls back to the last known price (undated entries incl
     assert.deepEqual(res.json(), { price: 1234, source: "defillama-cached" });
   });
   await app.close();
+});
+
+const llamaIds = (url: string) => decodeURIComponent(new URL(url).pathname.replace("/prices/current/", "")).split(",");
+// One price per id, so that a chain given another chain's price is seen.
+const priceOf = (id: string) => [...id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) % 100_003 + 1;
+const llamaAnswer = (ids: string[]) => new Response(JSON.stringify({ coins: Object.fromEntries(ids.map((id) => [id, { price: priceOf(id) }])) }));
+const askPrice = (app: Awaited<ReturnType<typeof priceApp>>["app"], chain: string) =>
+  app.inject({ method: "GET", url: `/api/price/native?chain=${chain}` }).then((r) => r.json() as { price: number | null; source?: string });
+
+test("/api/price/native asks DefiLlama once for chains requested together, each getting its own price", async () => {
+  // The GM page asks for every chain at once: one call per chain timed out and left chains without a price.
+  const { getChain } = await import("@wcore/core");
+  const chains = ["polygon", "ethereum", "bsc", "mantle"];
+  const { app } = await priceApp();
+  await withFetch(async (url) => llamaAnswer(llamaIds(url)), async (calls) => {
+    const all = await Promise.all(chains.map((c) => askPrice(app, c)));
+    assert.deepEqual(all.map((r) => r.price), chains.map((c) => priceOf(getChain(c.toUpperCase())!.CHAIN!.NATIVE_LLAMA_ID!)));
+    assert.equal(calls.length, 1);
+  });
+  await app.close();
+});
+
+test("/api/price/native asks CoinGecko only for the chain DefiLlama left out", async () => {
+  const { app } = await priceApp();
+  await withFetch(async (url) => url.includes("coins.llama.fi")
+    ? llamaAnswer(llamaIds(url).filter((id) => !id.includes("ethereum")))
+    : upstreamOk(url), async (calls) => {
+    const [eth, bsc] = await Promise.all([askPrice(app, "ethereum"), askPrice(app, "bsc")]);
+    assert.equal(eth.source, "coingecko");
+    assert.equal(bsc.source, "defillama");
+    assert.equal(calls.filter((u) => u.includes("coingecko.com")).length, 1);
+  });
+  await app.close();
+});
+
+test("/api/price/native starts a new DefiLlama call for a chain asked after the batch left", async () => {
+  const { app } = await priceApp();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await withFetch(async (url) => { await held; return llamaAnswer(llamaIds(url)); }, async (calls) => {
+    const first = askPrice(app, "polygon");
+    while (calls.length < 1) await new Promise((r) => setTimeout(r, 10));
+    const second = askPrice(app, "bsc");
+    while (calls.length < 2) await new Promise((r) => setTimeout(r, 10));
+    release();
+    for (const res of await Promise.all([first, second])) assert.equal(res.source, "defillama");
+  });
+  await app.close();
+});
+
+test("the registry's native DefiLlama ids still fit in one call", async () => {
+  // All chains asked at once share one URL. 81 ids were answered in one call (20/12/2026);
+  // past 100, split the batch in plugins/chains.ts.
+  const { chainList } = await import("@wcore/core");
+  const ids = new Set((chainList as ReadonlyArray<{ CHAIN?: { NATIVE_LLAMA_ID?: string } }>).map((c) => c.CHAIN?.NATIVE_LLAMA_ID).filter(Boolean));
+  assert.ok(ids.size > 0 && ids.size <= 100, `${ids.size} ids`);
 });

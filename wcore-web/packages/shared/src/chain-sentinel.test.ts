@@ -67,6 +67,18 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(a.officialSourceUrls).toContain("https://migrate.abs.xyz/");
     expect(evaluateChain(get("abstract"), [native({ asset: "ETH", balance: 0, balanceObservedAt: NOW - H })], NOW)!.code).toBe("RETIRED_NO_EXPOSURE");
   });
+  it("Abstract sans position connue (page publique) : P1 action requise, identifiant stable, remplace l'alerte d'arret passe", () => {
+    const t = Date.parse("2026-12-20T14:00:00Z");
+    const a = evaluateChain(get("abstract"), [], t)!;
+    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(a.severity).toBe("P1");
+    expect(a.officialSourceUrls).toContain("https://x.com/AbstractChain/status/2132610390798590071");
+    expect(evaluateChain(get("abstract"), [], t + 3 * 24 * H)!.id).toBe(a.id);
+    const old = { ...a, id: "abstract|EXPOSURE_UNKNOWN_AFTER_SHUTDOWN|old", code: "EXPOSURE_UNKNOWN_AFTER_SHUTDOWN" as const };
+    const d = diffAlerts([old], [a]);
+    expect(d.added.map((x) => x.id)).toEqual([a.id]);
+    expect(d.resolved).toEqual([old.id]);
+  });
   it("fermeture sans date : seule une fiche WINDING_DOWN sans echeance garde la sortie ouverte (RETIRED sans echeance = fonds bloques)", () => {
     const base = VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "abstract")!;
     expect(evaluateChain({ ...base, status: "RETIRED" }, pos("ETH"), NOW)!.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");

@@ -194,3 +194,10 @@ test("alertGroup keeps an unacknowledged personal P1 out of the folded group", (
   assert.equal(View.alertGroup({ ...a, acknowledged: true }, closedChain, now), "closed");
   assert.equal(View.alertGroup({ ...a, acknowledged: false }, closedChain, now), "now");
 });
+
+test("alertGroup : action requise sans date (fermeture annoncee sans echeance) reste dans « maintenant »", () => {
+  const undated = { deadlines: [], recoveryAfterShutdown: "NOT_AVAILABLE" } as unknown as Parameters<typeof View.alertGroup>[1];
+  const a = { code: "ACTION_REQUIRED_BEFORE_DEADLINE", severity: "P1", actionByMs: null } as const;
+  assert.equal(View.alertGroup(a, undated, Date.parse("2026-12-20T00:00:00Z")), "now");
+  assert.equal(View.alertGroup({ ...a, acknowledged: true }, undated, Date.parse("2026-12-20T00:00:00Z")), "now");
+});

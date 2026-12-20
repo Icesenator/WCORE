@@ -33,6 +33,7 @@ export interface RecoveryGuide {
 }
 
 const READ_20261125 = "2026-11-25T05:50:00Z";
+const READ_20261220 = "2026-12-20T13:45:00Z"; // Abstract : hub relu en mode limite
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
   // Sophon : guide de retrait retire le 08/12/2026, l'arret du reseau est effectif (fiche RETIRED, RPC et explorateur sans DNS) :
@@ -46,18 +47,18 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
     ],
     steps: [
       { fr: "Connecter au Migration Hub le portefeuille qui détient les fonds sur Abstract.", en: "Connect the wallet holding the funds on Abstract to the Migration Hub.", sourceIds: ["hub"] },
-      { fr: "Sortir les fonds d'Abstract par le Migration Hub ou par le bridge natif (native-bridge.abs.xyz) ; le hub liste aussi Stargate, Relay et Jumper comme bridges alternatifs.", en: "Move the funds off Abstract through the Migration Hub or the native bridge (native-bridge.abs.xyz); the hub also lists Stargate, Relay and Jumper as alternative bridges.", sourceIds: ["hub"] },
-      { fr: "Le faire sans attendre : le hub conseille de migrer « at your earliest convenience ».", en: "Do it without waiting: the hub advises migrating “at your earliest convenience”.", sourceIds: ["hub"] },
+      { fr: "Sortir l'ETH par le bridge natif (native-bridge.abs.xyz), l'USDC et le PENGU par Stargate (stargate.finance), comme l'indique le hub en mode limité ; pour les autres actifs, suivre les instructions de chaque projet listées sur le hub.", en: "Move ETH out through the native bridge (native-bridge.abs.xyz), and USDC and PENGU through Stargate (stargate.finance), as the hub states in limited mode; for other assets, follow each project's instructions listed on the hub.", sourceIds: ["hub"] },
+      { fr: "Le faire sans attendre : la chaîne est en mode limité et ne restera opérationnelle que pour une durée limitée.", en: "Do it without waiting: the chain is in limited operational mode and will only stay operational for a limited time.", sourceIds: ["hub"] },
     ],
     feesAndRisks: [
-      { fr: "Selon le hub, les fonds non migrés avant le 15 décembre 2026 seraient perdus (« will lose access to their funds »).", en: "According to the hub, funds not migrated by 15 December 2026 would be lost (“will lose access to their funds”).", sourceIds: ["hub"] },
-      { fr: "Le hub n'indique ni frais ni montant minimum, et aucune instruction propre aux applications n'y est encore publiée.", en: "The hub states no fees or minimum amount, and no app-specific instructions are published there yet.", sourceIds: ["hub"] },
+      { fr: "Depuis le 15 décembre 2026, le hub indique un mode limité : l'ETH passe par le bridge natif, l'USDC et le PENGU par Stargate. La date de l'arrêt final n'est pas encore annoncée.", en: "Since 15 December 2026 the hub shows limited operational mode: ETH goes through the native bridge, USDC and PENGU through Stargate. The final shutdown date is not yet announced.", sourceIds: ["hub"] },
+      { fr: "Le hub n'indique ni frais ni montant minimum. Pour un actif autre que l'ETH, l'USDC ou le PENGU, ouvrir sa rubrique « All Project Specific Instructions » (un seul projet listé le 20/12 : MYRIAD) ; un actif sans instruction relève de son projet.", en: "The hub states no fees or minimum amount. For an asset other than ETH, USDC or PENGU, open its “All Project Specific Instructions” section (one project listed on 20 Dec: MYRIAD); an asset without instructions is up to its own project.", sourceIds: ["hub"] },
     ],
     sources: {
-      hub: { url: "https://migrate.abs.xyz/", publisher: "Abstract (Migration Hub officiel)", publisherEn: "Abstract (official Migration Hub)", official: true, retrievedAt: READ_20261125 },
-      bridge: { url: "https://native-bridge.abs.xyz/", publisher: "Abstract (bridge natif, lié depuis le hub)", publisherEn: "Abstract (native bridge, linked from the hub)", official: true, retrievedAt: READ_20261125 },
+      hub: { url: "https://migrate.abs.xyz/", publisher: "Abstract (Migration Hub officiel)", publisherEn: "Abstract (official Migration Hub)", official: true, retrievedAt: READ_20261220 },
+      bridge: { url: "https://native-bridge.abs.xyz/", publisher: "Abstract (bridge natif, lié depuis le hub)", publisherEn: "Abstract (native bridge, linked from the hub)", official: true, retrievedAt: READ_20261220 },
     },
-    verifiedAt: READ_20261125,
+    verifiedAt: READ_20261220,
   },
 
   neon: {

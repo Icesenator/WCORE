@@ -58,12 +58,30 @@ describe("Gravity Alpha (registre verifie)", () => {
 describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
   const get = (k: string) => VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === k)!;
   const pos = (asset: string) => [native({ asset, balanceObservedAt: NOW - H })];
-  it("Abstract : arret 15/12/2026, echeance future a ~38 jours => P2, compte a rebours, source officielle", () => {
-    const a = evaluateChain(get("abstract"), pos("ETH"), NOW)!;
+  it("Abstract : mode limite sans date d'arret => P1 action requise, sans compte a rebours, sources officielles", () => {
+    const a = evaluateChain(get("abstract"), pos("ETH"), Date.parse("2026-12-20T14:00:00Z"))!;
     expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
-    expect(a.severity).toBe("P2");
-    expect(a.actionByMs).toBe(Date.parse("2026-12-15T00:00:00Z"));
-    expect(a.officialSourceUrls).toEqual(["https://migrate.abs.xyz/"]);
+    expect(a.severity).toBe("P1");
+    expect(a.actionByMs).toBeNull();
+    expect(a.countdownMs).toBeNull();
+    expect(a.officialSourceUrls).toContain("https://migrate.abs.xyz/");
+    expect(evaluateChain(get("abstract"), [native({ asset: "ETH", balance: 0, balanceObservedAt: NOW - H })], NOW)!.code).toBe("RETIRED_NO_EXPOSURE");
+  });
+  it("Abstract sans position connue (page publique) : P1 action requise, identifiant stable, remplace l'alerte d'arret passe", () => {
+    const t = Date.parse("2026-12-20T14:00:00Z");
+    const a = evaluateChain(get("abstract"), [], t)!;
+    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(a.severity).toBe("P1");
+    expect(a.officialSourceUrls).toContain("https://x.com/AbstractChain/status/2132610390798590071");
+    expect(evaluateChain(get("abstract"), [], t + 3 * 24 * H)!.id).toBe(a.id);
+    const old = { ...a, id: "abstract|EXPOSURE_UNKNOWN_AFTER_SHUTDOWN|old", code: "EXPOSURE_UNKNOWN_AFTER_SHUTDOWN" as const };
+    const d = diffAlerts([old], [a]);
+    expect(d.added.map((x) => x.id)).toEqual([a.id]);
+    expect(d.resolved).toEqual([old.id]);
+  });
+  it("fermeture sans date : seule une fiche WINDING_DOWN sans echeance garde la sortie ouverte (RETIRED sans echeance = fonds bloques)", () => {
+    const base = VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "abstract")!;
+    expect(evaluateChain({ ...base, status: "RETIRED" }, pos("ETH"), NOW)!.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
   });
   it("Cronos zkEVM : retraits jusqu au 03/06/2027 03:00 UTC, aucune recuperation", () => {
     const r = get("cronos_zkevm");
@@ -95,8 +113,8 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     const a = evaluateChain(get("sophon"), [native({ asset: "SOPH", balanceObservedAt: at - H })], at)!;
     expect(a.severity).toBe("P0");
   });
-  it("couverture : les 6 chaines du registre ont une echeance de source officielle (Sophon confirme le 08/11)", () => {
-    expect(officialSourceCoverage(["sophon", "abstract", "cronos_zkevm", "lisk", "blast", "gravity"]).withOfficialSource).toBe(6);
+  it("couverture : 5 des 6 chaines ont une echeance de source officielle (Abstract n'a plus de date d'arret annoncee, 20/12)", () => {
+    expect(officialSourceCoverage(["sophon", "abstract", "cronos_zkevm", "lisk", "blast", "gravity"]).withOfficialSource).toBe(5);
   });
   it("ZetaChain : arret vers le 09/12/2026, reclamation ouverte apres l'arret", () => {
     const r = get("zetachain");
@@ -372,7 +390,7 @@ describe("deduplication, notifications, surveillance", () => {
     expect(names).not.toMatch(/sign|send|transfer|bridge[A-Z]|swap|unstake[A-Z]|withdraw[A-Z]/);
   });
   it("couverture des sources officielles mesuree", () => {
-    const c = officialSourceCoverage(["gravity", "base", "ethereum", "abstract"]);
+    const c = officialSourceCoverage(["gravity", "base", "ethereum", "cronos_zkevm"]);
     expect(c).toEqual({ monitored: 4, withOfficialSource: 2, ratio: 0.5 });
   });
 });

@@ -311,7 +311,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
       // Fire-and-forget: history persistence must not add latency to the response path.
       prisma.walletScan.create({ data: { userId: req.user.id, address: parsedAddress.data, chains: requestedChains, totalEur: cleanTotalEur, tokenCount: chains.reduce((sum, c) => sum + c.totals.tokenCount, 0), result: result as never } })
         .catch((err) => { console.error("walletScan.create failed:", (err as Error).message); });
-      void awardScanQuests(prisma, req.user.id, [{ address: parsedAddress.data, scannedChains: chains.filter(isScannedChain).length }]);
+      void awardScanQuests(prisma, req.user.id, [{ address: parsedAddress.data, scannedChainKeys: chains.filter(isScannedChain).map((c) => c.chainKey) }]);
     }
 
     return result;
@@ -615,7 +615,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
       });
     }
 
-    if (req.user) void awardScanQuests(prisma, req.user.id, walletResults.map((wallet) => ({ address: wallet.address, scannedChains: wallet.chains.filter(isScannedChain).length })));
+    if (req.user) void awardScanQuests(prisma, req.user.id, walletResults.map((wallet) => ({ address: wallet.address, scannedChainKeys: wallet.chains.filter(isScannedChain).map((c) => c.chainKey) })));
     return { wallets: walletResults, generatedAt: new Date().toISOString() };
   });
 
@@ -733,7 +733,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const completed = progress.chains.filter((chain) => chain.status === "done").length;
     const errored = progress.chains.filter((chain) => chain.status === "error").length;
     console.log(`[scan] Job ${job.id}: ${completed} done, ${errored} error, ${progress.chains.length} total`);
-    if (job.userId) void awardScanQuests(prisma, job.userId, [{ address: job.address, scannedChains: completed }]);
+    if (job.userId) void awardScanQuests(prisma, job.userId, [{ address: job.address, scannedChainKeys: progress.chains.filter((chain) => chain.status === "done").map((chain) => chain.chainKey) }]);
     return { status: completed > 0 ? "done" : "error", progress };
   });
 

@@ -76,44 +76,53 @@ test("awardScanQuests never throws into the scan path", async () => {
   const original = console.error;
   console.error = (...args: unknown[]) => { errors.push(args); };
   try {
-    await assert.doesNotReject(awardScanQuests(failing, "u5", [{ address: "0xabc", scannedChains: 12 }]));
+    await assert.doesNotReject(awardScanQuests(failing, "u5", [{ address: "0xabc", scannedChainKeys: chainsN(12) }]));
   } finally {
     console.error = original;
   }
   assert.equal(errors.length, 2, "each earned quest is still tried when another fails");
 });
 
+const chainsN = (n: number) => Array.from({ length: n }, (_, i) => `CHAIN_${i}`);
 const A = "0x" + "a".repeat(40);
 const B = "0x" + "b".repeat(40);
 const C = "0x" + "c".repeat(40);
 
 test("scanQuestKeys: first_scan needs one scanned chain, nothing for an all-failed scan", () => {
-  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 0 }]), []);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(0) }]), []);
   assert.deepEqual(scanQuestKeys([]), []);
-  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 1 }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(1) }]), [FIRST_SCAN_QUEST_KEY]);
 });
 
 test("scanQuestKeys: Explorer needs 10 scanned chains on one wallet, not summed across wallets", () => {
-  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 9 }]), [FIRST_SCAN_QUEST_KEY]);
-  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 10 }]), [FIRST_SCAN_QUEST_KEY, EXPLORER_QUEST_KEY]);
-  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 5 }, { address: B, scannedChains: 5 }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(9) }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(10) }]), [FIRST_SCAN_QUEST_KEY, EXPLORER_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(5) }, { address: B, scannedChainKeys: chainsN(5) }]), [FIRST_SCAN_QUEST_KEY]);
 });
 
 test("scanQuestKeys: Multi-Wallet needs 3 distinct wallets with a scanned chain (EVM case ignored)", () => {
-  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 1 }, { address: B, scannedChains: 1 }, { address: C, scannedChains: 0 }]), [FIRST_SCAN_QUEST_KEY]);
-  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 1 }, { address: A.toUpperCase().replace("0X", "0x"), scannedChains: 1 }, { address: A, scannedChains: 1 }]), [FIRST_SCAN_QUEST_KEY]);
-  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 1 }, { address: B, scannedChains: 1 }, { address: C, scannedChains: 2 }]), [FIRST_SCAN_QUEST_KEY, MULTI_WALLET_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(1) }, { address: B, scannedChainKeys: chainsN(1) }, { address: C, scannedChainKeys: chainsN(0) }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(1) }, { address: A.toUpperCase().replace("0X", "0x"), scannedChainKeys: chainsN(1) }, { address: A, scannedChainKeys: chainsN(1) }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(1) }, { address: B, scannedChainKeys: chainsN(1) }, { address: C, scannedChainKeys: chainsN(2) }]), [FIRST_SCAN_QUEST_KEY, MULTI_WALLET_QUEST_KEY]);
   // Base58 reste sensible a la casse : deux adresses Solana qui ne different que par la casse sont distinctes.
-  assert.deepEqual(scanQuestKeys([{ address: "So1abc", scannedChains: 1 }, { address: "so1ABC", scannedChains: 1 }, { address: A, scannedChains: 1 }]), [FIRST_SCAN_QUEST_KEY, MULTI_WALLET_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: "So1abc", scannedChainKeys: chainsN(1) }, { address: "so1ABC", scannedChainKeys: chainsN(1) }, { address: A, scannedChainKeys: chainsN(1) }]), [FIRST_SCAN_QUEST_KEY, MULTI_WALLET_QUEST_KEY]);
 });
 
 test("awardScanQuests credits each earned quest once, even when replayed", async () => {
   const quests = { ...FIRST_SCAN, [EXPLORER_QUEST_KEY]: { id: "q-explorer", scoreReward: 50 }, [MULTI_WALLET_QUEST_KEY]: { id: "q-multi", scoreReward: 30 } };
   const { store, scores } = memoryStore(quests);
-  const wallets = [{ address: A, scannedChains: 10 }, { address: B, scannedChains: 1 }, { address: C, scannedChains: 1 }];
+  const wallets = [{ address: A, scannedChainKeys: chainsN(10) }, { address: B, scannedChainKeys: chainsN(1) }, { address: C, scannedChainKeys: chainsN(1) }];
   await awardScanQuests(store, "u6", wallets);
   await awardScanQuests(store, "u6", wallets);
   assert.equal(scores.get("u6"), 25 + 50 + 30);
+});
+
+test("scanQuestKeys: a chain repeated in the request counts once for Explorer (case ignored)", () => {
+  const repeated = Array.from({ length: 10 }, (_, i) => (i % 2 ? "base" : "BASE"));
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: repeated }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: [...chainsN(9), "CHAIN_0"] }]), [FIRST_SCAN_QUEST_KEY]);
+  // Le meme portefeuille repete dans un lot ne cumule pas non plus ses chaines au-dela des distinctes.
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChainKeys: chainsN(5) }, { address: A, scannedChainKeys: chainsN(5) }]), [FIRST_SCAN_QUEST_KEY]);
 });
 
 test("retired quests are daily_gm and whale_watch only", () => {

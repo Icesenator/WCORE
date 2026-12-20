@@ -39,7 +39,8 @@ export function isScannedChain(chain: { errors: readonly unknown[]; tokens: read
 // Criteres des quetes de scan (P2-GAM-QUEST-CRITERIA, 20/12/2026), tous verifies sur le resultat du scan
 // et attribues une seule fois par compte (contrainte unique userId/questId) :
 // - first_scan : au moins une chaine scannee (isScannedChain) ;
-// - scan_10_chains (« Explorer ») : au moins 10 chaines scannees pour un meme portefeuille dans une requete ;
+// - scan_10_chains (« Explorer ») : au moins 10 chaines DISTINCTES scannees pour un meme portefeuille dans une
+//   requete (une chaine repetee dans la demande ne compte qu'une fois) ;
 // - multi_wallet : au moins 3 portefeuilles distincts avec une chaine scannee dans une meme requete (lot).
 // daily_gm et whale_watch sont retirees : un GM rapporte deja ses points chaque jour (la quete le paierait
 // deux fois), et l'adresse scannee n'est pas prouvee appartenir au compte, donc un seuil de valeur se
@@ -53,7 +54,7 @@ export const RETIRED_QUEST_KEYS: ReadonlySet<string> = new Set(["daily_gm", "wha
 
 export interface ScannedWallet {
   address: string;
-  scannedChains: number;
+  scannedChainKeys: readonly string[];
 }
 
 // Une adresse EVM ne depend pas de la casse ; les autres formats (base58, bech32) restent tels quels.
@@ -62,16 +63,20 @@ function walletIdentity(address: string): string {
 }
 
 export function scanQuestKeys(wallets: readonly ScannedWallet[]): string[] {
-  const best = new Map<string, number>();
+  // validateChains met les cles en majuscules sans dedoublonner, et getChain ne connait aucun alias :
+  // la cle en majuscules suffit a identifier une chaine.
+  const chainsByWallet = new Map<string, Set<string>>();
   for (const w of wallets) {
-    if (w.scannedChains <= 0) continue;
+    if (w.scannedChainKeys.length === 0) continue;
     const id = walletIdentity(w.address);
-    best.set(id, Math.max(best.get(id) ?? 0, w.scannedChains));
+    const set = chainsByWallet.get(id) ?? new Set<string>();
+    for (const key of w.scannedChainKeys) set.add(key.toUpperCase());
+    chainsByWallet.set(id, set);
   }
-  if (best.size === 0) return [];
+  if (chainsByWallet.size === 0) return [];
   const keys = [FIRST_SCAN_QUEST_KEY];
-  if (Math.max(...best.values()) >= EXPLORER_MIN_CHAINS) keys.push(EXPLORER_QUEST_KEY);
-  if (best.size >= MULTI_WALLET_MIN_WALLETS) keys.push(MULTI_WALLET_QUEST_KEY);
+  if (Math.max(...[...chainsByWallet.values()].map((s) => s.size)) >= EXPLORER_MIN_CHAINS) keys.push(EXPLORER_QUEST_KEY);
+  if (chainsByWallet.size >= MULTI_WALLET_MIN_WALLETS) keys.push(MULTI_WALLET_QUEST_KEY);
   return keys;
 }
 

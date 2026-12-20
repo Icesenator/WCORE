@@ -52,7 +52,7 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
     ],
     feesAndRisks: [
       { fr: "Depuis le 15 décembre 2026, le hub indique un mode limité : l'ETH passe par le bridge natif, l'USDC et le PENGU par Stargate. La date de l'arrêt final n'est pas encore annoncée.", en: "Since 15 December 2026 the hub shows limited operational mode: ETH goes through the native bridge, USDC and PENGU through Stargate. The final shutdown date is not yet announced.", sourceIds: ["hub"] },
-      { fr: "Le hub n'indique ni frais ni montant minimum, et aucune instruction propre aux applications n'y est encore publiée.", en: "The hub states no fees or minimum amount, and no app-specific instructions are published there yet.", sourceIds: ["hub"] },
+      { fr: "Le hub n'indique ni frais ni montant minimum. Pour un actif autre que l'ETH, l'USDC ou le PENGU, ouvrir sa rubrique « All Project Specific Instructions » (un seul projet listé le 20/12 : MYRIAD) ; un actif sans instruction relève de son projet.", en: "The hub states no fees or minimum amount. For an asset other than ETH, USDC or PENGU, open its “All Project Specific Instructions” section (one project listed on 20 Dec: MYRIAD); an asset without instructions is up to its own project.", sourceIds: ["hub"] },
     ],
     sources: {
       hub: { url: "https://migrate.abs.xyz/", publisher: "Abstract (Migration Hub officiel)", publisherEn: "Abstract (official Migration Hub)", official: true, retrievedAt: READ_20261220 },

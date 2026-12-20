@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { PrismaClient, Prisma } from "@wcore/db";
+import { RETIRED_QUEST_KEYS } from "./quest-award.js";
 
 export async function registerLeaderboardRoutes(
   app: FastifyInstance,
@@ -107,7 +108,8 @@ export async function registerLeaderboardRoutes(
   });
 
   app.get("/api/quests", async (req) => {
-    const quests = await prisma.quest.findMany({ orderBy: { key: "asc" } });
+    // Les quetes retirees (quest-award.ts) ne s'attribuent plus : la liste publique les cache.
+    const quests = (await prisma.quest.findMany({ orderBy: { key: "asc" } })).filter((q: { key: string }) => !RETIRED_QUEST_KEYS.has(q.key));
     if (!req.user) return { quests: quests.map((q: Record<string, unknown>) => ({ ...q, completed: false })) };
 
     const completions = await prisma.userQuest.findMany({

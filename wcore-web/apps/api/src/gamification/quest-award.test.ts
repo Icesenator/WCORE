@@ -2,7 +2,7 @@
 // Base en memoire : la contrainte unique (userId, questId) est simulee par un Set, comme skipDuplicates en Postgres.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { awardFirstScanQuest, awardQuestOnce, FIRST_SCAN_QUEST_KEY, isScannedChain } from "./quest-award.js";
+import { awardQuestOnce, awardScanQuests, EXPLORER_QUEST_KEY, FIRST_SCAN_QUEST_KEY, isScannedChain, MULTI_WALLET_QUEST_KEY, RETIRED_QUEST_KEYS, scanQuestKeys } from "./quest-award.js";
 
 test("isScannedChain: an empty wallet scanned cleanly counts, a chain with only errors does not", () => {
   assert.equal(isScannedChain({ errors: [], tokens: [] }), true, "empty wallet, no error");
@@ -70,15 +70,52 @@ test("an unseeded quest awards nothing", async () => {
   assert.equal(scores.size, 0);
 });
 
-test("awardFirstScanQuest never throws into the scan path", async () => {
+test("awardScanQuests never throws into the scan path", async () => {
   const failing = { $transaction: async () => { throw new Error("db down"); } } as never;
   const errors: unknown[] = [];
   const original = console.error;
   console.error = (...args: unknown[]) => { errors.push(args); };
   try {
-    await assert.doesNotReject(awardFirstScanQuest(failing, "u5"));
+    await assert.doesNotReject(awardScanQuests(failing, "u5", [{ address: "0xabc", scannedChains: 12 }]));
   } finally {
     console.error = original;
   }
-  assert.equal(errors.length, 1);
+  assert.equal(errors.length, 2, "each earned quest is still tried when another fails");
+});
+
+const A = "0x" + "a".repeat(40);
+const B = "0x" + "b".repeat(40);
+const C = "0x" + "c".repeat(40);
+
+test("scanQuestKeys: first_scan needs one scanned chain, nothing for an all-failed scan", () => {
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 0 }]), []);
+  assert.deepEqual(scanQuestKeys([]), []);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 1 }]), [FIRST_SCAN_QUEST_KEY]);
+});
+
+test("scanQuestKeys: Explorer needs 10 scanned chains on one wallet, not summed across wallets", () => {
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 9 }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 10 }]), [FIRST_SCAN_QUEST_KEY, EXPLORER_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 5 }, { address: B, scannedChains: 5 }]), [FIRST_SCAN_QUEST_KEY]);
+});
+
+test("scanQuestKeys: Multi-Wallet needs 3 distinct wallets with a scanned chain (EVM case ignored)", () => {
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 1 }, { address: B, scannedChains: 1 }, { address: C, scannedChains: 0 }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 1 }, { address: A.toUpperCase().replace("0X", "0x"), scannedChains: 1 }, { address: A, scannedChains: 1 }]), [FIRST_SCAN_QUEST_KEY]);
+  assert.deepEqual(scanQuestKeys([{ address: A, scannedChains: 1 }, { address: B, scannedChains: 1 }, { address: C, scannedChains: 2 }]), [FIRST_SCAN_QUEST_KEY, MULTI_WALLET_QUEST_KEY]);
+  // Base58 reste sensible a la casse : deux adresses Solana qui ne different que par la casse sont distinctes.
+  assert.deepEqual(scanQuestKeys([{ address: "So1abc", scannedChains: 1 }, { address: "so1ABC", scannedChains: 1 }, { address: A, scannedChains: 1 }]), [FIRST_SCAN_QUEST_KEY, MULTI_WALLET_QUEST_KEY]);
+});
+
+test("awardScanQuests credits each earned quest once, even when replayed", async () => {
+  const quests = { ...FIRST_SCAN, [EXPLORER_QUEST_KEY]: { id: "q-explorer", scoreReward: 50 }, [MULTI_WALLET_QUEST_KEY]: { id: "q-multi", scoreReward: 30 } };
+  const { store, scores } = memoryStore(quests);
+  const wallets = [{ address: A, scannedChains: 10 }, { address: B, scannedChains: 1 }, { address: C, scannedChains: 1 }];
+  await awardScanQuests(store, "u6", wallets);
+  await awardScanQuests(store, "u6", wallets);
+  assert.equal(scores.get("u6"), 25 + 50 + 30);
+});
+
+test("retired quests are daily_gm and whale_watch only", () => {
+  assert.deepEqual([...RETIRED_QUEST_KEYS].sort(), ["daily_gm", "whale_watch"]);
 });

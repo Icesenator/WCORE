@@ -79,6 +79,16 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(d.added.map((x) => x.id)).toEqual([a.id]);
     expect(d.resolved).toEqual([old.id]);
   });
+  it("IOTA EVM : retrait seul jusqu'au 31/01/2027 (jour approximatif), source officielle", () => {
+    const r = get("iota_evm");
+    expect(r.chainId).toBe(8822);
+    const a = evaluateChain(r, pos("IOTA"), Date.parse("2026-12-20T17:00:00Z"))!;
+    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(a.severity).toBe("P2");
+    expect(a.actionByMs).toBe(Date.parse("2027-01-31T00:00:00Z"));
+    expect(a.deadlineApproximate).toBe(true);
+    expect(a.officialSourceUrls).toEqual(["https://blog.iota.org/iota-evm-sunset/"]);
+  });
   it("fermeture sans date : seule une fiche WINDING_DOWN sans echeance garde la sortie ouverte (RETIRED sans echeance = fonds bloques)", () => {
     const base = VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "abstract")!;
     expect(evaluateChain({ ...base, status: "RETIRED" }, pos("ETH"), NOW)!.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");

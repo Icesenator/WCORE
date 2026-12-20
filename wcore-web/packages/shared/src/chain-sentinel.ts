@@ -529,6 +529,27 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     recoveryNoteEn: "CYBER on Cyber L2 (snapshot of 2026-12-09, block 41,678,300): 1:1 claim on BNB Chain open from 2026-12-11 to 2027-12-11, nothing to do on Cyber L2. ETH, WETH, USDT, USDC, ALT: a withdrawal already started and still pending at the halt will be completed by Cyber, expected around 2027-01-15; whatever was not withdrawn will be claimable on Ethereum (cyber.co/l2-migration/recovery) from 2027-01-15 to 2028-01-15.",
     lastVerifiedAt: "2026-12-12T16:00:00Z",
   },
+  {
+    chainKey: "iota_evm",
+    chainId: 8822,
+    name: "IOTA EVM",
+    status: "WINDING_DOWN",
+    // 2026-12-20 (signal WCORE CM, blog officiel relu) : apres deux exploits (5-6/12), reseau relance le 18/12 en mode retrait seul
+    // (depots et nouveaux contrats desactives) ; arret definitif annonce le 31/01/2027, heure non precisee : debut de journee UTC
+    // retenu (lecture la plus prudente). Retrait vers la couche 1 par un contrat de reclamation controle, minimum 10 IOTA.
+    deadlines: [
+      { kind: "WITHDRAW_LAST", at: "2027-01-31T00:00:00Z", sourceIds: ["iota-blog-sunset"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-01-31T00:00:00Z", sourceIds: ["iota-blog-sunset"], approximate: true },
+    ],
+    sources: {
+      "iota-blog-sunset": { url: "https://blog.iota.org/iota-evm-sunset/", publisher: "IOTA Foundation (blog officiel)", publisherEn: "IOTA Foundation (official blog)", official: true, retrievedAt: "2026-12-20T16:40:00Z" },
+    },
+    // Le blog ne decrit aucune recuperation apres l'arret : inconnu.
+    recoveryAfterShutdown: "UNKNOWN",
+    recoveryNote: "Mode retrait seul depuis le 18/12/2026 (dépôts et nouveaux contrats désactivés). Retrait vers la couche 1 par un contrat de réclamation contrôlé, minimum 10 IOTA. Le blog annonce que les pertes des deux exploits de décembre seront couvertes.",
+    recoveryNoteEn: "Withdrawal-only mode since 18 Dec 2026 (deposits and new contracts disabled). Withdrawals to Layer 1 go through a gated claim contract, minimum 10 IOTA. The blog says losses from the two December exploits will be covered.",
+    lastVerifiedAt: "2026-12-20T16:40:00Z",
+  },
 ];
 
 // ---------------------------------------------------------------------------

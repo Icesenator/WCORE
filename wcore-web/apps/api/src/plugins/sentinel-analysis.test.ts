@@ -116,6 +116,8 @@ describe("collecteur : traitement automatique de bout en bout", () => {
   const URL_ = "https://migrate.abs.xyz/";
   const fetchFrom = (text: string) => async () => ({ status: 200, text });
   test("changement => proposition AUTO_PUBLISHED analysee, snapshot conserve, aucun compteur d'attente, bandeau public", async () => {
+    // Apres la derniere verification de la fiche Abstract (20/12/2026) : un changement plus ancien n'est plus affiche.
+    const NOW = Date.parse("2026-12-21T00:00:00Z");
     const store = new MemoryCacheStore();
     const run = (text: string, at: number) => runSentinelCheck({ store, fetchText: async (u) => (u === URL_ ? { status: 200, text } : { status: 404, text: "" }), now: () => at, watchSources: [] });
     await run(page("Welcome", "Docs"), NOW);

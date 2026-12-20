@@ -99,18 +99,17 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainId: 2741,
     name: "Abstract",
     status: "WINDING_DOWN",
-    // Heure non precisee par la source : debut de journee UTC retenu (lecture la plus prudente).
-    deadlines: [
-      { kind: "WITHDRAW_LAST", at: "2026-12-15T00:00:00Z", sourceIds: ["abs-migrate"] },
-      { kind: "NETWORK_SHUTDOWN", at: "2026-12-15T00:00:00Z", sourceIds: ["abs-migrate"] },
-    ],
+    // Mode limite depuis le 15/12/2026 17:00 UTC (relu le 20/12) : la sortie reste ouverte, l'arret final n'a pas encore de date.
+    // Aucune echeance datee tant qu'elle n'est pas annoncee (les dates du 15/12 affichaient « depassee » a tort).
+    deadlines: [],
     sources: {
-      "abs-migrate": { url: "https://migrate.abs.xyz/", publisher: "Abstract (Migration Hub officiel)", publisherEn: "Abstract (official Migration Hub)", official: true, retrievedAt: "2026-11-07T12:25:00Z" },
+      "abs-migrate": { url: "https://migrate.abs.xyz/", publisher: "Abstract (Migration Hub officiel)", publisherEn: "Abstract (official Migration Hub)", official: true, retrievedAt: "2026-12-20T13:45:00Z" },
+      "abs-x-limited": { url: "https://x.com/AbstractChain/status/2132610390798590071", publisher: "@AbstractChain (compte officiel)", publisherEn: "@AbstractChain (official account)", official: true, retrievedAt: "2026-12-20T13:45:00Z" },
     },
     recoveryAfterShutdown: "NOT_AVAILABLE",
-    recoveryNote: "« Any users that do not migrate their assets by this date will lose access to their funds » ; bridge natif ~3 h.",
-    recoveryNoteEn: "“Any users that do not migrate their assets by this date will lose access to their funds”; native bridge takes about 3 h.",
-    lastVerifiedAt: "2026-11-07T12:25:00Z",
+    recoveryNote: "Mode limité depuis le 15/12 à 17:00 UTC. Le pont natif (ETH) et Stargate (USDC, PENGU) restent ouverts jusqu'à un arrêt final dont la date n'est pas encore annoncée. Autres actifs : voir chaque projet.",
+    recoveryNoteEn: "Limited operational mode since 15 Dec 17:00 UTC. The native bridge (ETH) and Stargate (USDC, PENGU) stay open until a final shutdown whose date is not yet announced. Other assets: see each project.",
+    lastVerifiedAt: "2026-12-20T13:45:00Z",
   },
   {
     chainKey: "cronos_zkevm",
@@ -706,6 +705,10 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
     return { ...base, id: alertId(rec.chainKey, code, actionByMs), code, severity, actionByMs, countdownMs: actionByMs === null ? null : actionByMs - nowMs };
   };
   if (bd && !bd.verified) return mk("UNVERIFIED_ANNOUNCEMENT", exposure === "ZERO_ATTESTED" ? "P2" : "P1");
+  // Fermeture annoncee sans date (mode limite, par exemple) : la sortie reste ouverte, ce n'est pas une echeance passee.
+  if (!bd && rec.status === "WINDING_DOWN" && rec.deadlines.length === 0) {
+    return exposure === "ZERO_ATTESTED" ? mk("RETIRED_NO_EXPOSURE", "P2") : mk("ACTION_REQUIRED_BEFORE_DEADLINE", "P1");
+  }
   const passed = !bd || bd.actionByMs <= nowMs;
   if (passed) {
     if (rec.recoveryAfterShutdown === "AVAILABLE" && exposure !== "ZERO_ATTESTED") {

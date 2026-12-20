@@ -47,10 +47,10 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
     steps: [
       { fr: "Connecter au Migration Hub le portefeuille qui détient les fonds sur Abstract.", en: "Connect the wallet holding the funds on Abstract to the Migration Hub.", sourceIds: ["hub"] },
       { fr: "Sortir les fonds d'Abstract par le Migration Hub ou par le bridge natif (native-bridge.abs.xyz) ; le hub liste aussi Stargate, Relay et Jumper comme bridges alternatifs.", en: "Move the funds off Abstract through the Migration Hub or the native bridge (native-bridge.abs.xyz); the hub also lists Stargate, Relay and Jumper as alternative bridges.", sourceIds: ["hub"] },
-      { fr: "Le faire sans attendre : le hub conseille de migrer « at your earliest convenience ».", en: "Do it without waiting: the hub advises migrating “at your earliest convenience”.", sourceIds: ["hub"] },
+      { fr: "Le faire sans attendre : la chaîne est en mode limité et ne restera opérationnelle que pour une durée limitée.", en: "Do it without waiting: the chain is in limited operational mode and will only stay operational for a limited time.", sourceIds: ["hub"] },
     ],
     feesAndRisks: [
-      { fr: "Selon le hub, les fonds non migrés avant le 15 décembre 2026 seraient perdus (« will lose access to their funds »).", en: "According to the hub, funds not migrated by 15 December 2026 would be lost (“will lose access to their funds”).", sourceIds: ["hub"] },
+      { fr: "Depuis le 15 décembre 2026, le hub indique un mode limité : l'ETH passe par le bridge natif, l'USDC et le PENGU par Stargate. La date de l'arrêt final n'est pas encore annoncée.", en: "Since 15 December 2026 the hub shows limited operational mode: ETH goes through the native bridge, USDC and PENGU through Stargate. The final shutdown date is not yet announced.", sourceIds: ["hub"] },
       { fr: "Le hub n'indique ni frais ni montant minimum, et aucune instruction propre aux applications n'y est encore publiée.", en: "The hub states no fees or minimum amount, and no app-specific instructions are published there yet.", sourceIds: ["hub"] },
     ],
     sources: {

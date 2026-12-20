@@ -3,7 +3,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import Fastify, { type FastifyRequest } from "fastify";
 import { MemoryCacheStore } from "@wcore/core";
-import type { ExposureInput } from "@wcore/shared";
+import type { ChainLifecycleRecord, ExposureInput } from "@wcore/shared";
 import { sentinelPlugin, runSentinelCheck, loadRegistry, SENTINEL_KEYS, type SentinelFetch } from "./sentinel.js";
 
 const NOW = Date.parse("2026-11-07T12:00:00Z");
@@ -232,7 +232,7 @@ describe("routes", () => {
     await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2" } }), now: () => NOW + H });
     const pid = encodeURIComponent(((await store.get<{ id: string }[]>(SENTINEL_KEYS.proposals)) || [])[0]!.id);
     const abs = structuredClone((await loadRegistry(store)).records.find((r) => r.chainKey === "abstract")!);
-    abs.deadlines = abs.deadlines.map((d) => ({ ...d, at: "2026-12-10T00:00:00Z" }));
+    abs.deadlines = absDates("2026-12-10T00:00:00Z");
     await app.inject({ method: "POST", url: `/api/admin/sentinel/proposals/${pid}`, headers: { "x-admin": "yes" }, payload: { decision: "APPROVED", record: abs } });
     const b = (await app.inject({ method: "GET", url: "/api/sentinel/alerts", headers: { "x-user": "u4" } })).json() as { changes: { added: number; deadlineChanged: number } };
     assert.equal(b.changes.deadlineChanged, 1);
@@ -244,6 +244,11 @@ describe("routes", () => {
     assert.doesNotMatch(routes, /sign|transfer|bridge|swap|withdraw|unstake/i);
   });
 });
+
+// Abstract n'a plus d'echeance datee (mode limite, 20/12/2026) : les tests d'approbation lui donnent des dates validees.
+function absDates(at: string): ChainLifecycleRecord["deadlines"] {
+  return [{ kind: "WITHDRAW_LAST", at, sourceIds: ["abs-migrate"] }, { kind: "NETWORK_SHUTDOWN", at, sourceIds: ["abs-migrate"] }];
+}
 
 test("a saved registry gets the embedded English texts only where the French text is unchanged", async () => {
   const { withEmbeddedTranslations } = await import("./sentinel.js");
@@ -272,7 +277,7 @@ test("a saved registry receives the chains added later to the embedded registry,
   const { withEmbeddedAdditions } = await import("./sentinel.js");
   const { VERIFIED_LIFECYCLE_REGISTRY } = await import("@wcore/shared");
   const abstract = structuredClone(VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "abstract")!);
-  abstract.deadlines = abstract.deadlines.map((d) => ({ ...d, at: "2026-12-20T00:00:00Z" }));
+  abstract.deadlines = absDates("2026-12-20T00:00:00Z");
   const saved = [abstract];
 
   const merged = withEmbeddedAdditions(saved);
@@ -345,7 +350,7 @@ test("approving a proposal saves only validated records: embedded ones keep foll
   await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2" } }), now: () => NOW + H });
   const pid = encodeURIComponent(((await store.get<{ id: string }[]>(SENTINEL_KEYS.proposals)) || [])[0]!.id);
   const abs = structuredClone((await loadRegistry(store)).records.find((r) => r.chainKey === "abstract")!);
-  abs.deadlines = abs.deadlines.map((d) => ({ ...d, at: "2026-12-20T00:00:00Z" }));
+  abs.deadlines = absDates("2026-12-20T00:00:00Z");
   const ok = await app.inject({ method: "POST", url: `/api/admin/sentinel/proposals/${pid}`, headers: { "x-admin": "yes" }, payload: { decision: "APPROVED", record: abs } });
   assert.equal(ok.statusCode, 200);
 
@@ -360,7 +365,7 @@ test("approving a proposal saves only validated records: embedded ones keep foll
   // A second approval keeps the first validated record and adds nothing else.
   await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v3" } }), now: () => NOW + 2 * H });
   const pending = ((await store.get<{ id: string; status: string }[]>(SENTINEL_KEYS.proposals)) || []).find((p) => p.status === "AUTO_PUBLISHED")!;
-  abs.deadlines = abs.deadlines.map((d) => ({ ...d, at: "2026-12-21T00:00:00Z" }));
+  abs.deadlines = absDates("2026-12-21T00:00:00Z");
   await app.inject({ method: "POST", url: `/api/admin/sentinel/proposals/${encodeURIComponent(pending.id)}`, headers: { "x-admin": "yes" }, payload: { decision: "APPROVED", record: abs } });
   const saved2 = (await store.get<{ version: number; records: { chainKey: string; deadlines: { at: string }[] }[] }>(SENTINEL_KEYS.registry))!;
   assert.deepEqual(saved2.records.map((r) => r.chainKey), ["abstract"]);

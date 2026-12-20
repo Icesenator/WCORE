@@ -185,3 +185,12 @@ test("walletSentinelExposure : natif à solde nul = aucune alerte, même compté
   assert.equal(View.walletSentinelExposure([h(10, null)], null).length, 0);
   assert.equal(View.walletSentinelExposure([h(10, null)], [chain({ status: "ACTIVE" })]).length, 0);
 });
+
+test("alertGroup keeps an unacknowledged personal P1 out of the folded group", () => {
+  const closedChain = { deadlines: [{ kind: "NETWORK_SHUTDOWN", at: "2026-11-04T00:00:00Z" }], recoveryAfterShutdown: "NONE" } as unknown as Parameters<typeof View.alertGroup>[1];
+  const a = { code: "EXPOSURE_UNKNOWN_AFTER_SHUTDOWN", severity: "P1", actionByMs: Date.parse("2026-11-04T00:00:00Z") } as const;
+  const now = Date.parse("2026-12-20T00:00:00Z");
+  assert.equal(View.alertGroup(a, closedChain, now), "closed");
+  assert.equal(View.alertGroup({ ...a, acknowledged: true }, closedChain, now), "closed");
+  assert.equal(View.alertGroup({ ...a, acknowledged: false }, closedChain, now), "now");
+});

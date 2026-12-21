@@ -72,6 +72,17 @@ export function withdrawBlockedMessage(value: string, _symbol: string, language:
   return language === "fr" ? "Rien à retirer" : "Nothing to withdraw";
 }
 
+/**
+ * A click that cannot read the balance on-chain (no wallet, wrong network, RPC down) used to return
+ * silently, so a contract whose server balance was unreadable looked like "nothing to withdraw".
+ * P3-REL-SENTINEL-SUITES (1), 21/12/2026.
+ */
+export function balanceUnreadableMessage(language: string): string {
+  return language === "fr"
+    ? "Solde illisible : connectez votre portefeuille sur le bon réseau puis réessayez."
+    : "Balance unreadable: connect your wallet on the right network and try again.";
+}
+
 export function getGmContractChainId(chainKey: string): number | undefined {
   const normalized = chainKey.trim().toLowerCase();
   return getFactory(normalized)?.chainId ?? LEGACY_GM_CHAIN_IDS[normalized];

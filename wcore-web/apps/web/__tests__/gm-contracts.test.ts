@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { getGmContractChainId, hasWithdrawableBalance, withdrawBlockedMessage } from "../hooks/useGmContracts";
+import { balanceUnreadableMessage, getGmContractChainId, hasWithdrawableBalance, withdrawBlockedMessage } from "../hooks/useGmContracts";
 import { getGmChainId } from "../hooks/useOnChainGm";
 
 describe("GM contract helpers", () => {
@@ -50,5 +50,14 @@ describe("GM contract helpers", () => {
     // The button must show that message rather than returning silently.
     const source = readFileSync(new URL("../components/GmWithdrawButton.tsx", import.meta.url), "utf8");
     assert.match(source, /const blocked = withdrawBlockedMessage\(refreshed, symbol, language\);\s*if \(blocked\) \{ setError\(blocked\); return; \}/);
+  });
+});
+
+describe("unreadable balance", () => {
+  test("says so instead of returning silently, in both languages", () => {
+    assert.match(balanceUnreadableMessage("fr"), /Solde illisible/);
+    assert.match(balanceUnreadableMessage("en"), /Balance unreadable/);
+    const source = readFileSync(new URL("../components/GmWithdrawButton.tsx", import.meta.url), "utf8");
+    assert.match(source, /if \(refreshed == null\) \{ setError\(\(e\) => e \|\| balanceUnreadableMessage\(language\)\); return; \}/);
   });
 });

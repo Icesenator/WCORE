@@ -1,0 +1,108 @@
+// Run: node --import tsx --test apps/api/src/gamification/gm-my-contracts-route.test.ts
+// P3-REL-SENTINEL-SUITES (point 3) : le parcours de retrait passe par la vraie route /api/gm/my-contracts,
+// avec une base et des lectures de solde simulées, pas seulement par les fonctions pures.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import Fastify from "fastify";
+import { registerGmContractsRoutes } from "./gm-contracts.js";
+
+const OWNER_EVM = "0x00000000000000000000000000000000000000aa";
+const USER = "0x1000000000000000000000000000000000000001";
+const C1 = "0x2000000000000000000000000000000000000001";
+const C2 = "0x2000000000000000000000000000000000000002";
+
+type Row = { id: string; chainKey: string; contractAddress: string; createdAt: Date; creatorAddress?: string | null };
+
+async function buildApp(opts: { userAddress: string; owned: Row[]; all?: Row[]; balances: Record<string, { creatorBalance: string; platformBalance: string }>; batchCalls?: string[] }) {
+  const prisma = {
+    user: { findUnique: async () => ({ address: opts.userAddress }) },
+    gmContract: {
+      findMany: async (args: { where?: unknown }) => (args?.where ? opts.owned : opts.all ?? []),
+    },
+  };
+  const app = Fastify();
+  app.addHook("onRequest", async (req) => { (req as unknown as { user: { id: string } }).user = { id: "u1" }; });
+  await registerGmContractsRoutes(app, prisma as never, {
+    prisma: prisma as never,
+    getChainRpcs: () => undefined,
+    rpcFetch: async () => ({}),
+    FACTORIES: {},
+    CONTRACT_DEPLOYED_EVENT: "0x00",
+    extractDeployedContractAddresses: () => [],
+    readGmContractBalances: async () => ({ creatorBalance: "0", platformBalance: "0" }),
+    readGmContractBalancesBatch: async (chainKey, contracts) => {
+      opts.batchCalls?.push(chainKey);
+      const map = new Map<string, { creatorBalance: string; platformBalance: string }>();
+      for (const c of contracts) {
+        const b = opts.balances[c.contractAddress];
+        if (b) map.set(c.contractAddress, b);
+      }
+      return map;
+    },
+    PLATFORM_OWNER: { EVM: OWNER_EVM, SVM: "owner" },
+  } as never);
+  return app;
+}
+
+const at = new Date("2026-12-01T00:00:00Z");
+
+test("my-contracts: refuses an anonymous caller", async () => {
+  const app = Fastify();
+  await registerGmContractsRoutes(app, {} as never, { PLATFORM_OWNER: { EVM: OWNER_EVM, SVM: "o" } } as never);
+  const res = await app.inject({ method: "GET", url: "/api/gm/my-contracts" });
+  assert.equal(res.statusCode, 401);
+  await app.close();
+});
+
+test("my-contracts: a creator sees the tips left on their contracts, read once per chain", async () => {
+  const batchCalls: string[] = [];
+  const app = await buildApp({
+    userAddress: USER,
+    owned: [
+      { id: "a", chainKey: "base", contractAddress: C1, createdAt: at, creatorAddress: USER },
+      { id: "b", chainKey: "base", contractAddress: C2, createdAt: at, creatorAddress: USER },
+    ],
+    balances: { [C1]: { creatorBalance: "5000", platformBalance: "100" }, [C2]: { creatorBalance: "0", platformBalance: "0" } },
+    batchCalls,
+  });
+  const res = await app.inject({ method: "GET", url: "/api/gm/my-contracts" });
+  assert.equal(res.statusCode, 200);
+  const rows = res.json().contracts as Array<{ id: string; creatorBalance: string; platformBalance: string; role: string }>;
+  assert.equal(rows.length, 2);
+  const first = rows.find((r) => r.id === "a");
+  assert.equal(first?.creatorBalance, "5000");
+  assert.equal(first?.platformBalance, "0", "a creator never sees the platform share");
+  assert.deepEqual(batchCalls, ["base"], "one batched read per chain");
+  await app.close();
+});
+
+test("my-contracts: the platform owner only keeps rows that hold something to withdraw", async () => {
+  const app = await buildApp({
+    userAddress: OWNER_EVM,
+    owned: [],
+    all: [
+      { id: "full", chainKey: "base", contractAddress: C1, createdAt: at },
+      { id: "empty", chainKey: "base", contractAddress: C2, createdAt: at },
+    ],
+    balances: { [C1]: { creatorBalance: "0", platformBalance: "700" }, [C2]: { creatorBalance: "0", platformBalance: "0" } },
+  });
+  const res = await app.inject({ method: "GET", url: "/api/gm/my-contracts" });
+  const rows = res.json().contracts as Array<{ id: string; platformBalance: string; role: string }>;
+  assert.deepEqual(rows.map((r) => r.id), ["full"]);
+  assert.equal(rows[0]?.platformBalance, "700");
+  assert.equal(rows[0]?.role, "platform");
+  await app.close();
+});
+
+test("my-contracts: an unreadable balance comes back as 0 and the contract stays listed", async () => {
+  const app = await buildApp({
+    userAddress: USER,
+    owned: [{ id: "a", chainKey: "base", contractAddress: C1, createdAt: at, creatorAddress: USER }],
+    balances: {},
+  });
+  const res = await app.inject({ method: "GET", url: "/api/gm/my-contracts" });
+  const rows = res.json().contracts as Array<{ id: string; creatorBalance: string }>;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]?.creatorBalance, "0");
+  await app.close();
+});

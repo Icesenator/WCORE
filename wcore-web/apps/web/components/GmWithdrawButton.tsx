@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Logo } from "./Logo";
-import { type GmContractWithBalance, getNativeSymbol, hasWithdrawableBalance, weiToNative, withdrawBlockedMessage } from "@/hooks/useGmContracts";
+import { type GmContractWithBalance, getNativeSymbol, hasWithdrawableBalance, weiToNative, withdrawBlockedMessage, balanceUnreadableMessage } from "@/hooks/useGmContracts";
 import { usePreferences } from "./PreferencesProvider";
 import { getApiUrl } from "@/lib/api";
 import { getFactory } from "@wcore/shared";
@@ -194,7 +194,7 @@ export function GmWithdrawButton({
             // wallet can tell them apart — and submitting against an empty
             // contract just burns gas on a "nothing to withdraw" revert.
             const refreshed = await refreshBalanceViaMetaMask();
-            if (refreshed == null) return;
+            if (refreshed == null) { setError((e) => e || balanceUnreadableMessage(language)); return; }
             // Below the dust floor: say why nothing happens instead of returning silently.
             const blocked = withdrawBlockedMessage(refreshed, symbol, language);
             if (blocked) { setError(blocked); return; }

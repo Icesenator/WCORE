@@ -4,6 +4,7 @@
 
 import { test, describe, before, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { cacheKey } from "@wcore/shared";
 import { app, sharedCache } from "../src/server.js";
 import bs58 from "bs58";
 import { randomBytes } from "node:crypto";
@@ -43,6 +44,12 @@ describe("Redis Cache Integration — SVM & Cosmos", () => {
     // Verify the app and Redis are actually functional before running tests.
     const healthRes = await app.inject({ method: "GET", url: "/health" });
     assert.equal(healthRes.statusCode, 200, "app must be healthy before cache integration tests");
+    // These tests cover the cache, not the live EUR/USD cascade: with every source down for a
+    // few seconds the scan answers 503 and turned master red (22/12/2026).
+    const fxKey = cacheKey("fxEurUsd", {});
+    if (!(await sharedCache.get(fxKey))) {
+      await sharedCache.set(fxKey, { rate: 0.92, ts: Date.now(), sources: [] }, 60 * 60 * 1000);
+    }
   });
 
   // --- Solana (SVM) ---

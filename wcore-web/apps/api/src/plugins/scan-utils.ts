@@ -9,6 +9,9 @@ export interface TimeoutHandle<T> {
   cancel: () => void;
 }
 
+/** The search for new tokens fell short (explorer, or transfer logs refused by the nodes). */
+const TOKEN_SEARCH_ERROR = /^(explorer |\[logs\] |https?:\/\/\S+: )/;
+
 /**
  * What a finished chain scan means for that chain's circuit breaker.
  *
@@ -19,17 +22,19 @@ export interface TimeoutHandle<T> {
  *
  * A scan that reports errors yet still returned usable data is deliberately neither:
  * counting it as a failure would punish a partially degraded chain that is still
- * serving, and counting it as a success would hide a real problem.
+ * serving, and counting it as a success would hide a real problem. The same goes for an
+ * empty wallet whose only errors come from the search for new tokens: the chain answered.
  */
 export function chainCircuitOutcome(assets: {
   errors?: unknown[] | null;
   totalValueEur?: number | null;
   tokens?: unknown[] | null;
 }): "success" | "failure" | "degraded" {
-  const hasError = hasDegradingErrors(assets.errors);
+  const errors = assets.errors ?? [];
+  if (!hasDegradingErrors(errors)) return "success";
   const hasValue = (assets.totalValueEur ?? 0) > 0 || (assets.tokens ?? []).length > 0;
-  if (hasError) return hasValue ? "degraded" : "failure";
-  return "success";
+  const chainAnswered = hasValue || !hasDegradingErrors(errors.filter((error) => !TOKEN_SEARCH_ERROR.test(errorMessage(error))));
+  return chainAnswered ? "degraded" : "failure";
 }
 
 /** Applies {@link chainCircuitOutcome} to a breaker. */

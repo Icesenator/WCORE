@@ -349,6 +349,73 @@ test("getSvmWalletAssets does not call a token sold on an account list that is e
   assert.deepEqual(result.requestedTokens, [{ contract: HELD_MINT, status: "unknown", reason: "empty_uncorroborated" }]);
 });
 
+// A closed wallet: the list operator returns nothing, the other operators are asked for the requested
+// mint and its two possible accounts (SPL Token, Token-2022), in that order.
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const MINT_ACCOUNT = { data: { parsed: { type: "mint", info: { decimals: 6 } } } };
+const tokenAccount = (amount: string) => ({ data: { parsed: { type: "account", info: { mint: USDC, tokenAmount: { amount, decimals: 6 } } } } });
+async function readClosedWallet(second: (endpoint: string) => unknown, customTokens = [USDC]) {
+  const asked: string[] = [];
+  const rpc = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => ({ value: [] }),
+    getMultipleAccounts: (endpoint: string) => { asked.push(new URL(endpoint).hostname); return second(endpoint); },
+  });
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens });
+  return { result, asked };
+}
+
+test("getSvmWalletAssets says zero on an empty list once another operator finds no account for the mint", async () => {
+  const { result, asked } = await readClosedWallet(() => ({ value: [MINT_ACCOUNT, null, null] }));
+  assert.deepEqual(result.requestedTokens, [{ contract: USDC, status: "zero" }]);
+  assert.deepEqual(result.errors.filter((e) => e.startsWith("token accounts") || e.startsWith("[DEGRADED]")), []);
+  assert.equal(asked.length, 1);
+  assert.ok(!asked[0]!.endsWith("solana.com"), "the operator that served the list cannot confirm it");
+});
+
+test("getSvmWalletAssets keeps a token unknown when the confirmation is refused or cannot tell", async () => {
+  const cases: Array<[string, (endpoint: string) => unknown]> = [
+    ["refused", () => { throw new Error("HTTP 429"); }],
+    ["mint not found (wrong case, or a node without data)", () => ({ value: [null, null, null] })],
+    ["short answer", () => ({ value: [MINT_ACCOUNT] })],
+    ["account not decoded", () => ({ value: [MINT_ACCOUNT, { data: ["AAAA", "base64"] }, null] })],
+  ];
+  for (const [label, second] of cases) {
+    const { result } = await readClosedWallet(second);
+    assert.deepEqual(result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "empty_uncorroborated" }], label);
+  }
+});
+
+test("getSvmWalletAssets reports a disagreement when another operator still sees the token", async () => {
+  const { result } = await readClosedWallet(() => ({ value: [MINT_ACCOUNT, null, tokenAccount("5000000")] }));
+  assert.deepEqual(result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "sources_disagree" }]);
+  assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] token accounts:")), "the read is degraded");
+});
+
+test("getSvmWalletAssets never asks for more than ten accounts at once: publicnode refuses beyond", async () => {
+  const sizes: number[] = [];
+  const rpc = {
+    async call(_endpoint: string, method: string, params?: unknown[]) {
+      if (method === "getBalance") return { value: 0 };
+      if (method === "getTokenAccountsByOwner") return { value: [] };
+      if (method !== "getMultipleAccounts") throw new Error(method);
+      const addresses = params![0] as string[];
+      sizes.push(addresses.length);
+      return { value: addresses.map((_, i) => (i % 3 === 0 ? MINT_ACCOUNT : null)) };
+    },
+  };
+  const mints = [USDC, OWNER, HELD_MINT, SOLD_MINT, "HyU5k4ZKMkLNnbuZDAGvwxTXbxubAcdJNYcotAre2fBL"];
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: mints });
+  assert.ok(sizes.length > 1 && sizes.every((size) => size <= 10), `sizes ${sizes}`);
+  assert.equal(result.requestedTokens!.filter((t) => t.status === "zero").length, sizes.reduce((sum, size) => sum + size / 3, 0));
+});
+
+test("getSvmWalletAssets confirms each requested mint on its own", async () => {
+  const lost = USDC.toLowerCase();
+  const { result } = await readClosedWallet(() => ({ value: [MINT_ACCOUNT, tokenAccount("0"), null] }), [USDC, "0x0000000000000000000000000000000000000001", lost]);
+  assert.deepEqual(statusesOf(result), { [USDC]: "zero", [lost]: "unknown" });
+});
+
 test("getSvmWalletAssets keeps the empty cache for requests that hold no Solana mint", async () => {
   const cache = new MemoryCacheStore();
   let accountReads = 0;

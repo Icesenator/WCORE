@@ -69,7 +69,9 @@ test("fetchGoPlusVerdicts: one address that always fails does not hide the next 
     ? Promise.resolve(new Response("", { status: 500 }))
     : answer({ code: 1, message: "OK", result: {} })) as typeof fetch);
   try {
-    assert.deepEqual([...(await fetchGoPlusVerdicts(1, ADDRS)).answered], ADDRS.slice(1));
+    const m = await fetchGoPlusVerdicts(1, ADDRS);
+    assert.deepEqual([...m.answered], ADDRS.slice(1));
+    assert.deepEqual([...m.failed], ADDRS.slice(0, 1));
   } finally { restore(); }
 });
 

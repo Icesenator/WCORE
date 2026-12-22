@@ -57,9 +57,11 @@ const TOO_MANY_REQUESTS = 4029;
 /**
  * `answered`: the addresses GoPlus replied for, known to it or not. Only those may be stored as a miss:
  * a token it never looked at must be asked again, not trusted for a day.
+ * `failed`: those it was asked for and left without an answer; a spent quota says nothing of them.
  */
 export interface GoPlusFetchResult extends Map<string, GoPlusVerdict> {
   answered: Set<string>;
+  failed: Set<string>;
 }
 
 /** One address per call: since 2026-12-21 the free service answers only for the first of a list, silently. */
@@ -70,7 +72,8 @@ export async function fetchGoPlusVerdicts(
 ): Promise<GoPlusFetchResult> {
   const addresses = contracts.map((a) => a.toLowerCase());
   const answered = new Set<string>();
-  const verdicts: GoPlusFetchResult = Object.assign(new Map(addresses.map((a) => [a, UNAVAILABLE()] as const)), { answered });
+  const failed = new Set<string>();
+  const verdicts: GoPlusFetchResult = Object.assign(new Map(addresses.map((a) => [a, UNAVAILABLE()] as const)), { answered, failed });
   const deadline = Date.now() + (opts.timeBudgetMs ?? TIME_BUDGET_MS);
   let failures = 0;
   for (const address of addresses) {
@@ -81,7 +84,7 @@ export async function fetchGoPlusVerdicts(
       for (const a of addresses) answered.add(a);
       break;
     }
-    if (payload?.code !== OK) { failures += 1; continue; }
+    if (payload?.code !== OK) { failures += 1; failed.add(address); continue; }
     failures = 0;
     answered.add(address);
     const verdict = parseGoPlusResponse(payload).get(address);

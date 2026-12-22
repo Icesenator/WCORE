@@ -150,16 +150,168 @@ test("a token both providers know nothing about is left alone for a day on a GT 
     const stored = (upserts[0] as any).create as Row;
     const calls: string[] = [];
     globalThis.fetch = (async (url: string | URL) => { calls.push(String(url)); return new Response("", { status: 404 }); }) as typeof fetch;
-    const at = (hours: number) => ({ ...stored, updatedAt: new Date(Date.now() - hours * 3600_000) });
+    const at = (hours: number) => ({ ...stored, payload: { ...(stored.payload as object), gtAt: hoursAgo(hours).getTime() }, updatedAt: hoursAgo(hours) });
     await createScamEnrichmentLoader({ prisma: makePrisma([at(23)]).prisma })(8453, [ADDR]);
     assert.equal(calls.length, 0);
     await createScamEnrichmentLoader({ prisma: makePrisma([at(25)]).prisma })(8453, [ADDR]);
     assert.ok(calls.some((u) => u.includes("gopluslabs")) && calls.some((u) => u.includes("geckoterminal")));
-    // A « gt-miss » (GT had refused) becomes a settled miss once GT answers that it does not know the token.
-    const refused = makePrisma([{ ...at(1), source: "gt-miss", payload: {} }]);
-    await createScamEnrichmentLoader({ prisma: refused.prisma })(8453, [ADDR]);
-    assert.deepEqual((refused.upserts[0] as any).update, { verdict: "clean", source: "miss", payload: { gtUnknown: true } });
   } finally { globalThis.fetch = original; }
+});
+
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000);
+const TOKENS = ["1", "2", "3", "4", "5"].map((n) => `0xbbb${n.padStart(37, "0")}`);
+const [T1, T2, T3, T4, T5] = TOKENS as [string, string, string, string, string];
+
+/**
+ * Scans of Base over one table that keeps what they store. A provider answers `null` (nothing usable),
+ * « unknown », or its opinion; `asked` lists the tokens it was asked for, in order.
+ */
+function scansOf(rows: Array<Partial<Row> & { address: string }>, goPlus: (a: string) => object | "unknown" | null, gt: (a: string) => object | "unknown" | null, deps = {}) {
+  setFlag(true);
+  const table = new Map(rows.map((r) => [r.address, { chainId: 8453, verdict: "clean", ...r } as Row]));
+  const prisma = {
+    scamVerdict: {
+      findMany: async () => [...table.values()],
+      upsert: async ({ where, update, create }: any) => {
+        const row = table.get(where.chainId_address.address);
+        // Like Prisma's @updatedAt: dated of the write, unless a date is given.
+        table.set(where.chainId_address.address, row ? { ...row, updatedAt: new Date(), ...update } : { updatedAt: new Date(), ...create });
+      },
+    },
+  } as unknown as import("@wcore/db").PrismaClient;
+  const loader = createScamEnrichmentLoader({ prisma, ...deps });
+  const scan = async (addresses: string[]) => {
+    const asked = { goPlus: [] as string[], gt: [] as string[] };
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL) => {
+      const url = String(input);
+      const address = url.match(/0x[0-9a-f]{40}/)![0];
+      const isGt = url.includes("geckoterminal");
+      if (!url.includes("gopluslabs.com")) asked[isGt ? "gt" : "goPlus"].push(address);
+      const said = (isGt ? gt : goPlus)(address);
+      if (said === null) return new Response("", { status: 500 });
+      if (isGt) return said === "unknown" ? new Response("", { status: 404 }) : new Response(JSON.stringify({ data: { attributes: said } }));
+      return new Response(JSON.stringify({ code: 1, message: "OK", result: said === "unknown" ? {} : { [address]: said } }));
+    }) as typeof fetch;
+    try { return { verdicts: await loader(8453, addresses), asked }; } finally { globalThis.fetch = original; }
+  };
+  return { table, scan };
+}
+
+test("a row without GoPlus's own answer is asked again, and nothing else renews it", async () => {
+  // Stored from 21 to 22/12/2026, when GoPlus's list calls left most tokens unlooked at.
+  for (const [source, payload] of [["miss", {}], ["gt-miss", {}], ["miss", null], ["gt", { gt: { available: true, gtScore: 12 } }]] as const) {
+    const row = { address: T1, source, payload, updatedAt: hoursAgo(1) };
+    const silent = scansOf([row], () => null, () => "unknown");
+    const first = await silent.scan([T1]);
+    assert.deepEqual(first.asked.goPlus, [T1], source);
+    assert.deepEqual(silent.table.get(T1), { chainId: 8453, verdict: "clean", ...row }, `${source}: left as it was`);
+    assert.equal(first.verdicts.get(T1)?.gt?.gtScore, source === "gt" ? 12 : undefined);
+    const back = scansOf([row], () => ({ is_honeypot: "1" }), () => "unknown");
+    assert.equal((await back.scan([T1])).verdicts.get(T1)?.goPlus?.isHoneypot, true, source);
+    assert.equal(back.table.get(T1)?.source, source === "gt" ? "goplus+gt" : "goplus");
+  }
+});
+
+test("each provider's answer keeps its own date", async () => {
+  const month = 30 * 24;
+  // GeckoTerminal answering about a token does not make GoPlus's answer younger, whatever it says.
+  for (const [payload, gt, source] of [
+    [{ goPlusUnknown: true }, "unknown", "miss"],
+    [{ goPlusUnknown: true }, { gt_score: 12 }, "gt"],
+    [{ goPlus: HONEYPOT }, "unknown", "goplus"],
+    [{ goPlus: HONEYPOT }, { gt_score: 12 }, "goplus+gt"],
+  ] as const) {
+    const updatedAt = hoursAgo(23);
+    const { table, scan } = scansOf([{ address: T1, source: "goPlus" in payload ? "goplus" : "gt-miss", payload, updatedAt }], () => null, () => gt);
+    assert.deepEqual((await scan([T1])).asked, { goPlus: [], gt: [T1] }, source);
+    assert.equal(table.get(T1)?.source, source);
+    assert.deepEqual(table.get(T1)?.updatedAt, updatedAt, source);
+    assert.deepEqual((await scan([T1])).asked, { goPlus: [], gt: [] }, `${source}: settled for both`);
+  }
+  // « Unknown » lasts a day, an opinion a month; one provider's time does not run for the other.
+  for (const [payload, hours, asked] of [
+    [{ goPlus: HONEYPOT, gtAt: hoursAgo(23).getTime() }, 100, { goPlus: [], gt: [] }],
+    [{ goPlus: HONEYPOT, gtAt: hoursAgo(25).getTime() }, 100, { goPlus: [], gt: [T1] }],
+    [{ goPlus: HONEYPOT, gt: { available: true }, gtAt: hoursAgo(1).getTime() }, month + 1, { goPlus: [T1], gt: [] }],
+    [{ goPlusUnknown: true, gtAt: hoursAgo(1).getTime() }, 25, { goPlus: [T1], gt: [] }],
+    [{ goPlusUnknown: true, gt: { available: true }, gtAt: hoursAgo(1).getTime() }, 25, { goPlus: [T1], gt: [] }],
+  ] as const) {
+    const { scan } = scansOf([{ address: T1, source: "goplus", payload, updatedAt: hoursAgo(hours) }], () => "unknown", () => "unknown");
+    assert.deepEqual((await scan([T1])).asked, asked, JSON.stringify(payload));
+  }
+});
+
+test("an opinion past its time still counts until its provider answers again", async () => {
+  const old = { address: T1, verdict: "suspicious", source: "goplus+gt", payload: { goPlus: HONEYPOT, gt: { available: true, isHoneypot: true } }, updatedAt: hoursAgo(31 * 24) };
+  const silent = scansOf([old], () => null, () => null);
+  const { verdicts, asked } = await silent.scan([T1]);
+  assert.deepEqual(asked, { goPlus: [T1], gt: [T1] });
+  assert.deepEqual([verdicts.get(T1)?.goPlus?.isHoneypot, verdicts.get(T1)?.gt?.isHoneypot], [true, true]);
+  assert.deepEqual(silent.table.get(T1), { chainId: 8453, ...old });
+  // GoPlus answers, GeckoTerminal does not: its opinion stays, and is asked for again.
+  const half = scansOf([old], () => ({ is_honeypot: "0" }), () => null);
+  const after = await half.scan([T1]);
+  assert.deepEqual([after.verdicts.get(T1)?.goPlus?.isHoneypot, after.verdicts.get(T1)?.gt?.isHoneypot], [false, true]);
+  assert.deepEqual((await half.scan([T1])).asked, { goPlus: [], gt: [T1] });
+  // Both answer that they do not know it any more.
+  const gone = scansOf([old], () => "unknown", () => "unknown");
+  assert.equal((await gone.scan([T1])).verdicts.has(T1), false);
+  assert.equal(gone.table.get(T1)?.source, "miss");
+});
+
+test("tokens a provider never answers for do not hold the others back", async () => {
+  // GoPlus's pass stops after three failures in a row: at the head of the list, they hid the rest at every scan.
+  const some = scansOf([], (a) => ([T1, T2, T3].includes(a) ? null : "unknown"), () => "unknown");
+  assert.deepEqual((await some.scan(TOKENS)).asked.goPlus, [T1, T2, T3]);
+  assert.deepEqual((await some.scan(TOKENS)).asked.goPlus, [T4, T5, T1, T2, T3]);
+  assert.deepEqual([...some.table.keys()], [T4, T5]);
+  // None ever answered: each still gets its turn.
+  const none = scansOf([], () => null, () => "unknown");
+  const turns: string[][] = [];
+  for (let i = 0; i < 3; i++) turns.push((await none.scan(TOKENS)).asked.goPlus);
+  assert.deepEqual(turns, [[T1, T2, T3], [T4, T5, T1], [T2, T3, T4]]);
+  // Same order for GeckoTerminal, where one token without an answer can take the whole pass.
+  const gt = scansOf([], () => "unknown", (a) => (a === T1 ? null : "unknown"));
+  await gt.scan([T1, T2]);
+  assert.deepEqual((await gt.scan([T1, T2, T3])).asked.gt, [T3, T1]);
+});
+
+test("GeckoTerminal is asked in one pass for the tokens it alone misses and the new ones", async () => {
+  setFlag(true);
+  // Two passes each spent their retries on a refused quota, one after the other.
+  const { prisma } = makePrisma([{ chainId: 8453, address: T1, verdict: "clean", source: "goplus", payload: { goPlus: HONEYPOT }, updatedAt: hoursAgo(1) }]);
+  const original = globalThis.fetch;
+  const refused: string[] = [];
+  globalThis.fetch = (async (url: string | URL) => {
+    if (!String(url).includes("geckoterminal")) return new Response(JSON.stringify({ code: 1, message: "OK", result: {} }));
+    refused.push(String(url).match(/0x[0-9a-f]{40}/)![0]);
+    return new Response("", { status: 429 });
+  }) as typeof fetch;
+  try { await createScamEnrichmentLoader({ prisma })(8453, [T1, T2]); } finally { globalThis.fetch = original; }
+  assert.deepEqual([...new Set(refused)], [T1]);
+});
+
+test("a token whose bytecode there was no time to read is not stored as unknown", async (t) => {
+  const many = Array.from({ length: 10 }, (_, i) => `0xccc${String(i).padStart(37, "0")}`);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const read: string[] = [];
+  const { table, scan } = scansOf([], () => "unknown", () => "unknown", {
+    bytecodeFetcher: async (_chainId: number, address: string) => { if (read.push(address) === 8) t.mock.timers.tick(10_000); return null; },
+  });
+  await scan(many);
+  assert.deepEqual(read, many.slice(0, 8));
+  assert.deepEqual([...table.keys()], many.slice(0, 8));
+});
+
+test("a bytecode found harmless is not read again at every scan GoPlus stays silent for", async () => {
+  const read: string[] = [];
+  const { scan } = scansOf([], () => null, () => "unknown", {
+    bytecodeFetcher: async (_chainId: number, address: string) => { read.push(address); return address === T1 ? "ERC20: transfer to the zero address" : null; },
+  });
+  await scan([T1, T2]);
+  await scan([T1, T2]);
+  assert.deepEqual(read, [T1, T2, T2], "T2 gave nothing to read: it is tried again");
 });
 
 test("classifyMaliciousBytecode handles Solidity string split by opcode padding", async () => {
@@ -229,7 +381,8 @@ test("GT outage cannot cache a clean miss for 24h on a supported chain", async (
     } finally { globalThis.fetch = original; }
     assert.ok(gtCalls >= 1);
   }
-  // A legacy fresh miss from before the fix must retry GT rather than hide a honeypot.
+  // A legacy fresh miss from before the fix must retry GT rather than hide a honeypot. GoPlus is asked too:
+  // the row does not tell that it ever answered, and nothing is stored until it does.
   {
     const { prisma, upserts } = makePrisma([{ chainId: 480, address: ADDR, verdict: "clean", source: "miss", payload: null, updatedAt: new Date() }]);
     const original = globalThis.fetch;
@@ -237,14 +390,13 @@ test("GT outage cannot cache a clean miss for 24h on a supported chain", async (
       if (String(url).includes("geckoterminal")) {
         return new Response(JSON.stringify({ data: { attributes: { gt_score: 0, is_honeypot: true } } }), { status: 200 });
       }
-      throw new Error(`GoPlus must not refetch a fresh miss: ${url}`);
+      throw new Error("GoPlus down");
     }) as typeof fetch;
     try {
       const loader = createScamEnrichmentLoader({ prisma });
       const m = await loader(480, [ADDR]);
       assert.equal(m.get(ADDR)?.gt?.isHoneypot, true);
-      assert.equal(upserts.length, 1);
-      assert.equal((upserts[0] as any).update.source, "gt");
+      assert.equal(upserts.length, 0);
     } finally { globalThis.fetch = original; }
   }
 });

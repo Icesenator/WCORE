@@ -22,7 +22,6 @@ import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases, RequestedTo
 import type { WalletAssetPrice } from "./evm.js";
 import type { CacheStore } from "../cache/index.js";
 import { roundUnitPrice } from "../pricing/rounding.js";
-import { associatedTokenAddress } from "./svm-ata.js";
 
 const TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
@@ -300,7 +299,7 @@ export async function getSvmWalletAssets(
   const complete = errors.length === errorsBeforeAccounts;
   const heldMints = new Set(tokenAccounts.filter((ta) => rawAmountToBigInt(ta.amount) > 0n).map((ta) => ta.mint.toLowerCase()));
   const emptyCheck = complete && tokenAccounts.length === 0 && requestedMints.length > 0
-    ? await checkMintsElsewhere(rpc, [...endpoints].reverse().filter((e) => rpcOperator(e) !== rpcOperator(taResult.endpoint!)), address, requestedMints, opts.signal)
+    ? await checkMintsElsewhere(rpc, [...endpoints].reverse().filter((e) => rpcOperator(e) !== rpcOperator(taResult.endpoint!)), address, requestedMints, { cache, cachePrefix: `noacct:${key.toLowerCase()}:${address}`, signal: opts.signal })
     : undefined;
   if (emptyCheck?.held.size) errors.push("[DEGRADED] token accounts: another operator still sees a requested token");
   const requestedTokens: RequestedTokenStatus[] = requestedMints.map((contract) => {
@@ -492,7 +491,7 @@ async function readSvmTokenAccounts(
   for (const endpoint of endpoints) {
     // Stop walking the endpoint list once the caller has given up; the error below still says so.
     if (signal?.aborted) break;
-    const res = await tryReadTokenAccounts(rpc, endpoint, owner, TOKEN_PROGRAM_ID, signal);
+    const res = await tryReadTokenAccounts(rpc, endpoint, owner, { programId: TOKEN_PROGRAM_ID }, signal);
     if (res.failed) {
       reasons.push(res.reason ?? "error");
       continue;
@@ -500,7 +499,7 @@ async function readSvmTokenAccounts(
 
     // TOKEN-2022 is optional — most wallets have no Token-2022 accounts,
     // and some RPCs (e.g. publicnode) timeout on this call.
-    const res2022 = await tryReadTokenAccounts(rpc, endpoint, owner, TOKEN_2022_PROGRAM_ID, signal);
+    const res2022 = await tryReadTokenAccounts(rpc, endpoint, owner, { programId: TOKEN_2022_PROGRAM_ID }, signal);
     const items2022 = res2022.failed ? [] : res2022.items;
     if (res2022.failed) {
       errors.push(`token accounts: TOKEN-2022 skipped on ${endpoint.slice(0, 40)} (RPC failed)`);
@@ -518,7 +517,7 @@ async function tryReadTokenAccounts(
   rpc: RpcClient,
   endpoint: string,
   owner: string,
-  programId: string,
+  filter: { programId: string } | { mint: string },
   signal?: AbortSignal,
 ): Promise<{ items: SvmTokenAccount[]; failed: boolean; reason?: string; undecoded?: boolean }> {
   try {
@@ -532,7 +531,7 @@ async function tryReadTokenAccounts(
     }>(
       endpoint,
       "getTokenAccountsByOwner",
-      [owner, { programId }, { encoding: "jsonParsed" }],
+      [owner, filter, { encoding: "jsonParsed" }],
       { timeoutMs: 5000, signal },
     );
     if (!Array.isArray(res?.value)) return { items: [], failed: true, reason: "error" };
@@ -548,48 +547,51 @@ async function tryReadTokenAccounts(
   } catch (err) { return { items: [], failed: true, reason: rpcFailureReason(err) }; }
 }
 
-/** Three addresses per mint, and publicnode refuses getMultipleAccounts beyond ten. */
-const MINTS_PER_CHECK = 3;
+/** Never longer than the positive list kept in `ta:`, so a token seen since always wins over the proof. */
+const NO_ACCOUNT_TTL_MS = 86400_000;
+const MAX_MINT_CHECKS = 20;
+const MINT_CHECK_ROUNDS = 2;
+const MINT_CHECK_CONCURRENCY = 4;
 
 /**
- * Asks other operators, which refuse the by-owner list, for the associated accounts of these mints.
- * The mint itself is read too: when it is missing, the address is wrong or the node has no data, and
- * the absence of the accounts proves nothing. A token kept outside its associated account is not
- * seen here: this only backs a list that was already read empty.
+ * Asks operators other than the list's for every account this owner has for each mint, associated or
+ * not. They refuse the full list, and often this read too: a mint found without any balance is
+ * remembered for a day, a refused one stays unproven and is asked again at the next read.
  */
 async function checkMintsElsewhere(
   rpc: RpcClient,
   endpoints: string[],
   owner: string,
   mints: string[],
-  signal?: AbortSignal,
+  opts: { cache?: CacheStore; cachePrefix: string; signal?: AbortSignal },
 ): Promise<{ absent: Set<string>; held: Set<string> }> {
-  const absent = new Set<string>();
+  const proofKey = (mint: string) => `${opts.cachePrefix}:${mint}`;
+  const proofs = opts.cache ? await opts.cache.mget<number>(mints.map(proofKey)).catch(() => []) : [];
+  const absent = new Set(mints.filter((_, i) => typeof proofs[i] === "number"));
   const held = new Set<string>();
-  const checks = mints.flatMap((mint) => {
-    const accounts = [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].map((program) => associatedTokenAddress(owner, mint, program));
-    return accounts.every((account) => account !== null) ? [{ mint, addresses: [mint, ...accounts] }] : [];
-  });
-  for (let i = 0; i < checks.length; i += MINTS_PER_CHECK) {
-    const batch = checks.slice(i, i + MINTS_PER_CHECK);
-    const addresses = batch.flatMap((check) => check.addresses);
+  const usable = new Set(endpoints);
+  let pending = mints.filter((mint) => !absent.has(mint)).slice(0, MAX_MINT_CHECKS);
+  for (let round = 0; round < MINT_CHECK_ROUNDS; round++) {
     for (const endpoint of endpoints) {
-      if (signal?.aborted) return { absent, held };
-      try {
-        const res = await rpc.call<{ value?: Array<{ data?: { parsed?: { info?: { tokenAmount?: { amount?: string } } } } } | null> }>(
-          endpoint, "getMultipleAccounts", [addresses, { encoding: "jsonParsed" }], { timeoutMs: 3000, signal },
-        );
-        if (!Array.isArray(res?.value) || res.value.length !== addresses.length) continue;
-        const values = res.value;
-        batch.forEach(({ mint }, k) => {
-          const [mintAccount, ...accounts] = values.slice(k * 3, k * 3 + 3);
-          if (!mintAccount) return;
-          const amounts = accounts.map((account) => account === null ? "0" : account?.data?.parsed?.info?.tokenAmount?.amount);
-          if (amounts.some((amount) => amount !== undefined && rawAmountToBigInt(amount) > 0n)) held.add(mint);
-          else if (amounts.every((amount) => amount === "0")) absent.add(mint);
-        });
-        break;
-      } catch { /* next operator */ }
+      const asked = pending;
+      pending = [];
+      for (let i = 0; i < asked.length; i += MINT_CHECK_CONCURRENCY) {
+        const group = asked.slice(i, i + MINT_CHECK_CONCURRENCY);
+        if (opts.signal?.aborted || !usable.has(endpoint)) { pending.push(...group); continue; }
+        await Promise.all(group.map(async (mint) => {
+          const res = await tryReadTokenAccounts(rpc, endpoint, owner, { mint }, opts.signal);
+          if (res.failed || res.undecoded || res.items.some((account) => account.mint !== mint)) {
+            // A limit, a refusal by HTTP status or a timeout: this operator is left alone for this read.
+            if (res.reason && res.reason !== "error") usable.delete(endpoint);
+            pending.push(mint);
+          } else if (res.items.some((account) => rawAmountToBigInt(account.amount) > 0n)) {
+            held.add(mint);
+          } else {
+            absent.add(mint);
+            opts.cache?.set(proofKey(mint), Date.now(), NO_ACCOUNT_TTL_MS).catch(() => {});
+          }
+        }));
+      }
     }
   }
   return { absent, held };

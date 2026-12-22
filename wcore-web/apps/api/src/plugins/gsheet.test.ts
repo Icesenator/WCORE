@@ -118,6 +118,7 @@ describe("gsheetPlugin", () => {
     const app = Fastify();
     const held = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
     const card = "9zDVnLvyBadgeMintMintMintMintMintMintMintM1";
+    let engineStatuses: unknown = undefined;
     await app.register(gsheetPlugin, {
       token: "secret",
       chainbaseStakingProvider: noChainbaseStakingProvider,
@@ -136,7 +137,6 @@ describe("gsheetPlugin", () => {
       method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
       payload: { address: held, chain: "SOLANA", customTokens: [held, card] },
     })).json().requestedTokens;
-    let engineStatuses: unknown;
     assert.deepEqual(await ask(), [{ contract: held.toLowerCase(), status: "held" }], "no engine status: only what is present");
     engineStatuses = [{ contract: held, status: "held" }, { contract: card, status: "held" }];
     assert.deepEqual(await ask(), [

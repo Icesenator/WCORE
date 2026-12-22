@@ -20,6 +20,7 @@ const LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\[compound-v3\]/, "compound-v3"],
   [/ price: NO_PRICE$/, "token price: NO_PRICE"],
   [/ price: ABSURD_PRICE$/, "token price: ABSURD_PRICE"],
+  [/ price: REALT_PRICE_UNAVAILABLE$/, "token price: REALT_PRICE_UNAVAILABLE"],
   // Only the log scan (core, tokens/log-discovery.ts) reports errors that start with a node URL.
   [/^https?:\/\/\S+: RPC error /, "node refused the log scan"],
   [/^https?:\/\/\S+: /, "node unreachable for the log scan"],

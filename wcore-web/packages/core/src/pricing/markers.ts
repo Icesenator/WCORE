@@ -4,7 +4,8 @@ import { normalizePriceKey } from "./types.js";
 
 export const NEED_DEEP: PricingMarker = "NEED_DEEP";
 export const NEED_TRY3: PricingMarker = "NEED_TRY3";
-export const NEED_ONCHAIN: PricingMarker = "NEED_ONCHAIN";
+// The factories themselves said that the token has no pool (see OnchainV3PriceSource).
+export const NO_POOL: PricingMarker = "NO_POOL";
 // GT simple price recently confirmed against /tokens price_usd (see confirmGtBatchPrices).
 export const GT_OK: PricingMarker = "GT_OK";
 
@@ -18,8 +19,8 @@ export function gtConfirmMarkerKey(network: string, contract: string): string {
   return `${GT_OK}:${String(network || "").toLowerCase()}:${normalizePriceKey(contract)}`;
 }
 
-export function onchainMarkerKey(token: PricingToken): string {
-  return `${NEED_ONCHAIN}:${gtNetwork(token.chain)}:${normalizePriceKey(token.contract ?? token.key)}`;
+export function noPoolMarkerKey(token: PricingToken): string {
+  return `${NO_POOL}:${gtNetwork(token.chain)}:${normalizePriceKey(token.contract ?? token.key)}`;
 }
 
 export function gtNetwork(chain: ChainConfig): string {

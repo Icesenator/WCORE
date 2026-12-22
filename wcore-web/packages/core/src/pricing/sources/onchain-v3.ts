@@ -1,5 +1,5 @@
 import type { ChainConfig } from "../../types.js";
-import { NEED_ONCHAIN, onchainMarkerKey } from "../markers.js";
+import { MARKER_TTL_MS, NO_POOL, noPoolMarkerKey } from "../markers.js";
 import type { PricingCache, PricingToken, SourcePriceLike, TokenPriceSource } from "../types.js";
 import { isPositiveFinite, normalizePriceKey } from "../types.js";
 
@@ -21,6 +21,7 @@ export interface OnchainV3Spec {
   chainKey: string;
   weth: string;
   usdc: string;
+  usdcDecimals: number;
   fees: number[];
   factories: OnchainV3Factory[];
   selectors: {
@@ -70,15 +71,16 @@ function envInt(name: string, fallback: number): number {
 // V3 liquidity() alone cannot tell a funded pool from an out-of-range, near-empty one.
 const ONCHAIN_V3_MIN_QUOTE_RESERVE_USD = envInt("ONCHAIN_V3_MIN_QUOTE_RESERVE_USD", 50);
 
-const ONCHAIN_V3_SPECS: Record<string, Omit<OnchainV3Spec, "fees" | "selectors">> = {
+const SPEC_DEFAULTS = { usdcDecimals: 6, fees: [500, 3000, 10000] };
+
+// Only factories that answer getPool(address,address,uint24). Aerodrome Slipstream (Base) and Trader Joe
+// (Avalanche) do not have this function: they were asked for every token and could never answer.
+const ONCHAIN_V3_SPECS: Record<string, Omit<OnchainV3Spec, "selectors" | keyof typeof SPEC_DEFAULTS> & Partial<typeof SPEC_DEFAULTS>> = {
   "8453": {
     chainKey: "base",
     weth: "0x4200000000000000000000000000000000000006",
     usdc: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-    factories: [
-      { name: "uniswap-v3", address: "0x33128a8fc17869897dce68ed026d694621f6fdfd" },
-      { name: "aerodrome-slipstream", address: "0x5e7bb104d84c7cb9b682aac2f3d509f5f406809a" },
-    ],
+    factories: [{ name: "uniswap-v3", address: "0x33128a8fc17869897dce68ed026d694621f6fdfd" }],
   },
   "1": {
     chainKey: "ethereum",
@@ -108,13 +110,9 @@ const ONCHAIN_V3_SPECS: Record<string, Omit<OnchainV3Spec, "fees" | "selectors">
     chainKey: "bsc",
     weth: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
     usdc: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+    usdcDecimals: 18,
+    fees: [500, 2500, 10000],
     factories: [{ name: "pancakeswap-v3", address: "0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865" }],
-  },
-  "43114": {
-    chainKey: "avalanche",
-    weth: "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7",
-    usdc: "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
-    factories: [{ name: "trader-joe-v2.1", address: "0x8e42f2f4101563bf679975178e880fd87a3a3f80" }],
   },
 };
 
@@ -123,11 +121,7 @@ export function onchainV3SpecForChain(chain: ChainConfig): OnchainV3Spec | null 
   const gtNetwork = String(chain.CHAIN?.GT_NETWORK ?? chain.CHAIN?.DEX_SLUG ?? "").toLowerCase();
   const spec = ONCHAIN_V3_SPECS[id] ?? (gtNetwork === "base" ? ONCHAIN_V3_SPECS["8453"] : undefined);
   if (!spec) return null;
-  return {
-    ...spec,
-    fees: [500, 3000, 10000],
-    selectors: SELECTORS,
-  };
+  return { ...SPEC_DEFAULTS, ...spec, selectors: SELECTORS };
 }
 
 export function sqrtRatioX96ToPrice(
@@ -175,14 +169,23 @@ export class OnchainV3PriceSource implements TokenPriceSource {
     const spec = onchainV3SpecForChain(token.chain);
     if (!spec) return null;
 
-    await this.cache?.setMarker(onchainMarkerKey(token), NEED_ONCHAIN);
     if (!this.rpc) return null;
 
+    // Pools seldom appear: once every factory has answered "none", they are left alone for a while.
+    const marker = noPoolMarkerKey(token);
+    if ((await this.cache?.getMarker(marker)) === NO_POOL) return null;
+
     const pools: PoolCandidate[] = [];
+    let allAnswered = true;
     for (const factory of spec.factories) {
-      pools.push(...(await this.findPools(contract, spec, factory)));
+      const found = await this.findPools(contract, spec, factory);
+      pools.push(...found.pools);
+      allAnswered &&= found.answered;
     }
-    if (!pools.length) return null;
+    if (!pools.length) {
+      if (allAnswered) await this.cache?.setMarker(marker, NO_POOL, MARKER_TTL_MS);
+      return null;
+    }
 
     const priced = await this.pricePools(contract, spec, pools);
     const best = priced
@@ -199,11 +202,13 @@ export class OnchainV3PriceSource implements TokenPriceSource {
     };
   }
 
-  private async findPools(contract: string, spec: OnchainV3Spec, factory: OnchainV3Factory): Promise<PoolCandidate[]> {
-    if (!this.rpc) return [];
+  /** `answered` is false when a call got no answer: a pool may then have been missed. */
+  private async findPools(contract: string, spec: OnchainV3Spec, factory: OnchainV3Factory): Promise<{ pools: PoolCandidate[]; answered: boolean }> {
+    if (!this.rpc) return { pools: [], answered: false };
     const quotes = [
-      { quote: spec.usdc, quoteDecimals: 6, quoteLabel: "USDC" as const },
-      { quote: spec.weth, quoteDecimals: 18, quoteLabel: "WETH" as const },
+      { quote: spec.usdc, quoteDecimals: spec.usdcDecimals, quoteLabel: "USDC" as const },
+      // A WETH pool only gives a price through the native one.
+      ...(this.nativePriceUsd ? [{ quote: spec.weth, quoteDecimals: 18, quoteLabel: "WETH" as const }] : []),
     ];
     const lookup: Array<Omit<PoolCandidate, "addr">> = [];
     const calls: OnchainV3RpcCall[] = [];
@@ -224,7 +229,7 @@ export class OnchainV3PriceSource implements TokenPriceSource {
       if (!pool || !meta || /^0x0{40}$/.test(pool)) continue;
       pools.push({ ...meta, addr: pool });
     }
-    return pools;
+    return { pools, answered: calls.every((_, i) => hexWord(rows[i]) != null) };
   }
 
   private async pricePools(contract: string, spec: OnchainV3Spec, pools: PoolCandidate[]): Promise<PoolCandidate[]> {
@@ -302,8 +307,9 @@ function hexWordToBigInt(value: string | null | undefined): bigint | null {
   return BigInt(`0x${word}`);
 }
 
+/** First word of an answer, null when there is none: a call that failed must not read as zero. */
 function hexWord(value: string | null | undefined): string | null {
-  const clean = String(value ?? "").replace(/^0x/i, "").padStart(64, "0");
+  const clean = String(value ?? "").replace(/^0x/i, "");
   if (!/^[0-9a-fA-F]{64,}$/.test(clean)) return null;
   return clean.slice(0, 64);
 }

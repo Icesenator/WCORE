@@ -6,13 +6,13 @@ import {
   encodeSqrtPriceX96ForPrice,
   onchainV3SpecForChain,
 } from "./onchain-v3.js";
+import { priceTokenCascade } from "../cascade.js";
 import { MemoryPricingCache } from "../types.js";
 import type { PricingToken } from "../types.js";
 import type { ChainConfig } from "../../types.js";
 
 const TOKEN = "0x1111111111111111111111111111111111111111";
 const POOL = "0x2222222222222222222222222222222222222222";
-const AERO_POOL = "0x3333333333333333333333333333333333333333";
 const WETH_POOL = "0x4444444444444444444444444444444444444444";
 
 const baseChain: ChainConfig = {
@@ -45,7 +45,7 @@ function encodedAddress(address: string): string {
   return `0x${"0".repeat(24)}${address.slice(2).toLowerCase()}`;
 }
 
-test("onchain-v3 returns best USDC pool price and stores NEED_ONCHAIN marker", async () => {
+test("onchain-v3 returns the USDC pool price", async () => {
   const calls: Array<{ to: string; data: string }> = [];
   const spec = onchainV3SpecForChain(baseChain);
   assert.ok(spec);
@@ -54,18 +54,8 @@ test("onchain-v3 returns best USDC pool price and stores NEED_ONCHAIN marker", a
   const rpc = {
     async batch(batchCalls: Array<{ to: string; data: string }>): Promise<string[]> {
       calls.push(...batchCalls);
-      if (batchCalls.length === 6 && batchCalls.every((call) => call.to === spec.factories[0]?.address)) {
-        return [
-          encodedAddress(POOL),
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-        ];
-      }
-      if (batchCalls.length === 6) {
-        return batchCalls.map(() => `0x${word(0n)}`);
+      if (batchCalls.length === 3 && batchCalls.every((call) => call.to === spec.factories[0]?.address)) {
+        return [encodedAddress(POOL), `0x${word(0n)}`, `0x${word(0n)}`];
       }
       if (batchCalls.length === 4 && batchCalls[0]?.to === POOL) {
         return [
@@ -82,15 +72,13 @@ test("onchain-v3 returns best USDC pool price and stores NEED_ONCHAIN marker", a
     },
   };
 
-  const cache = new MemoryPricingCache();
-  const source = new OnchainV3PriceSource({ cache, rpc });
+  const source = new OnchainV3PriceSource({ rpc });
   const result = await source.getTokenPriceUsd(token());
 
   assert.equal(typeof result, "object");
   assert.ok(result && typeof result === "object" && "priceUsd" in result);
   assert.equal(Math.round((result.priceUsd ?? 0) * 100) / 100, 2);
   assert.equal(result && typeof result === "object" ? result.source : null, "onchain-v3");
-  assert.equal(await cache.getMarker("NEED_ONCHAIN:base:0x1111111111111111111111111111111111111111"), "NEED_ONCHAIN");
   assert.equal(calls.some((call) => call.data.startsWith(spec.selectors.getPool)), true);
 });
 
@@ -102,49 +90,6 @@ test("onchain-v3 returns null for unsupported chains", async () => {
   });
 
   assert.equal(result, null);
-});
-
-test("onchain-v3 prices Base Aerodrome Slipstream pools when Uniswap has no pool", async () => {
-  const spec = onchainV3SpecForChain(baseChain);
-  assert.ok(spec);
-  const aerodrome = spec.factories.find((factory) => factory.name === "aerodrome-slipstream");
-  assert.ok(aerodrome);
-  const sqrtPriceX96 = encodeSqrtPriceX96ForPrice(3, 18, 6, true);
-  const calls: Array<{ to: string; data: string }> = [];
-
-  const rpc = {
-    async batch(batchCalls: Array<{ to: string; data: string }>): Promise<string[]> {
-      calls.push(...batchCalls);
-      if (batchCalls.length === 6 && batchCalls.every((call) => call.to === spec.factories[0]?.address)) {
-        return batchCalls.map(() => `0x${word(0n)}`);
-      }
-      if (batchCalls.length === 6 && batchCalls.every((call) => call.to === aerodrome.address)) {
-        return [
-          encodedAddress(AERO_POOL),
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-        ];
-      }
-      if (batchCalls.length === 4 && batchCalls[0]?.to === AERO_POOL) {
-        return [`0x${word(sqrtPriceX96)}`, `0x${word(50_000n)}`, encodedAddress(TOKEN), `0x${word(1_000n * 10n ** 6n)}`];
-      }
-      if (batchCalls.length === 1 && batchCalls[0]?.to === TOKEN) {
-        return [`0x${word(18n)}`];
-      }
-      throw new Error(`unexpected batch ${batchCalls.length}`);
-    },
-  };
-
-  const source = new OnchainV3PriceSource({ rpc });
-  const result = await source.getTokenPriceUsd(token());
-
-  assert.ok(result && typeof result === "object" && "priceUsd" in result);
-  assert.equal(Math.round((result.priceUsd ?? 0) * 100) / 100, 3);
-  assert.equal(result.reason, "aerodrome-slipstream:USDC:500");
-  assert.equal(calls.some((call) => call.to === aerodrome.address), true);
 });
 
 test("onchain-v3 falls back to WETH pool using native USD price", async () => {
@@ -194,15 +139,8 @@ test("onchain-v3 chooses the highest-liquidity priced pool", async () => {
 
   const rpc = {
     async batch(batchCalls: Array<{ to: string; data: string }>): Promise<string[]> {
-      if (batchCalls.length === 6 && batchCalls.every((call) => call.to === spec.factories[0]?.address)) {
-        return [
-          encodedAddress(lowPool),
-          encodedAddress(highPool),
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-          `0x${word(0n)}`,
-        ];
+      if (batchCalls.length === 3 && batchCalls.every((call) => call.to === spec.factories[0]?.address)) {
+        return [encodedAddress(lowPool), encodedAddress(highPool), `0x${word(0n)}`];
       }
       if (batchCalls.length === 8 && batchCalls[0]?.to === lowPool && batchCalls[4]?.to === highPool) {
         return [
@@ -216,7 +154,6 @@ test("onchain-v3 chooses the highest-liquidity priced pool", async () => {
           `0x${word(1_000n * 10n ** 6n)}`,
         ];
       }
-      if (batchCalls.length === 6) return batchCalls.map(() => `0x${word(0n)}`);
       if (batchCalls.length === 1 && batchCalls[0]?.to === TOKEN) {
         return [`0x${word(18n)}`];
       }
@@ -247,8 +184,8 @@ interface MockPool {
 }
 
 // Per-call mock RPC: answers each call by (to, selector), independent of batch shape.
-function poolRpc(tokenAddr: string, tokenDecimals: bigint, pools: MockPool[]) {
-  const spec = onchainV3SpecForChain(baseChain);
+function poolRpc(tokenAddr: string, tokenDecimals: bigint, pools: MockPool[], chain = baseChain) {
+  const spec = onchainV3SpecForChain(chain);
   assert.ok(spec);
   const uniswap = spec.factories[0]?.address;
   const quoteAddr = (label: "USDC" | "WETH") => (label === "USDC" ? spec.usdc : spec.weth);
@@ -370,4 +307,77 @@ test("onchain-v3 prefers a funded pool over an empty pool with higher V3 liquidi
   assert.ok(price != null);
   assert.ok(Math.abs(price - 0.00175) / 0.00175 < 1e-6, `unexpected price ${price}`);
   assert.equal(result && typeof result === "object" ? result.reason : null, "uniswap-v3:USDC:3000");
+});
+
+// --- What the source asks, and what it does with a missing answer ------------
+
+const bscChain: ChainConfig = { key: "BSC", vm: "EVM", CHAIN: { NAME: "BSC", CHAIN_ID: 56 } };
+
+function usdcPool(over: Partial<MockPool> = {}): MockPool {
+  return { addr: POOL, quote: "USDC", fee: 500, sqrtPriceX96: encodeSqrtPriceX96ForPrice(2, 18, 6, true), liquidity: 10n ** 15n, token0: TOKEN, quoteBalance: 1_000n * 10n ** 6n, ...over };
+}
+
+/** Counts the batches, and leaves some calls without an answer. */
+function watched(rpc: ReturnType<typeof poolRpc>, unanswered: (call: { to: string; data: string }) => boolean = () => false) {
+  const seen = { batches: 0, calls: [] as Array<{ to: string; data: string }> };
+  return {
+    seen,
+    rpc: {
+      async batch(calls: Array<{ to: string; data: string }>): Promise<Array<string | null>> {
+        seen.batches++;
+        seen.calls.push(...calls);
+        const answers = await rpc.batch(calls);
+        return answers.map((answer, i) => (unanswered(calls[i]!) ? null : answer));
+      },
+    },
+  };
+}
+
+test("onchain-v3 on BSC: USDC has 18 decimals there, and PancakeSwap a 0.25 % tier", async () => {
+  // 2026-12-22: read with 6 decimals, BSC-USD was worth 998 billion dollars, and any dust passed the reserve floor.
+  const pool = (usdc: bigint) => usdcPool({ fee: 2500, sqrtPriceX96: encodeSqrtPriceX96ForPrice(2, 18, 18, true), quoteBalance: usdc * 10n ** 18n });
+  const read = (usdc: bigint) => new OnchainV3PriceSource({ rpc: poolRpc(TOKEN, 18n, [pool(usdc)], bscChain) }).getTokenPriceUsd({ ...token(), chain: bscChain });
+  assert.equal(Math.round((priceOf(await read(1_000n)) ?? 0) * 100) / 100, 2);
+  assert.equal(priceOf(await read(1n)), null, "one dollar in the pool");
+});
+
+test("onchain-v3: an answer that is missing is not a zero", async () => {
+  const spec = onchainV3SpecForChain(baseChain)!;
+  for (const selector of [spec.selectors.decimals, spec.selectors.token0, spec.selectors.balanceOf]) {
+    const { rpc } = watched(poolRpc(TOKEN, 18n, [usdcPool()]), (call) => call.data.startsWith(selector));
+    assert.equal(priceOf(await new OnchainV3PriceSource({ rpc }).getTokenPriceUsd(token())), null, `price made up without ${selector}`);
+  }
+});
+
+test("onchain-v3: WETH pools are not looked up when nothing can price them", async () => {
+  const weth = usdcPool({ quote: "WETH", quoteBalance: 10n ** 18n });
+  const { rpc, seen } = watched(poolRpc(TOKEN, 18n, [weth]));
+  assert.equal(priceOf(await new OnchainV3PriceSource({ rpc }).getTokenPriceUsd(token())), null);
+  assert.equal(seen.batches, 1);
+  const spec = onchainV3SpecForChain(baseChain)!;
+  assert.ok(!seen.calls.some((call) => call.data.includes(spec.weth.slice(2))), "a WETH pool was asked for");
+});
+
+test("onchain-v3: a token without a pool is asked once per reading, then not for a while", async () => {
+  const { rpc, seen } = watched(poolRpc(TOKEN, 18n, []));
+  const cache = new MemoryPricingCache();
+  const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
+  const read = () => priceTokenCascade({
+    token: token(), fxRate: 1, cache,
+    sources: { defillama: none, dexscreener: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: new OnchainV3PriceSource({ cache, rpc }) },
+  });
+  await read();
+  assert.equal(seen.batches, 1, "the same reading asked twice");
+  await read();
+  assert.equal(seen.batches, 1);
+});
+
+test("onchain-v3: a read that failed is asked again by the next reading", async () => {
+  let down = true;
+  const { rpc, seen } = watched(poolRpc(TOKEN, 18n, [usdcPool()]), () => down);
+  const source = new OnchainV3PriceSource({ cache: new MemoryPricingCache(), rpc });
+  assert.equal(priceOf(await source.getTokenPriceUsd(token())), null);
+  assert.equal(seen.batches, 1);
+  down = false;
+  assert.equal(Math.round((priceOf(await source.getTokenPriceUsd(token())) ?? 0) * 100) / 100, 2);
 });

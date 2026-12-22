@@ -8,7 +8,7 @@
 //   * the provider-reported balance is never used here or by callers,
 //   * every failure (throw, timeout, no endpoint, malformed input) returns null = UNVERIFIED.
 
-import { EvmRpc, RpcDispatcher, getChain, getRpcEndpoints, multicall, type MulticallCall, type MulticallResult } from "@wcore/core";
+import { EvmRpc, RpcDispatcher, getChain, getRpcEndpoints, isAbiWord, multicall, type MulticallCall, type MulticallResult } from "@wcore/core";
 import { isAtlasBalanceChain } from "@wcore/shared";
 
 import type { EnrichmentMergeDeps } from "./merge.js";
@@ -23,7 +23,7 @@ function encodeAddressCall(selector: string, address: string): string {
 }
 
 function toBigInt(hex: string | undefined): bigint | null {
-  if (!hex || hex === "0x") return null;
+  if (!hex || !isAbiWord(hex)) return null;
   try {
     return BigInt(hex);
   } catch {

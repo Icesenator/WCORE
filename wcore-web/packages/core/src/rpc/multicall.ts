@@ -135,8 +135,8 @@ export async function multicall(
       (endpoint, runOpts) => rpc.call<string>(endpoint, "eth_call", [callParam, "latest"], runOpts),
       (v) => v,
     );
-    if (!res.consensus || !res.value) return agreePerCall(calls.length, res.attempts ?? []);
-    return decodeTryAggregateResult(res.value);
+    if (res.consensus && res.value && isCanonicalAnswer(res.value, calls.length)) return decodeTryAggregateResult(res.value);
+    return agreePerCall(calls.length, res.attempts ?? []);
   } catch {
     return calls.map(() => ({ success: false, returnData: "0x" }));
   }

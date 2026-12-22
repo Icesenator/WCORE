@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mapWithConcurrencyLimit } from "./concurrency";
+import { mapWithConcurrencyLimit } from "./concurrency.js";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 

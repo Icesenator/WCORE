@@ -21,7 +21,7 @@ export class ZoraCoinPriceSource implements TokenPriceSource {
     if (!contract || contract === "native") return null;
 
     const url = `https://api-sdk.zora.engineering/coin?address=${encodeURIComponent(contract)}&chain=8453`;
-    const res = await this.fetchImpl(url, { headers: { accept: "application/json" } });
+    const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
 
     const json = (await res.json()) as ZoraCoinResponse;

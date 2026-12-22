@@ -210,6 +210,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
           quote_token_price_usd?: string | number | null;
           token_price_usd?: string | number | null;
           reserve_in_usd?: string | number | null;
+          volume_usd?: { h24?: string | number | null };
         };
         relationships?: {
           base_token?: { data?: { id?: string } };
@@ -219,6 +220,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     };
     let bestPrice: number | null = null;
     let bestReserve = -1;
+    let bestTraded = false;
     for (const pool of json.data ?? []) {
       const attr = pool.attributes;
       if (!attr) continue;
@@ -235,9 +237,13 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       // dust reserves ($0.0001-1) report fabricated prices (e.g. sbFUSE on
       // Fuse ~$0.31 from a $0.00016 pool) and must be ignored.
       if (safeReserve < GT_MIN_POOL_RESERVE_USD) continue;
-      if (safeReserve > bestReserve) {
+      // The reserve of a pool nobody trades is computed from its own stale price: any pool traded
+      // in the last 24h comes first, whatever its size.
+      const traded = Number(attr.volume_usd?.h24) > 0;
+      if (traded !== bestTraded ? traded : safeReserve > bestReserve) {
         bestPrice = price;
         bestReserve = safeReserve;
+        bestTraded = traded;
       }
     }
     return bestPrice;

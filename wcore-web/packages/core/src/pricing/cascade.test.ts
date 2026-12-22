@@ -216,6 +216,29 @@ test("global token alias map routes Scroll lSTONE to STONE DefiLlama price", asy
   assert.deepEqual(calls, ["defillama:coingecko:stakestone-ether"]);
 });
 
+test("global token alias map routes CYBER on Cyber and Base to the CyberConnect DefiLlama price", async () => {
+  const contract = "0x14778860e937f509e651192a90589de711fb88a9";
+  for (const chainKey of ["CYBER", "BASE"]) {
+    const calls: string[] = [];
+    const sources = sourceSet({});
+    sources.defillama.getTokenPriceUsd = async (_token, llamaId) => {
+      calls.push(`defillama:${llamaId ?? "none"}`);
+      return 0.1474;
+    };
+    sources.geckoterminal.getTokenPriceUsd = async () => 6.37;
+
+    const result = await priceTokenCascade({
+      token: token({ key: `${chainKey.toLowerCase()}:${contract}`, contract, symbol: "CYBER", name: "CyberConnect", chain: { ...baseChain, key: chainKey } }),
+      fxRate,
+      cache: new MemoryPricingCache(),
+      sources,
+    });
+
+    assert.equal(result.priceUsd, 0.1474, chainKey);
+    assert.deepEqual(calls, ["defillama:coingecko:cyberconnect"]);
+  }
+});
+
 test("price cache is namespaced by chain key", async () => {
   const cache = new MemoryPricingCache();
   await cache.setPrice("base:0x1111111111111111111111111111111111111111", { priceEur: 9, ts: Date.now(), source: "cache" });

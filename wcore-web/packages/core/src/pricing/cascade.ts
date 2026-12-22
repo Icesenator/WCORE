@@ -25,6 +25,9 @@ const TOKEN_LLAMA_ALIASES: Record<string, string> = {
   "scroll:0xad3d07d431b85b525d81372802504fa18dbd554c": "coingecko:stakestone-ether", // rSTONE (StakeStone Ether)
   "scroll:0xe5c40a3331d4fb9a26f5e48b494813d977ec0a8e": "coingecko:stakestone-ether", // lSTONE (LayerBank STONE)
   "worldchain:0xb1e80387ebe53ff75a89736097d34dc8d9e9045b": "coingecko:re7-usdc", // Re7USDC (Re7 USDC, yield-bearing)
+  // Same CYBER as on Ethereum, BNB Chain and Optimism, but DefiLlama has no price for these two contracts.
+  "cyber:0x14778860e937f509e651192a90589de711fb88a9": "coingecko:cyberconnect",
+  "base:0x14778860e937f509e651192a90589de711fb88a9": "coingecko:cyberconnect",
 };
 
 export async function priceTokenCascade(options: PriceTokenCascadeOptions): Promise<PricingResult> {

@@ -302,6 +302,25 @@ test("GeckoTerminal Try3 ignores pools below the liquidity floor", async () => {
   assert.equal(result?.marker, "NEED_TRY3");
 });
 
+// CYBER on Cyber (2026-12-22): /tokens answered 429, and the largest reported reserve was a pool nobody
+// trades, whose reserve is itself computed from its own price ($6.37 instead of $0.147).
+test("GeckoTerminal Try3 prefers a pool traded in the last 24h to a larger one without any trade", async () => {
+  const quoted = { quote_token: { data: { id: `base_${CONTRACT}` } }, base_token: { data: { id: "base_0xdead" } } };
+  const based = { base_token: { data: { id: `base_${CONTRACT}` } }, quote_token: { data: { id: "base_0xweth" } } };
+  const dead = { attributes: { base_token_price_usd: "0.0000045", quote_token_price_usd: "6.37", reserve_in_usd: "8184", volume_usd: { h24: "0.0" } }, relationships: quoted };
+  const traded = { attributes: { base_token_price_usd: "0.1475", quote_token_price_usd: "1433", reserve_in_usd: "217", volume_usd: { h24: "1.35" } }, relationships: based };
+  const read = (pools: unknown[]) => new GeckoTerminalPriceSource(new MemoryPricingCache(), async (input) => {
+    const url = String(input);
+    if (url.includes("/pools")) return new Response(JSON.stringify({ data: pools }), { status: 200 });
+    if (url.includes("/simple/")) return new Response(JSON.stringify({ data: { attributes: { token_prices: { [CONTRACT]: "0.2299" } } } }), { status: 200 });
+    return new Response("", { status: 429 });
+  }).getTokenPriceUsd(token());
+
+  assert.deepEqual(await read([dead, traded]), { priceUsd: 0.1475, source: "gt" });
+  assert.deepEqual(await read([traded, dead]), { priceUsd: 0.1475, source: "gt" });
+  assert.deepEqual(await read([dead]), { priceUsd: 6.37, source: "gt" }, "without any traded pool the choice does not change");
+});
+
 // IJN on Base (2026-10-29): simple token_price $0.000214 came from a drained v4 pool,
 // /tokens price_usd and the only real pool (IJN/WETH, $3.2k reserve) gave $0.0000046.
 function ijnFetch(simple: string | null, tokenPrice: string | null, pools: Array<{ price: string; reserve: string }>) {

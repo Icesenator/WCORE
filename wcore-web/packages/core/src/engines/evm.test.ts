@@ -1394,6 +1394,40 @@ test("readErc20Balance: non-ERC20 all-revert ÔåÆ token skipped", async () => 
   assert.ok(store.has(skipKey), "skip cache should be written for non-ERC20");
 });
 
+test("readErc20Balance: a contract most nodes refuse is skipped, unless a balance is known", async () => {
+  const { readErc20Balance } = await import("./evm-balances.js");
+  const CONTRACT = "0x8888888888888888888888888888888888888888";
+  const revert = { ok: false, value: null, error: new Error("execution reverted") };
+  const timeout = { ok: false, value: null, error: new Error("timeout") };
+  const five = { ok: true, value: "0x" + "5".padStart(64, "0") };
+  const read = async (attempts: object[], cached?: object) => {
+    const store = new Map<string, unknown>();
+    if (cached) store.set(`token:base:${CONTRACT}:${OWNER}`, cached);
+    const dispatcher = { async run() { return { consensus: false, value: null, votes: 1, total: attempts.length, attempts }; } };
+    const res = await readErc20Balance(dispatcher as never, {} as never, [], CONTRACT, OWNER, "BASE", makeCacheStore(store));
+    return { skipped: res.skipped, degraded: res.decision.degraded, raw: res.decision.raw, marked: store.has(`meta:skip:base:${CONTRACT}`) };
+  };
+
+  // Two nodes say the contract has no such function, the third never answers: that used to stay a failure forever.
+  // The 24h mark hides the contract from every wallet, so it still takes every node.
+  assert.deepEqual(await read([revert, revert, timeout]), { skipped: true, degraded: false, raw: 0n, marked: false });
+  assert.deepEqual(await read([revert, revert, revert]), { skipped: true, degraded: false, raw: 0n, marked: true });
+  // Arbitrum Stylus contract nobody reactivated after an upgrade: the nodes never say « revert ».
+  const dormant = { ok: false, value: null, error: new Error("RPC error -32000: error ProgramNeedsUpgrade(2, 3)") };
+  const quota = { ok: false, value: null, error: new Error("RPC error -32001: You've reached the usage limit, please upgrade") };
+  assert.deepEqual(await read([dormant, quota, dormant]), { skipped: true, degraded: false, raw: 0n, marked: false });
+  assert.deepEqual(await read([dormant, dormant, dormant]), { skipped: true, degraded: false, raw: 0n, marked: true });
+  assert.deepEqual(await read([quota, quota, dormant]), { skipped: false, degraded: true, raw: 0n, marked: false }, "a node out of quota says nothing about the contract");
+  // A silent majority, one real balance or a recent one: never set aside.
+  assert.deepEqual(await read([revert, timeout, timeout]), { skipped: false, degraded: true, raw: 0n, marked: false });
+  assert.deepEqual(await read([revert, timeout]), { skipped: false, degraded: true, raw: 0n, marked: false });
+  assert.deepEqual(await read([revert, revert, five]), { skipped: false, degraded: false, raw: 5n, marked: false });
+  assert.deepEqual(
+    await read([revert, revert, timeout], { balance: "7", ts: Date.now(), source: "rpc", confidence: 0.9 }),
+    { skipped: false, degraded: true, raw: 7n, marked: false },
+  );
+});
+
 test("readErc20Balance: custom balanceSelector reads from non-standard contract", async () => {
   const CONTRACT = "0x521b4c065bbdbe3e20b3727340730936912dfa46";
   // locks(address) returns (uint128,uint64) — ABI encodes the first 32 bytes

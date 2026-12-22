@@ -453,10 +453,29 @@ test("Jupiter prices SVM mints through the live v3 endpoint", async () => {
   assert.match(seenUrl, /^https:\/\/lite-api\.jup\.ag\/price\/v3\?ids=/, "v2 is retired and answers 404");
 });
 
+test("CoinGecko refuses a price older than six hours, without a date, or dated in the future", async () => {
+  // 22/12/2026: PLS was served at a price 146 h old, 24 % off, as if it were fresh.
+  const now = Math.floor(Date.now() / 1000);
+  const ask = async (last_updated_at?: number) => {
+    let asked = "";
+    const source = new CoinGeckoPriceSource(fetchMock((url) => { asked = url; return { pulsechain: { usd: 0.0000038, last_updated_at } }; }));
+    const price = await source.getNativePriceUsd(token(), "pulsechain");
+    assert.match(asked, /include_last_updated_at=true/);
+    return price;
+  };
+  assert.deepEqual(await ask(now - 5 * 3600), { priceUsd: 0.0000038, source: "coingecko" });
+  assert.equal(await ask(now - 7 * 3600), null);
+  assert.equal(await ask(now - 146 * 3600), null);
+  assert.equal(await ask(undefined), null);
+  assert.equal(await ask(Date.now()), null, "milliseconds read as seconds");
+  assert.equal(await ask(now + 3600), null);
+  assert.ok(await ask(now + 60), "our clock may be a little late");
+});
+
 test("CoinGecko simple price parses a verified id", async () => {
   const source = new CoinGeckoPriceSource(
     fetchMock(() => ({
-      ethereum: { usd: 3500 },
+      ethereum: { usd: 3500, last_updated_at: Math.floor(Date.now() / 1000) },
     })),
   );
 

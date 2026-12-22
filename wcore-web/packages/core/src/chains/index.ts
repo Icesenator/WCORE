@@ -23,7 +23,7 @@ const merged = Object.fromEntries(Object.entries(gsheetChains).filter(([key, cha
 for (const [overrideKey, override] of Object.entries(WEB_CHAIN_OVERRIDES)) {
   const base = merged[overrideKey];
   if (!base) continue;
-  merged[overrideKey] = { ...base, RPC: { ...base.RPC, ...override.RPC } };
+  merged[overrideKey] = { ...base, RPC: { ...base.RPC, ...override.RPC }, CHAIN: { ...base.CHAIN, ...override.CHAIN } };
 }
 for (const [key, chain] of Object.entries(merged)) {
   const endpoints = chain.RPC?.ENDPOINTS;

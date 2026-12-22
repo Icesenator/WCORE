@@ -12,10 +12,16 @@
  * dépôt. Le dist @wcore/chains ne porte ce champ que pour BSC/DEGEN/MONAD/
  * SOMNIA/TAC/ZERO — toutes les autres chaînes listées ici en étaient dépourvues.
  */
-export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, { RPC?: { ENDPOINTS?: string[]; MAX_LOG_RANGE?: number; PAGINATE_LOGS?: boolean } }>> = {
+export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
+  RPC?: { ENDPOINTS?: string[]; MAX_LOG_RANGE?: number; PAGINATE_LOGS?: boolean };
+  CHAIN?: { NATIVE_LLAMA_ID: string; NATIVE_GECKO_ID: string };
+}>> = {
   BASE: { RPC: { MAX_LOG_RANGE: 5000 } },
   BOTANIX: { RPC: { MAX_LOG_RANGE: 2000 } },
   CITREA: { RPC: { MAX_LOG_RANGE: 1000 } },
+  // 2026-12-22, comme PULSECHAIN et SHIDO_NETWORK : l'identifiant CoinGecko du registre n'a plus de prix
+  // vivant (dernier prix vieux de huit ans pour « creditcoin », 214 h pour « shido », 146 h pour « pulsechain »).
+  CREDITCOIN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:creditcoin-2", NATIVE_GECKO_ID: "creditcoin-2" } },
   CRONOS: { RPC: { MAX_LOG_RANGE: 2000 } },
   FLARE: { RPC: { MAX_LOG_RANGE: 30 } }, // nœud Flare : "maximum is set to 30"
   GRAVITY: { RPC: { MAX_LOG_RANGE: 2000 } },
@@ -26,7 +32,9 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, { RPC?: { ENDPOINTS?: 
   // PAGINATE_LOGS : la fenêtre de 5 000 blocs est découpée en segments de MAX_LOG_RANGE au lieu
   // d'être plafonnée (pas de troncature silencieuse de la découverte).
   OPENLEDGER: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
+  PULSECHAIN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:wrapped-pulse-wpls", NATIVE_GECKO_ID: "wrapped-pulse-wpls" } },
   SEI: { RPC: { MAX_LOG_RANGE: 2000 } },
+  SHIDO_NETWORK: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:shido-2", NATIVE_GECKO_ID: "shido-2" } },
   // 2026-12-22 : seuls les deux hôtes de la fondation Solana acceptent encore la lecture des jetons
   // (getTokenAccountsByOwner), chacun avec son propre quota ; ils passent donc en premier. publicnode
   // la refuse après 3 s et Pocket aussitôt : ils ne servent qu'au solde natif. À quatre, la majorité

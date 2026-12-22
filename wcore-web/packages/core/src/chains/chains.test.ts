@@ -72,6 +72,16 @@ test("Abstract native ETH pricing uses the Ethereum oracle ids", () => {
   assert.equal(chain.CHAIN?.NATIVE_GECKO_ID, "ethereum");
 });
 
+test("native coins whose registry id no longer has a live price use the current one, the rest of the chain unchanged", () => {
+  for (const [key, chainId, id] of [["PULSECHAIN", 369, "wrapped-pulse-wpls"], ["SHIDO_NETWORK", 9008, "shido-2"], ["CREDITCOIN", 102030, "creditcoin-2"]] as const) {
+    const chain = getChain(key);
+    assert.equal(chain?.CHAIN?.NATIVE_LLAMA_ID, `coingecko:${id}`);
+    assert.equal(chain?.CHAIN?.NATIVE_GECKO_ID, id);
+    assert.equal(chain?.CHAIN?.CHAIN_ID, chainId);
+    assert.ok(chain?.RPC?.ENDPOINTS?.length);
+  }
+});
+
 test("Robinhood Chain is registered with verified mainnet metadata", () => {
   const chain = getChain("ROBINHOOD_CHAIN");
 

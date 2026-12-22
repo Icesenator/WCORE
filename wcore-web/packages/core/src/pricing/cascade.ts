@@ -25,6 +25,9 @@ const TOKEN_LLAMA_ALIASES: Record<string, string> = {
   "scroll:0xad3d07d431b85b525d81372802504fa18dbd554c": "coingecko:stakestone-ether", // rSTONE (StakeStone Ether)
   "scroll:0xe5c40a3331d4fb9a26f5e48b494813d977ec0a8e": "coingecko:stakestone-ether", // lSTONE (LayerBank STONE)
   "worldchain:0xb1e80387ebe53ff75a89736097d34dc8d9e9045b": "coingecko:re7-usdc", // Re7USDC (Re7 USDC, yield-bearing)
+  // Same CYBER as on Ethereum, BNB Chain and Optimism, but DefiLlama has no price for these two contracts.
+  "cyber:0x14778860e937f509e651192a90589de711fb88a9": "coingecko:cyberconnect",
+  "base:0x14778860e937f509e651192a90589de711fb88a9": "coingecko:cyberconnect",
 };
 
 export async function priceTokenCascade(options: PriceTokenCascadeOptions): Promise<PricingResult> {
@@ -71,7 +74,15 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
 
   const cached = options.skipCache ? null : await options.cache.getPrice(key);
   const staleMs = options.priceStaleMs ?? DEFAULT_PRICE_STALE_MS;
+  const mappedLlamaId = getContractLlamaId(token);
   if (cached && nowMs - cached.ts >= 0 && nowMs - cached.ts < staleMs) {
+    // GeckoTerminal may price a token from a pool nobody trades: a token whose identity is known
+    // asks for its real price first, and keeps the cached one when that price is unavailable.
+    if (mappedLlamaId && (cached.source === "gt-batch" || cached.source === "gt")) {
+      const mapped = await trySource("llama-map", trail, () => options.sources.defillama.getTokenPriceUsd(token, mappedLlamaId));
+      const mappedResult = commitSourcePrice(options, key, mapped, trail, nowMs, cached.priceEur);
+      if (mappedResult?.priceEur) return mappedResult;
+    }
     if (cached.symbol || cached.name || isBulkPriceSource(cached.source)) {
       trail.push({ source: "cache", status: "hit" });
       return result(
@@ -101,7 +112,6 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
     return priceNative(options, key, trail, previousPriceEur, staleFallback?.ts ?? null);
   }
 
-  const mappedLlamaId = getContractLlamaId(token);
   if (mappedLlamaId) {
     const mapped = await trySource("llama-map", trail, () => options.sources.defillama.getTokenPriceUsd(token, mappedLlamaId));
     const mappedResult = commitSourcePrice(options, key, mapped, trail, nowMs, previousPriceEur);

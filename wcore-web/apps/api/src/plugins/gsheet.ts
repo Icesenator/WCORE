@@ -157,6 +157,8 @@ export interface GsheetScanResult {
    * delai depasse). Le classeur ne retire un ancien jeton que sur "zero".
    */
   requestedTokens?: GsheetRequestedToken[];
+  /** Absent when no node gave its latest block. A halted chain is not degraded: its balances are final. */
+  chainHead?: import("@wcore/core").ChainHead;
 }
 
 export interface GsheetRequestedToken {
@@ -1157,6 +1159,7 @@ async function defaultScanRunner(
   signal?: AbortSignal,
 ): Promise<GsheetScanResult> {
   const { core, chain } = resolvedChain ?? await resolveGsheetScanChain(input.chain);
+  const chainHeadRead = core.readChainHead(chain.key, { signal });
   const fxRate = await core.getEurUsdRate();
   const pricingCache = cache ? new core.RedisPricingCache(cache) : undefined;
   const assets = await core.getWalletAssets(input.address, input.chain, {
@@ -1169,9 +1172,11 @@ async function defaultScanRunner(
     signal,
   });
   const errors = Array.isArray(assets.errors) ? assets.errors.map(String) : [];
+  const chainHead = await chainHeadRead;
 
   return {
     ok: true,
+    ...(chainHead ? { chainHead } : {}),
     chain: String(assets.chain || input.chain).toUpperCase(),
     chainName: String(assets.chainName || chain.name || input.chain),
     vm: String(chain.vm || ""),
@@ -1373,6 +1378,7 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
         sanitizeMs,
         ...(phases ? { nativeMs: phases.nativeMs, nativeReadMs: phases.nativeReadMs, nativePriceMs: phases.nativePriceMs, discoveryMs: phases.discoveryMs, balancesMs: phases.balancesMs, pricingMs: phases.pricingMs } : {}),
         ...(requestedTokens ? { requested: countRequestedStatuses(requestedTokens) } : {}),
+        ...(result.chainHead?.halted ? { chainHalted: true } : {}),
         pricedNonFungibleFiltered: (sanitized.cacheStats as Record<string, unknown> | undefined)?.pricedNonFungibleFiltered,
       }, "gsheet scan timing");
       // The sheet only shows the first error of a degraded scan; keep a closed-list summary here.

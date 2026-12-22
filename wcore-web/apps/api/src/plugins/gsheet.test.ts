@@ -861,6 +861,33 @@ describe("gsheetPlugin", () => {
     await app.close();
   });
 
+  test("passes the time of the chain's last block on, without calling a halted chain degraded", async () => {
+    const scan = async (chainHead?: unknown) => {
+      const lines: Array<Record<string, unknown>> = [];
+      const app = Fastify({ logger: { level: "info", stream: { write: (line: string) => { lines.push(JSON.parse(line)); } } } });
+      await app.register(gsheetPlugin, {
+        token: "secret",
+        scanRunner: async () => ({
+          ok: true, chain: "ZETACHAIN", vm: "EVM", native: { symbol: "ZETA", balance: 3 }, tokens: [], errors: [], degraded: false, fxRate: 0.9,
+          ...(chainHead ? { chainHead } : {}),
+        }),
+      } as never);
+      const body = (await app.inject({
+        method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+        payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "ZETACHAIN" },
+      })).json();
+      await app.close();
+      return { body, timing: lines.find((line) => line.msg === "gsheet scan timing") };
+    };
+    const halted = await scan({ lastBlockAt: "2026-12-10T04:57:44.000Z", halted: true });
+    assert.deepEqual(halted.body.chainHead, { lastBlockAt: "2026-12-10T04:57:44.000Z", halted: true });
+    assert.equal(halted.body.degraded, false);
+    assert.equal(halted.timing?.chainHalted, true);
+    const unread = await scan();
+    assert.equal("chainHead" in unread.body, false);
+    assert.equal(unread.timing && "chainHalted" in unread.timing, false);
+  });
+
   test("tells the sheet when an unreadable requested token is an NFT, which is filtered even when read with a price", async () => {
     const [dead, coin, read, plain] = ["1", "2", "3", "4"].map((digit) => "0x" + digit.repeat(40)) as [string, string, string, string];
     const lines: Array<Record<string, unknown>> = [];

@@ -506,7 +506,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0x1b58",
     chainName: "ZetaChain",
     nativeCurrency: { name: "Zeta", symbol: "ZETA", decimals: 18 },
-    rpcUrls: ["https://zetachain-evm.blockpi.network/v1/rpc/public", "https://zetachain-mainnet.g.allthatnode.com/archive/evm", "https://zeta-chain.drpc.org"],
+    rpcUrls: ["https://7000.rpc.thirdweb.com", "https://zeta-chain.drpc.org"],
   },
   ZKLINKNOVA: {
     chainId: "0xc5cc4",

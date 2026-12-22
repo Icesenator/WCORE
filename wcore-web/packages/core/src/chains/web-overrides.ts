@@ -47,6 +47,8 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, { RPC?: { ENDPOINTS?: 
  * 2026-12-22 : 1rpc.io a épuisé son quota (« You've reached the usage limit for your current plan ») et
  * prenait une des trois places interrogées à chaque lecture. Remplaçants vérifiés : identifiant de
  * chaîne et lecture Multicall3. Les chaînes à null gardent au moins trois nœuds qui répondent.
+ * ZetaChain (arrêtée le 10/12/2026) : deux de ses trois nœuds n'existent plus ; il en faut deux qui
+ * répondent pour constater l'arrêt (rpc/chain-head.ts).
  */
 export const WEB_RPC_REPLACEMENTS: Readonly<Record<string, string | null>> = {
   "https://1rpc.io/arb": "https://arbitrum.gateway.tenderly.co",
@@ -68,4 +70,6 @@ export const WEB_RPC_REPLACEMENTS: Readonly<Record<string, string | null>> = {
   "https://1rpc.io/unichain": null,
   "https://1rpc.io/zksync2-era": "https://324.rpc.thirdweb.com",
   "https://1rpc.io/zora": null,
+  "https://zetachain-evm.blockpi.network/v1/rpc/public": "https://7000.rpc.thirdweb.com",
+  "https://zetachain-mainnet.g.allthatnode.com/archive/evm": null,
 };

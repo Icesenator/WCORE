@@ -320,13 +320,14 @@ test("curseur : chaîne paginée sans parcours de logs (explorateur suffisant), 
 
 // ── Configuration ciblée ─────────────────────────────────────────────────────
 
-test("seules OpenLedger et zkLink Nova sont paginées, en segments de 1 000 blocs", () => {
+test("seules OpenLedger, Stable et zkLink Nova sont paginées, en segments de 1 000 blocs", () => {
   assert.deepEqual(resolveLogPagination("OPENLEDGER"), { paginate: true, chunkSize: 1000 });
+  assert.deepEqual(resolveLogPagination("STABLE"), { paginate: true, chunkSize: 1000 });
   assert.deepEqual(resolveLogPagination("ZKLINKNOVA"), { paginate: true, chunkSize: 1000 });
 });
 
 test("coexistence : fenêtre des chaînes paginées (plancher MIN_LOG_SCAN_BLOCKS) tenue par le budget de segments", () => {
-  for (const key of ["OPENLEDGER", "ZKLINKNOVA"]) {
+  for (const key of ["OPENLEDGER", "STABLE", "ZKLINKNOVA"]) {
     const chain = getChain(key);
     assert.ok(chain, key);
     const window = effectiveLogScanWindow(chain as never, undefined);

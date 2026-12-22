@@ -62,3 +62,7 @@ test("summarizeScanErrors names a failed token discovery instead of hiding it un
   });
   assert.doesNotMatch(JSON.stringify(out), /key-abc|sk-live|rpc\.example|812|ABC/);
 });
+
+test("summarizeScanErrors keeps a price error a price error even when its symbol looks like a URL", () => {
+  assert.deepEqual(summarizeScanErrors(["https://claim.example: ABC price: NO_PRICE"]), { "token price: NO_PRICE": 1 });
+});

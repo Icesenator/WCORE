@@ -17,11 +17,12 @@ const LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^explorer API /, "explorer API error"],
   [/^explorer error /, "explorer unreachable"],
   [/^\[logs\] PARTIAL coverage /, "log scan incomplete"],
-  [/^https?:\/\/\S+: RPC error /, "node refused the log scan"],
-  [/^https?:\/\/\S+: /, "node unreachable for the log scan"],
   [/^\[compound-v3\]/, "compound-v3"],
   [/ price: NO_PRICE$/, "token price: NO_PRICE"],
   [/ price: ABSURD_PRICE$/, "token price: ABSURD_PRICE"],
+  // Only the log scan (core, tokens/log-discovery.ts) reports errors that start with a node URL.
+  [/^https?:\/\/\S+: RPC error /, "node refused the log scan"],
+  [/^https?:\/\/\S+: /, "node unreachable for the log scan"],
 ];
 
 export function summarizeScanErrors(errors: ReadonlyArray<unknown>): Record<string, number> {

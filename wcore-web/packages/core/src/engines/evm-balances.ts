@@ -239,13 +239,11 @@ export async function readErc20Balance(
 
   const decision = resolveBalance(votes);
 
-  // Check if ALL RPCs reverted → flag as non-ERC20 for future scans
-  const allReverted = res.attempts.length > 0 && res.attempts.every((a) => {
-    if (a.ok) return false;
-    const msg = String(a.error ?? "");
-    return msg.includes("revert") || msg.includes("reverted");
-  });
-  if (allReverted && cache) {
+  // Check if ALL RPCs reverted → flag as non-ERC20 for future scans. A silent node says nothing against
+  // it: a strict majority is enough when no node and no cache gives any balance.
+  const reverted = res.attempts.filter((a) => !a.ok && String(a.error ?? "").includes("revert")).length;
+  const refused = decision.reason === "no_votes" ? reverted * 2 > res.attempts.length : reverted > 0 && reverted === res.attempts.length;
+  if (refused && cache) {
     const skipKey = erc20SkipCacheKey(chainKey, contract, customSelector, customSelectorExtraArgs);
     cache.set(skipKey, { reason: "non-erc20" }, 24 * 60 * 60 * 1000).catch(() => {});
     return { decision: { raw: 0n, source: "none", confidence: 0, degraded: false, reason: "non_erc20_revert", votes }, skipped: true };

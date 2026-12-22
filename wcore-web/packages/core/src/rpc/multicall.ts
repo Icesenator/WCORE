@@ -1,4 +1,6 @@
 import type { EvmRpc, RpcCallOptions, RpcDispatcher } from "./index.js";
+import { reachConsensus } from "./consensus.js";
+import type { DispatchAttempt } from "./dispatcher.js";
 
 // Multicall3 deployed at the same address on 200+ EVM chains via CREATE2
 // https://multicall3.com/
@@ -89,6 +91,17 @@ export function decodeTryAggregateResult(hex: string): MulticallResult[] {
 }
 
 /**
+ * One moving balance (an interest-bearing token) makes the whole answers of two nodes differ.
+ * Each call is then voted on its own, with the same strict majority over every node asked.
+ */
+function agreePerCall(count: number, attempts: DispatchAttempt<string>[]): MulticallResult[] {
+  const answers = attempts.map((a) => (a.ok && a.value ? decodeTryAggregateResult(a.value) : []));
+  return Array.from({ length: count }, (_, i) =>
+    reachConsensus(answers.map((results) => results[i]), (r) => `${r.success}:${r.returnData}`, { total: attempts.length }).value
+      ?? { success: false, returnData: "0x" });
+}
+
+/**
  * Execute a Multicall3 tryAggregate call against an EVM chain.
  * Returns one result per input call (success + returnData).
  * Falls back to sequential calls if multicall fails (e.g. chain has no Multicall3).
@@ -109,7 +122,7 @@ export async function multicall(
       (endpoint, runOpts) => rpc.call<string>(endpoint, "eth_call", [callParam, "latest"], runOpts),
       (v) => v,
     );
-    if (!res.consensus || !res.value) return calls.map(() => ({ success: false, returnData: "0x" }));
+    if (!res.consensus || !res.value) return agreePerCall(calls.length, res.attempts ?? []);
     return decodeTryAggregateResult(res.value);
   } catch {
     return calls.map(() => ({ success: false, returnData: "0x" }));

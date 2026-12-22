@@ -12,7 +12,7 @@ export const SCROLL: ChainConfig = {
     ENDPOINTS: [
       "https://rpc.scroll.io",
       "https://scroll.drpc.org",
-      "https://scroll-rpc.publicnode.com",
+      "https://1rpc.io/scroll",
       "https://scroll-mainnet.public.blastapi.io",
     ],
   },

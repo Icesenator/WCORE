@@ -11,7 +11,7 @@ export const AURORA: ChainConfig = {
   RPC: {
     ENDPOINTS: [
       "https://mainnet.aurora.dev",
-      "https://1313161554.rpc.thirdweb.com",
+      "https://1rpc.io/aurora",
       "https://aurora.drpc.org",
     ],
   },

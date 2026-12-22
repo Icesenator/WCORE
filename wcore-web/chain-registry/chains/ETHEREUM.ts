@@ -24,7 +24,7 @@ export const ETHEREUM: ChainConfig = {
       "https://eth.drpc.org",
       "https://gateway.tenderly.co/public/mainnet",
       "https://eth.merkle.io",
-      "https://1.rpc.thirdweb.com",
+      "https://1rpc.io/eth",
       "https://ethereum-rpc.publicnode.com",
     ],
     CONSENSUS_MIN_RPCS: 2,

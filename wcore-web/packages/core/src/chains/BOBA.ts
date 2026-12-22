@@ -11,7 +11,7 @@ export const BOBA: ChainConfig = {
   RPC: {
     ENDPOINTS: [
       "https://mainnet.boba.network",
-      "https://288.rpc.thirdweb.com",
+      "https://1rpc.io/boba/eth",
       "https://gateway.tenderly.co/public/boba-ethereum",
     ],
   },

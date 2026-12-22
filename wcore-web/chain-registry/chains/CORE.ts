@@ -12,6 +12,7 @@ export const CORE: ChainConfig = {
     ENDPOINTS: [
       "https://rpc.coredao.org",
       "https://rpc.ankr.com/core",
+      "https://1rpc.io/core",
       "https://core.drpc.org",
       "https://rpcar.coredao.org",
     ],

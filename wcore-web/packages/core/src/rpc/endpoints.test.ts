@@ -1,6 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { getPrimaryRpcEndpoint, getRpcEndpoints, getVerifiedEvmRpcEndpoints } from "./endpoints.js";
+import { chainList } from "../chains/index.js";
 import { RpcDispatcher } from "./dispatcher.js";
 
 describe("centralized RPC endpoints", () => {
@@ -8,6 +9,14 @@ describe("centralized RPC endpoints", () => {
     const endpoints = getRpcEndpoints("ethereum", { includeDynamic: false, useHealth: false });
     assert.ok(endpoints.includes("https://ethereum-rpc.publicnode.com"));
     assert.equal(getPrimaryRpcEndpoint("ETHEREUM"), endpoints[0]);
+  });
+
+  test("replaces or drops the endpoints the web scanner no longer uses, in place", () => {
+    const of = (chain: string) => getRpcEndpoints(chain, { includeDynamic: false, useHealth: false });
+    assert.deepEqual(of("ARBITRUM_ONE"), ["https://arb1.arbitrum.io/rpc", "https://arbitrum.gateway.tenderly.co", "https://arbitrum.drpc.org"]);
+    assert.deepEqual(of("BASE"), ["https://mainnet.base.org", "https://base.drpc.org", "https://base-rpc.publicnode.com"]);
+    // Lisk has no node left at all and waits for its removal.
+    assert.deepEqual(chainList.filter((chain) => chain.key !== "LISK" && chain.RPC?.ENDPOINTS?.some((url) => url.includes("1rpc.io"))), []);
   });
 
   test("appends the Blockscout RPC as a fallback behind public endpoints", () => {

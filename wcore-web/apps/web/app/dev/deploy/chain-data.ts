@@ -20,7 +20,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0x1",
     chainName: "Ethereum",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: ["https://eth.drpc.org", "https://gateway.tenderly.co/public/mainnet", "https://eth.merkle.io", "https://1.rpc.thirdweb.com", "https://ethereum-rpc.publicnode.com"],
+    rpcUrls: ["https://eth.drpc.org", "https://gateway.tenderly.co/public/mainnet", "https://eth.merkle.io", "https://ethereum-rpc.publicnode.com"],
   },
   ARBITRUM_ONE: {
     chainId: "0xa4b1",
@@ -38,7 +38,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0x89",
     chainName: "Polygon",
     nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
-    rpcUrls: ["https://polygon.drpc.org", "https://rpc.ankr.com/polygon", "https://polygon.publicnode.com", "https://polygon.meowrpc.com", "https://polygon.gateway.tenderly.co"],
+    rpcUrls: ["https://polygon.drpc.org", "https://rpc.ankr.com/polygon", "https://polygon.publicnode.com", "https://polygon.meowrpc.com"],
   },
   BSC: {
     chainId: "0x38",
@@ -272,7 +272,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0x4e454152",
     chainName: "Aurora",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: ["https://mainnet.aurora.dev", "https://1313161554.rpc.thirdweb.com", "https://aurora.drpc.org"],
+    rpcUrls: ["https://mainnet.aurora.dev", "https://aurora.drpc.org"],
   },
   METIS: {
     chainId: "0x440",
@@ -284,7 +284,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0x120",
     chainName: "Boba",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: ["https://mainnet.boba.network", "https://boba-ethereum.drpc.org", "https://288.rpc.thirdweb.com", "https://gateway.tenderly.co/public/boba-ethereum"],
+    rpcUrls: ["https://mainnet.boba.network", "https://boba-ethereum.drpc.org", "https://gateway.tenderly.co/public/boba-ethereum"],
   },
   ROOTSTOCK: {
     chainId: "0x1e",
@@ -344,7 +344,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0xcc",
     chainName: "opBNB",
     nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 },
-    rpcUrls: ["https://opbnb-mainnet-rpc.bnbchain.org", "https://opbnb.drpc.org", "https://opbnb-rpc.publicnode.com", "https://204.rpc.thirdweb.com"],
+    rpcUrls: ["https://opbnb-mainnet-rpc.bnbchain.org", "https://opbnb.drpc.org", "https://opbnb-rpc.publicnode.com"],
   },
   MERLIN: {
     chainId: "0x1068",

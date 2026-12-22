@@ -13,7 +13,7 @@ export const OPBNB: ChainConfig = {
       "https://opbnb-mainnet-rpc.bnbchain.org",
       "https://opbnb.drpc.org",
       "https://opbnb-rpc.publicnode.com",
-      "https://204.rpc.thirdweb.com",
+      "https://1rpc.io/opbnb",
     ],
   },
   CHAIN: {

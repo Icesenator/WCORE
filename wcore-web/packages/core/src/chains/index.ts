@@ -10,7 +10,7 @@ import {
   chains as gsheetChains,
 } from "@wcore/chains";
 import type { ChainConfig } from "@wcore/chains/types";
-import { WEB_CHAIN_OVERRIDES } from "./web-overrides.js";
+import { WEB_CHAIN_OVERRIDES, WEB_RPC_REPLACEMENTS } from "./web-overrides.js";
 import { ZERO_ATLAS } from "../web-chains/ZERO_ATLAS.js";
 import { isRetiredChain } from "@wcore/shared";
 
@@ -24,6 +24,12 @@ for (const [overrideKey, override] of Object.entries(WEB_CHAIN_OVERRIDES)) {
   const base = merged[overrideKey];
   if (!base) continue;
   merged[overrideKey] = { ...base, RPC: { ...base.RPC, ...override.RPC } };
+}
+for (const [key, chain] of Object.entries(merged)) {
+  const endpoints = chain.RPC?.ENDPOINTS;
+  if (!endpoints?.some((url) => url in WEB_RPC_REPLACEMENTS)) continue;
+  const kept = endpoints.map((url) => (url in WEB_RPC_REPLACEMENTS ? WEB_RPC_REPLACEMENTS[url] : url)).filter((url): url is string => !!url);
+  merged[key] = { ...chain, RPC: { ...chain.RPC, ENDPOINTS: kept } };
 }
 // Chaînes propres au site, hors du dossier chains/ (le test Phase 3 exige un .gs pour chaque fichier
 // de ce dossier) : Zero ATLAS (33003), lue par l'API ATLAS, voir web-chains/ZERO_ATLAS.ts.

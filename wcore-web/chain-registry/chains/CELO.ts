@@ -12,7 +12,7 @@ export const CELO: ChainConfig = {
     ENDPOINTS: [
       "https://forno.celo.org",
       "https://celo.drpc.org",
-      "https://celo-rpc.publicnode.com",
+      "https://1rpc.io/celo",
       "https://celo-mainnet.public.blastapi.io",
     ],
   },

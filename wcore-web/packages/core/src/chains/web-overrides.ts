@@ -41,3 +41,31 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, { RPC?: { ENDPOINTS?: 
   STABLE: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   ZKLINKNOVA: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
 };
+
+/**
+ * Adresses du registre remplacées (ou retirées : null) par le site, à la même place dans la liste.
+ * 2026-12-22 : 1rpc.io a épuisé son quota (« You've reached the usage limit for your current plan ») et
+ * prenait une des trois places interrogées à chaque lecture. Remplaçants vérifiés : identifiant de
+ * chaîne et lecture Multicall3. Les chaînes à null gardent au moins trois nœuds qui répondent.
+ */
+export const WEB_RPC_REPLACEMENTS: Readonly<Record<string, string | null>> = {
+  "https://1rpc.io/arb": "https://arbitrum.gateway.tenderly.co",
+  "https://1rpc.io/aurora": "https://1313161554.rpc.thirdweb.com",
+  "https://1rpc.io/base": null,
+  "https://1rpc.io/boba/eth": "https://288.rpc.thirdweb.com",
+  "https://1rpc.io/celo": "https://celo-rpc.publicnode.com",
+  "https://1rpc.io/core": null,
+  "https://1rpc.io/eth": "https://1.rpc.thirdweb.com",
+  "https://1rpc.io/hyperliquid": null,
+  "https://1rpc.io/linea": "https://linea-rpc.publicnode.com",
+  "https://1rpc.io/manta": null,
+  "https://1rpc.io/mantle": null,
+  "https://1rpc.io/matic": "https://polygon.gateway.tenderly.co",
+  "https://1rpc.io/mode": null,
+  "https://1rpc.io/op": "https://optimism.gateway.tenderly.co",
+  "https://1rpc.io/opbnb": "https://204.rpc.thirdweb.com",
+  "https://1rpc.io/scroll": "https://scroll-rpc.publicnode.com",
+  "https://1rpc.io/unichain": null,
+  "https://1rpc.io/zksync2-era": "https://324.rpc.thirdweb.com",
+  "https://1rpc.io/zora": null,
+};

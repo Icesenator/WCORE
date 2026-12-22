@@ -17,6 +17,7 @@ export const MODE: ChainConfig = {
     ENDPOINTS: [
       "https://mainnet.mode.network",
       "https://mode.drpc.org",
+      "https://1rpc.io/mode",
       "https://rpc.ankr.com/mode",
       "https://mode-mainnet.public.blastapi.io",
       "https://34443.rpc.thirdweb.com",

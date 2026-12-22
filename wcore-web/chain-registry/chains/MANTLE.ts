@@ -11,6 +11,7 @@ export const MANTLE: ChainConfig = {
   RPC: {
     ENDPOINTS: [
       "https://rpc.mantle.xyz",
+      "https://1rpc.io/mantle",
       "https://mantle.drpc.org",
       "https://mantle-rpc.publicnode.com",
     ],

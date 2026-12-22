@@ -12,6 +12,7 @@ export const MANTA_PACIFIC: ChainConfig = {
     ENDPOINTS: [
       "https://pacific-rpc.manta.network/http",
       "https://manta-pacific.drpc.org",
+      "https://1rpc.io/manta",
       "https://manta.nirvana.build",
       "https://169.rpc.thirdweb.com",
     ],

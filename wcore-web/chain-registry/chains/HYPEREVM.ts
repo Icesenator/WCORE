@@ -11,6 +11,7 @@ export const HYPEREVM: ChainConfig = {
   RPC: {
     ENDPOINTS: [
       "https://rpc.hyperliquid.xyz/evm",
+      "https://1rpc.io/hyperliquid",
       "https://hyperliquid.drpc.org",
       "https://rpc.hypurrscan.io",
     ],

@@ -21,6 +21,7 @@ export const UNICHAIN: ChainConfig = {
       "https://rpc.unichain.org",
       "https://unichain.drpc.org",
       "https://rpc.ankr.com/unichain",
+      "https://1rpc.io/unichain",
       "https://unichain.blockpi.network/v1/rpc/public",
       "https://130.rpc.thirdweb.com",
       "https://unichain-mainnet.g.alchemy.com/public",

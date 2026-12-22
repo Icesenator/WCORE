@@ -17,6 +17,7 @@ export const ZORA: ChainConfig = {
     ENDPOINTS: [
       "https://rpc.zora.energy",
       "https://zora.drpc.org",
+      "https://1rpc.io/zora",
       "https://rpc.ankr.com/zora",
       "https://zora-mainnet.public.blastapi.io",
       "https://7777777.rpc.thirdweb.com",

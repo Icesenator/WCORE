@@ -22,6 +22,7 @@ import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases, RequestedTo
 import type { WalletAssetPrice } from "./evm.js";
 import type { CacheStore } from "../cache/index.js";
 import { roundUnitPrice } from "../pricing/rounding.js";
+import { associatedTokenAddress } from "./svm-ata.js";
 
 const TOKEN_PROGRAM_ID = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const TOKEN_2022_PROGRAM_ID = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
@@ -293,15 +294,22 @@ export async function getSvmWalletAssets(
     }
   }
 
-  // One outcome per requested mint. "zero" needs both token programs read in full (any error since
-  // the start of this read leaves an unseen mint "unknown") and a list that holds something: one
-  // operator serves these lists, so nobody can confirm an entirely empty one.
-  const unseenReason = errors.length !== errorsBeforeAccounts ? "accounts_incomplete"
-    : tokenAccounts.length === 0 ? "empty_uncorroborated" : undefined;
+  // One outcome per requested mint. "zero" needs both token programs read in full: any error since
+  // the start of this read leaves an unseen mint "unknown". An entirely empty list also needs a
+  // second operator, mint by mint: without it a wallet could look emptied by one faulty answer.
+  const complete = errors.length === errorsBeforeAccounts;
   const heldMints = new Set(tokenAccounts.filter((ta) => rawAmountToBigInt(ta.amount) > 0n).map((ta) => ta.mint.toLowerCase()));
-  const requestedTokens: RequestedTokenStatus[] = requestedMints.map((contract) => heldMints.has(contract.toLowerCase())
-    ? { contract, status: "held" }
-    : unseenReason ? { contract, status: "unknown", reason: unseenReason } : { contract, status: "zero" });
+  const emptyCheck = complete && tokenAccounts.length === 0 && requestedMints.length > 0
+    ? await checkMintsElsewhere(rpc, [...endpoints].reverse().filter((e) => rpcOperator(e) !== rpcOperator(taResult.endpoint!)), address, requestedMints, opts.signal)
+    : undefined;
+  if (emptyCheck?.held.size) errors.push("[DEGRADED] token accounts: another operator still sees a requested token");
+  const requestedTokens: RequestedTokenStatus[] = requestedMints.map((contract) => {
+    if (heldMints.has(contract.toLowerCase())) return { contract, status: "held" };
+    if (!complete) return { contract, status: "unknown", reason: "accounts_incomplete" };
+    if (emptyCheck?.held.has(contract)) return { contract, status: "unknown", reason: "sources_disagree" };
+    if (emptyCheck && !emptyCheck.absent.has(contract)) return { contract, status: "unknown", reason: "empty_uncorroborated" };
+    return { contract, status: "zero" };
+  });
 
   // Enrich unknown tokens via Metaplex getAsset (try mainnet-beta RPC).
   // Market-only cache entries still retry Metaplex so a later canonical name can win.
@@ -538,6 +546,53 @@ async function tryReadTokenAccounts(
     }
     return { items: accounts, failed: false, undecoded };
   } catch (err) { return { items: [], failed: true, reason: rpcFailureReason(err) }; }
+}
+
+/** Three addresses per mint, and publicnode refuses getMultipleAccounts beyond ten. */
+const MINTS_PER_CHECK = 3;
+
+/**
+ * Asks other operators, which refuse the by-owner list, for the associated accounts of these mints.
+ * The mint itself is read too: when it is missing, the address is wrong or the node has no data, and
+ * the absence of the accounts proves nothing. A token kept outside its associated account is not
+ * seen here: this only backs a list that was already read empty.
+ */
+async function checkMintsElsewhere(
+  rpc: RpcClient,
+  endpoints: string[],
+  owner: string,
+  mints: string[],
+  signal?: AbortSignal,
+): Promise<{ absent: Set<string>; held: Set<string> }> {
+  const absent = new Set<string>();
+  const held = new Set<string>();
+  const checks = mints.flatMap((mint) => {
+    const accounts = [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].map((program) => associatedTokenAddress(owner, mint, program));
+    return accounts.every((account) => account !== null) ? [{ mint, addresses: [mint, ...accounts] }] : [];
+  });
+  for (let i = 0; i < checks.length; i += MINTS_PER_CHECK) {
+    const batch = checks.slice(i, i + MINTS_PER_CHECK);
+    const addresses = batch.flatMap((check) => check.addresses);
+    for (const endpoint of endpoints) {
+      if (signal?.aborted) return { absent, held };
+      try {
+        const res = await rpc.call<{ value?: Array<{ data?: { parsed?: { info?: { tokenAmount?: { amount?: string } } } } } | null> }>(
+          endpoint, "getMultipleAccounts", [addresses, { encoding: "jsonParsed" }], { timeoutMs: 3000, signal },
+        );
+        if (!Array.isArray(res?.value) || res.value.length !== addresses.length) continue;
+        const values = res.value;
+        batch.forEach(({ mint }, k) => {
+          const [mintAccount, ...accounts] = values.slice(k * 3, k * 3 + 3);
+          if (!mintAccount) return;
+          const amounts = accounts.map((account) => account === null ? "0" : account?.data?.parsed?.info?.tokenAmount?.amount);
+          if (amounts.some((amount) => amount !== undefined && rawAmountToBigInt(amount) > 0n)) held.add(mint);
+          else if (amounts.every((amount) => amount === "0")) absent.add(mint);
+        });
+        break;
+      } catch { /* next operator */ }
+    }
+  }
+  return { absent, held };
 }
 
 /** HTTP status, "timeout" or "error": never the upstream text, which can carry a key or a URL. */

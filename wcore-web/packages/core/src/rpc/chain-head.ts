@@ -6,12 +6,17 @@ import { getRpcEndpoints } from "./endpoints.js";
 const HALTED_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 /** Older than this, a block is compared with the other nodes'; newer than now by this much, it is ignored. */
 const HOUR_MS = 60 * 60 * 1000;
+/** Two rounds at most: the scan it runs beside is never held more than four seconds. */
+const NODE_TIMEOUT_MS = 2000;
 const MAX_NODES = 5;
 
 export interface ChainHead {
   /** Time of the latest block seen on any node. */
   lastBlockAt: string;
-  /** Only when at least two nodes answered and none has a block of the last seven days. */
+  /**
+   * No block for seven days: the chain stopped, by announcement or not. Only when two nodes end on the
+   * same block; nodes that merely lag stop at different ones.
+   */
   halted?: true;
 }
 
@@ -29,7 +34,7 @@ export async function readChainHead(
   const now = opts.now ?? Date.now();
   const read = async (endpoint: string): Promise<number | null> => {
     try {
-      const block = await rpc.call<{ timestamp?: string } | null>(endpoint, "eth_getBlockByNumber", ["latest", false], { signal: opts.signal });
+      const block = await rpc.call<{ timestamp?: string } | null>(endpoint, "eth_getBlockByNumber", ["latest", false], { signal: opts.signal, timeoutMs: NODE_TIMEOUT_MS });
       const at = Number(block?.timestamp) * 1000;
       return at > 0 && at < now + HOUR_MS ? at : null;
     } catch {
@@ -43,5 +48,6 @@ export async function readChainHead(
   const seen = heads.filter((at): at is number => at != null);
   if (seen.length === 0) return null;
   const latest = Math.max(...seen);
-  return { lastBlockAt: new Date(latest).toISOString(), ...(seen.length >= 2 && now - latest > HALTED_AFTER_MS ? { halted: true as const } : {}) };
+  const halted = now - latest > HALTED_AFTER_MS && seen.filter((at) => at === latest).length >= 2;
+  return { lastBlockAt: new Date(latest).toISOString(), ...(halted ? { halted: true as const } : {}) };
 }

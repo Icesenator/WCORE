@@ -55,6 +55,22 @@ test("a time in the future is ignored: it would hide a halt, or break the answer
   assert.equal((await read("HARMONY", [-1e12])).head, null);
 });
 
+test("late nodes do not halt a live chain when its good nodes are silent: they stopped at different blocks", async () => {
+  const { head } = await read("HARMONY", [300, 290, null]);
+  assert.equal(head?.lastBlockAt, "2026-12-10T14:17:00.000Z");
+  assert.equal(head?.halted, undefined);
+  assert.equal((await read("HARMONY", [2600, 300, 300])).head?.halted, true, "a node left further behind does not hide a halt");
+});
+
+test("each node gets two seconds and the scan's cancellation, and a failure is never thrown", async () => {
+  const signal = AbortSignal.abort();
+  const seen: unknown[] = [];
+  const rpc = { call: async (_endpoint: string, _method: string, _params: unknown, opts: unknown) => { seen.push(opts); throw new Error("aborted"); } };
+  assert.equal(await readChainHead("HARMONY", { rpc: rpc as never, signal, now: NOW }), null);
+  assert.ok(seen.length > 1);
+  for (const opts of seen) assert.deepEqual(opts, { signal, timeoutMs: 2000 });
+});
+
 test("no readable block, a zero timestamp or a non-EVM chain gives nothing", async () => {
   assert.equal((await read("HARMONY", [])).head, null);
   assert.equal((await read("HARMONY", [NOW / HOUR, NOW / HOUR])).head, null);

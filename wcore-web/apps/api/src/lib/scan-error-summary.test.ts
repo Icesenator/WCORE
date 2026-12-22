@@ -21,3 +21,15 @@ test("summarizeScanErrors keeps fixed labels and the public mint prefix only", (
   });
   assert.doesNotMatch(JSON.stringify(out), /key-abc|sk-live|1234|secret|5000|ABC|XYZ/);
 });
+
+test("summarizeScanErrors tells a rate limit and a timeout apart when no host gave the token accounts", () => {
+  assert.deepEqual(summarizeScanErrors([
+    "token accounts: no data from any RPC endpoint (429, 429, 403, error)",
+    "token accounts: no data from any RPC endpoint (timeout, 403, 403, error)",
+    "token accounts: no data from any RPC endpoint (403, 403)",
+  ]), {
+    "token accounts unavailable (429)": 1,
+    "token accounts unavailable (timeout)": 1,
+    "token accounts unavailable": 1,
+  });
+});

@@ -241,12 +241,12 @@ test("global token alias map routes CYBER on Cyber and Base to the CyberConnect 
 
 // Bulk GeckoTerminal prices are written straight to the cache: on 2026-12-22 both of its endpoints gave
 // CYBER $0.23 from an untraded pool, so they agreed with each other and hid the CyberConnect price.
-test("a mapped token asks for its real price before a cached bulk GeckoTerminal price", async () => {
+test("a mapped token asks for its real price before a cached GeckoTerminal price", async () => {
   const contract = "0x14778860e937f509e651192a90589de711fb88a9";
   const read = async (cachedSource: string, llamaPrice: number | null, symbolContract = contract) => {
     const cache = new MemoryPricingCache();
     const cacheKey = `cyber:${symbolContract}`;
-    await cache.setPrice(cacheKey, { priceEur: 0.215, ts: Date.now(), source: cachedSource });
+    await cache.setPrice(cacheKey, { priceEur: 0.215, ts: Date.now(), source: cachedSource, symbol: "CYBER" });
     const calls: string[] = [];
     const sources = sourceSet({});
     sources.defillama.getTokenPriceUsd = async (_token, llamaId) => { calls.push(llamaId ?? "none"); return llamaPrice; };
@@ -263,6 +263,8 @@ test("a mapped token asks for its real price before a cached bulk GeckoTerminal 
   assert.equal(mapped.result.source, "llama-map");
   assert.equal(mapped.stored?.source, "llama-map", "the next reads get the real price from the cache");
   assert.deepEqual(mapped.calls, ["coingecko:cyberconnect"]);
+
+  assert.equal((await read("gt", 0.1474)).result.priceUsd, 0.1474, "the per-token GeckoTerminal price too");
 
   const unavailable = await read("gt-batch", null);
   assert.equal(unavailable.result.priceEur, 0.215, "without the real price the cached one still serves");

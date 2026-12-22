@@ -76,9 +76,9 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
   const staleMs = options.priceStaleMs ?? DEFAULT_PRICE_STALE_MS;
   const mappedLlamaId = getContractLlamaId(token);
   if (cached && nowMs - cached.ts >= 0 && nowMs - cached.ts < staleMs) {
-    // Bulk GeckoTerminal prices reach the cache without this cascade: a token whose identity is known
+    // GeckoTerminal may price a token from a pool nobody trades: a token whose identity is known
     // asks for its real price first, and keeps the cached one when that price is unavailable.
-    if (mappedLlamaId && cached.source === "gt-batch") {
+    if (mappedLlamaId && (cached.source === "gt-batch" || cached.source === "gt")) {
       const mapped = await trySource("llama-map", trail, () => options.sources.defillama.getTokenPriceUsd(token, mappedLlamaId));
       const mappedResult = commitSourcePrice(options, key, mapped, trail, nowMs, cached.priceEur);
       if (mappedResult?.priceEur) return mappedResult;

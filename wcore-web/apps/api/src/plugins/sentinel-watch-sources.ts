@@ -136,4 +136,8 @@ export const WATCH_SOURCES: readonly WatchSource[] = [
   // Releases du noeud officiel, lien direct prouve depuis la documentation du projet (22/11/2026) : docs.abs.xyz (page
   // « running a node ») renvoie a Abstract-Foundation/abstract-node.
   { chainKey: "abstract", url: "https://github.com/Abstract-Foundation/abstract-node/releases.atom", publisher: "Abstract Foundation (noeud)", strict: true },
+  // Ajouts du 22/12/2026 : pages d'accueil officielles (texte servi sans JavaScript, sans liste d'articles datee), mode strict.
+  // Ecartes : blogs Mode (Hashnode) et zkLink (Medium), muets depuis 2024. DBK Chain reste sans source : aucun site joignable.
+  { chainKey: "mode", url: "https://www.mode.network/", publisher: "Mode Network", strict: true },
+  { chainKey: "zklinknova", url: "https://zklink.io/", publisher: "zkLink Nova", strict: true },
 ];

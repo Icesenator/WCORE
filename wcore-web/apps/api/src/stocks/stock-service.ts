@@ -1,4 +1,4 @@
-import { getEurUsdRate, type CacheStore } from "@wcore/core";
+import { getEurUsdRate, mapWithConcurrencyLimit, type CacheStore } from "@wcore/core";
 import { cacheKey } from "@wcore/shared";
 import { resolveRelayBaseUrl, resolveRelayToken } from "../config.js";
 import { resolveVerifiedMarketCapUsd } from "./verified-shares.js";
@@ -12,7 +12,6 @@ import {
 import { getBitpandaSecurity, mapTopMarketCapTicker } from "./mappings.js";
 import { resolveStockPrice, type ResolvedStockPrice } from "./stock-pricing.js";
 import { parseTopMarketCapCsv } from "./top-market-cap.js";
-import { mapWithConcurrencyLimit } from "../lib/concurrency.js";
 
 const CMC_URL = "https://companiesmarketcap.com/?download=csv";
 const DEFAULT_SNAPSHOT_LIMIT = 300;

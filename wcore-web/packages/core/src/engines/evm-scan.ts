@@ -46,6 +46,7 @@ import {
 } from "./evm-types.js";
 import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
+import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
 
@@ -735,13 +736,11 @@ export async function getEvmWalletAssets(
   applyBulkPrices(await confirmGtBatchPrices(gtNetwork, gtBatch, llamaBatch, priceCache), "gt-batch");
 
   const PRICE_CONCURRENCY = 10;
-  for (let i = 0; i < withBalances.length; i += PRICE_CONCURRENCY) {
-    const group = withBalances.slice(i, i + PRICE_CONCURRENCY);
-    const priced = await Promise.all(group.map(({ known, balance }) =>
-      priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase())),
-    ));
-    tokens.push(...priced.map((token, j) => ({ ...token, ...group[j]!.stale, ...(group[j]!.known.nonFungible ? { nonFungible: true } : {}) })));
-  }
+  tokens.push(...await mapWithConcurrencyLimit(withBalances, PRICE_CONCURRENCY, async ({ known, balance, stale }) => ({
+    ...await priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase())),
+    ...stale,
+    ...(known.nonFungible ? { nonFungible: true } : {}),
+  })));
   const pricingMs = Date.now() - pricingStart;
 
   const totalValueEur = roundMoney(

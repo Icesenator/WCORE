@@ -26,7 +26,7 @@ export class DefiLlamaPriceSource implements DefiLlamaSource {
 
   private async fetchCoinsKey(key: string): Promise<number | null> {
     const url = `https://coins.llama.fi/prices/current/${encodeURIComponent(key)}`;
-    const res = await this.fetchImpl(url, { headers: { accept: "application/json" } });
+    const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
     const json = (await res.json()) as { coins?: Record<string, { price?: number; confidence?: number }> };
     const rec = json.coins?.[key];
@@ -55,7 +55,7 @@ export class DefiLlamaPriceSource implements DefiLlamaSource {
       const chunk = keys.slice(i, i + CHUNK);
       const url = `https://coins.llama.fi/prices/current/${chunk.map(encodeURIComponent).join(",")}`;
       try {
-        const res = await this.fetchImpl(url, { headers: { accept: "application/json" } });
+        const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
         if (!res.ok) continue;
         const json = (await res.json()) as { coins?: Record<string, { price?: number; confidence?: number }> };
         const coins = json.coins ?? {};

@@ -32,7 +32,7 @@ export class DexScreenerPriceSource implements TokenPriceSource {
     const contract = normalizePriceKey(token.contract ?? token.key);
     if (!slug || !contract) return null;
     const url = `https://api.dexscreener.com/tokens/v1/${encodeURIComponent(String(slug))}/${contract}`;
-    const res = await this.fetchImpl(url, { headers: { accept: "application/json" } });
+    const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
     const json = (await res.json()) as DexPair[] | { pairs?: DexPair[] };
     const pairs = Array.isArray(json) ? json : json.pairs ?? [];

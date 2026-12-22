@@ -43,6 +43,7 @@ import {
 import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
+import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 
 // ÔöÇÔöÇÔöÇ Multi-Wallet Batch Scan ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ
@@ -644,7 +645,6 @@ export async function getEvmWalletsAssets(
 
   const tokensToPriceArray = Array.from(tokensToPrice.values());
   const directlyPricedTokens = tokensToPriceArray.filter((token) => !["mirror_native", "mirror_underlying"].includes(token.defi?.pricing?.mode ?? ""));
-  const pricedTokens: Array<{ key: string; token: EvmWalletToken }> = [];
 
   const livePrefetchedPriceContracts = new Set<string>();
   let llamaBatchPrices: Map<string, number> | null = null;
@@ -695,32 +695,21 @@ export async function getEvmWalletsAssets(
   }
 
   const PRICE_CONCURRENCY = 10;
-  for (let i = 0; i < tokensToPriceArray.length; i += PRICE_CONCURRENCY) {
-    const group = tokensToPriceArray.slice(i, i + PRICE_CONCURRENCY);
-    const resolvedGroup = await Promise.all(
-      group.map(async (token) => {
-        const pricingContract = token.pricingContract ?? token.contract;
-        const priced = await priceToken(
-          chain,
-          token,
-          1,
-          fxRate,
-          sources,
-          priceCache,
-          opts.cache,
-          pricingErrors,
-          opts.intraScanCache,
-          (opts.forceRefresh && !livePrefetchedPriceContracts.has(pricingContract.toLowerCase())) || chain.key === "GNOSIS",
-        );
-        return { key: tokenVariantKey(token), token: priced };
-      }),
-    );
-    pricedTokens.push(...resolvedGroup);
-  }
-
-  for (const p of pricedTokens) {
-    priceMap.set(p.key, p.token);
-  }
+  await mapWithConcurrencyLimit(tokensToPriceArray, PRICE_CONCURRENCY, async (token) => {
+    const pricingContract = token.pricingContract ?? token.contract;
+    priceMap.set(tokenVariantKey(token), await priceToken(
+      chain,
+      token,
+      1,
+      fxRate,
+      sources,
+      priceCache,
+      opts.cache,
+      pricingErrors,
+      opts.intraScanCache,
+      (opts.forceRefresh && !livePrefetchedPriceContracts.has(pricingContract.toLowerCase())) || chain.key === "GNOSIS",
+    ));
+  });
 
   const pricingMs = Date.now() - pricingStart;
 

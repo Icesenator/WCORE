@@ -304,21 +304,29 @@ test("GeckoTerminal Try3 ignores pools below the liquidity floor", async () => {
 
 // CYBER on Cyber (2026-12-22): /tokens answered 429, and the largest reported reserve was a pool nobody
 // trades, whose reserve is itself computed from its own price ($6.37 instead of $0.147).
-test("GeckoTerminal Try3 prefers a pool traded in the last 24h to a larger one without any trade", async () => {
-  const quoted = { quote_token: { data: { id: `base_${CONTRACT}` } }, base_token: { data: { id: "base_0xdead" } } };
-  const based = { base_token: { data: { id: `base_${CONTRACT}` } }, quote_token: { data: { id: "base_0xweth" } } };
-  const dead = { attributes: { base_token_price_usd: "0.0000045", quote_token_price_usd: "6.37", reserve_in_usd: "8184", volume_usd: { h24: "0.0" } }, relationships: quoted };
-  const traded = { attributes: { base_token_price_usd: "0.1475", quote_token_price_usd: "1433", reserve_in_usd: "217", volume_usd: { h24: "1.35" } }, relationships: based };
-  const read = (pools: unknown[]) => new GeckoTerminalPriceSource(new MemoryPricingCache(), async (input) => {
+test("GeckoTerminal Try3 checks an untraded pool against the deepest one traded in the last 24h", async () => {
+  const pool = (price: string, reserve: string, h24?: string) => ({
+    attributes: { base_token_price_usd: price, reserve_in_usd: reserve, ...(h24 === undefined ? {} : { volume_usd: { h24 } }) },
+    relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
+  });
+  const read = async (pools: unknown[]) => (await new GeckoTerminalPriceSource(new MemoryPricingCache(), async (input) => {
     const url = String(input);
     if (url.includes("/pools")) return new Response(JSON.stringify({ data: pools }), { status: 200 });
     if (url.includes("/simple/")) return new Response(JSON.stringify({ data: { attributes: { token_prices: { [CONTRACT]: "0.2299" } } } }), { status: 200 });
     return new Response("", { status: 429 });
-  }).getTokenPriceUsd(token());
-
-  assert.deepEqual(await read([dead, traded]), { priceUsd: 0.1475, source: "gt" });
-  assert.deepEqual(await read([traded, dead]), { priceUsd: 0.1475, source: "gt" });
-  assert.deepEqual(await read([dead]), { priceUsd: 6.37, source: "gt" }, "without any traded pool the choice does not change");
+  }).getTokenPriceUsd(token()) as { priceUsd: number | null }).priceUsd;
+  const cases: Array<[string, unknown[], number | null]> = [
+    ["close prices: the traded pool wins (WBTC on Soneium)", [pool("72693", "5631", "0.0"), pool("45793", "2525", "279")], 45793],
+    ["dead pool far from the traded one: no price (CYBER)", [pool("6.37", "8184", "0.0"), pool("0.1475", "217", "1.35")], null],
+    ["one tiny trade cannot impose its price", [pool("1", "1000000", "0"), pool("100", "50", "0.01")], null],
+    ["the deepest pool is the traded one", [pool("2", "500", "10"), pool("90", "100", "0")], 2],
+    ["no traded pool: the deepest one, as before", [pool("2", "500", "0"), pool("1", "100")], 2],
+    ["an unreadable volume is not a trade", [pool("2", "500", "0"), pool("1.5", "100", "Infinity"), pool("1.6", "90", "n/a")], 2],
+  ];
+  for (const [label, pools, expected] of cases) {
+    assert.equal(await read(pools), expected, label);
+    assert.equal(await read([...pools].reverse()), expected, `${label} (reversed)`);
+  }
 });
 
 // IJN on Base (2026-10-29): simple token_price $0.000214 came from a drained v4 pool,

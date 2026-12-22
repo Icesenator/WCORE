@@ -39,7 +39,7 @@ Graphify's project-scoped graph path is `D:\ProjetIA\WCORE\graphify-out\graph.js
 When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
 
 Use WCORE memory in this order:
-1. **Graphify structure first.** For codebase structure, run a targeted `rtk graphify query "<question>" --graph "D:\ProjetIA\WCORE\graphify-out\graph.json"`, `rtk graphify path "<A>" "<B>" --graph "D:\ProjetIA\WCORE\graphify-out\graph.json"`, or `rtk graphify explain "<concept>" --graph "D:\ProjetIA\WCORE\graphify-out\graph.json"`.
+1. **Code structure first.** Use graft (section « Graft » below). When it does not answer, or for a path between two concepts, run a targeted `rtk graphify query "<question>" --graph "D:\ProjetIA\WCORE\graphify-out\graph.json"`, `rtk graphify path "<A>" "<B>" --graph "D:\ProjetIA\WCORE\graphify-out\graph.json"`, or `rtk graphify explain "<concept>" --graph "D:\ProjetIA\WCORE\graphify-out\graph.json"`.
 2. **Markdown decisions/history second.** For WCORE rationale, decisions, plans, or history, search the project Markdown (`ROADMAP.md`, `Wiki/`, `journal/`, tickets with frontmatter) and read only the matching section or line range. Obsidian is no longer required (order of 2026-11-12); the vault may stay.
 3. **Raw source last.** Use targeted file search and narrow source reads only when the first two layers do not answer the question or source verification is required.
 
@@ -50,7 +50,7 @@ Rules:
 - Never run `graphify extract` or `graphify update` directly from the repository root, and never extract `D:\ProjetIA\WCORE` or `.`. `D:\ProjetIA\WCORE\.tmp\graphify-input` is the only extraction corpus.
 - Rebuild or refresh only with `npm run graphify:sync`.
 - Never call the shared stager (`D:\ProjetIA\scripts\graphify-project.ps1`) directly for WCORE. It does not read this project's `.gitignore`, so local trees (`data/chrome-profile`, `.generated`, `graft`, `_vault`, `invest-gas`, `.worktrees`, `.claude`) leak into `.tmp/graphify-input`. Two WCORE-owned guards keep the published artifact clean: `scripts/graphify-prune-local-nodes.cjs` (chained after `graphify:sync`, keeps only nodes whose source is tracked by git) and `scripts/graph-artifact-guard.test.cjs` (run by `npm run test:scripts` and by the `graph-artifact-guard` CI job). The source is excluded too, via `.graphify-exclude` (read by the shared stager when present).
-- Graphify is on trial until the audit of 2026-12-01; graft stays the code graph. A manual Obsidian export (optional) must use `rtk graphify export obsidian --graph "D:\ProjetIA\WCORE\graphify-out\graph.json" --dir "D:\ProjetIA\WCORE\.generated\graphify"`.
+- graft stays the code graph. A manual Obsidian export (optional) must use `rtk graphify export obsidian --graph "D:\ProjetIA\WCORE\graphify-out\graph.json" --dir "D:\ProjetIA\WCORE\.generated\graphify"`.
 
 ## Session journaling (reflex, not optional)
 
@@ -139,66 +139,16 @@ no API key, $0).
 <!-- graft:end -->
 
 ---
-## 9ter. Mission CM primaire — X @WCORExyz (R-024, 2026-09-14)
+## Page X et community management
 
-Pour cet agent, la mission principale est le Community Management de la page X @WCORExyz.
-WC-01 est le workstream principal permanent (monitoring, interactions, editorial, research,
-publication QA, checkpoint, discovery) — pas un simple watcher.
-
-- CM_PRIMARY_MISSION_X=TRUE ; PRIMARY_ACCOUNT=@WCORExyz ; PRIMARY_SURFACE=X ;
-  PRIMARY_WORKSTREAM=WC-01 ; CM_IS_NOT_A_WATCHER_ONLY=TRUE ;
-  X_PAGE_MUST_BE_OPERATIONALLY_AVAILABLE=TRUE.
-- Navigateur CM project-owned : `wcore-web/scripts/chrome-cdp.js start https://x.com/WCORExyz`
-  (profil `C:\Users\strau\chrome-debug-profile`, CDP 127.0.0.1:9222). Doit rester VISIBLE et actif.
-  Le MCP Playwright integre n'utilise PAS ce profil (navigateur distinct, non authentifie) : les
-  actions X authentifiees passent par `connectOverCDP(9222)`.
-- CM_WORK_DOES_NOT_EQUAL_PRODUCT_ROADMAP_AUTOPILOT=TRUE :
-  NO_QUALIFIED_REPLY_MEANS_DISCOVERY_NOT_PRODUCT_SWITCH=TRUE ;
-  CM_PRODUCT_WORK_REQUIRES_CM_SIGNAL_OR_OPERATOR_ORDER=TRUE.
-- R-022/R-023 s'appliquent PLEINEMENT : la règle « Autonomie et continuité » couvre la mission CM ET, quand aucune
-  action CM n'est due, le travail roadmap sur et actionnable (dual-lane mono-agent, voir ci-dessous).
-- Replies publiques uniquement si gate net (pertinent WCORE, utile, exact, non redondant,
-  non-paraphrase, aucune claim non sourcee). Sinon discovery/research/editorial.
-- Aucun secret, aucun wallet connect, aucune signature, aucune metrique inventee (UNKNOWN=UNKNOWN).
-
-### CM bounded pause (R-024 suite, 2026-09-14)
-
-CM_IDLE_IS_NOT_HANDOFF=TRUE ; PAUSE_IS_NOT_HANDOFF=TRUE ; BOUNDED_PAUSE_ALLOWED=TRUE ;
-NO_BUSYWORK_FOR_CONTINUITY=TRUE ; NO_FINAL_REPORT_DURING_BOUNDED_PAUSE=TRUE ;
-WAKE_AND_RECHECK_AFTER_PAUSE=TRUE ; IDLE_CM_IS_NOT_BLOCKED=TRUE.
-
-Une PAUSE interne bornee (ex. `Start-Sleep`) est un etat operationnel, PAS un handoff. Si, apres
-verification des notifications/mentions/replies et une discovery recente, aucun gate net ni travail
-CM immediatement utile n'existe : entrer en pause bornee, puis `WAKE -> RECHECK X -> CONTINUE`.
-Pendant l'idle CM, ne basculer vers le produit QUE sous la semantique dual-lane gardee (voir
-"### Dual-lane mono-agent" ci-dessous) : jamais si une action CM est due, et jamais si la micro-etape
-peut faire depasser la borne de fraicheur X (`<=15 min`).
-
-### Dual-lane mono-agent - R-024 revise (2026-09-16, `P1-GOV-SINGLE-AGENT-DUAL-LANE`)
-
-OPERATOR_EXPLICIT_VALIDATION=TRUE ;
-VALIDATION_REASON=OPERATOR_REQUIRES_NO_UNNECESSARY_STOP_WHILE_ACTIONABLE_ROADMAP_WORK_EXISTS.
-
-La semantique absolue historique `NO_PRODUCT_DURING_IDLE=TRUE` est **remplacee** par la semantique
-gardee suivante (le token historique reste cite pour audit ; sa force absolue est retiree) :
-WC01_CM_ALWAYS_PREEMPTIVE=TRUE ; NO_NON_CM_WORK_WHEN_CM_ACTION_DUE=TRUE ;
-NON_CM_MICROSTEP_ALLOWED_WHEN_CM_SAFE=TRUE ; CM_PREEMPTS_NON_CM_AT_SAFE_CHECKPOINT=TRUE ;
-X_FRESHNESS_BOUND_MUST_BE_PRESERVED=TRUE ; NO_IDLE_WHEN_SAFE_ACTIONABLE_ROADMAP_WORK_EXISTS=TRUE.
-
-Portee (sans dupliquer R-023) : WC-01 reste prioritaire et preemptif ; le travail non-CM n'est
-autorise que si aucune action CM n'est due et que la borne de fraicheur X (`<=15 min`) est preservee ;
-le non-CM avance par micro-etapes checkpointables/reversibles ; le single-flight WC-01 est preserve ;
-aucun second agent, aucune PARTIE 3 pour du travail local.
+Le community management de @WCORExyz relève de WCORE CM (`CM/AGENTS.md`), qui en porte les règles, dont le gate R-024. Depuis cette session : aucune publication, réponse ni autre action sur X, aucune connexion de wallet ni signature, aucune métrique inventée. Une demande qui concerne la page X se transmet à la session de WCORE CM.
 
 ## 9bis. Contexte de revue (obligatoire)
 
-AVANT CHAQUE ARRÊT de l'agent (fin d'action, fin de tâche, fin de tour, idle, blocage,
-erreur ou retour sans autre outil/action), mettre à jour `review-context.md` à la
-racine du projet — c'est la source que lisent les agents et les arbitres pour leurs revues.
-Le fichier doit être exhaustif et factuel (toutes les données runtime
-mesurables et vérifiables), pas un simple résumé, sans plafond arbitraire de lignes
-ou de taille pouvant tronquer l'état nécessaire à la revue. Aucun arrêt avec un
-`review-context.md` obsolète ou incomplet. Exclure les secrets (clés, tokens,
+Mettre à jour `review-context.md`, à la racine du projet, quand l'état a changé : à chaque jalon,
+avant une demande de revue, et avant de rendre la main. C'est la source que lisent les agents et les
+arbitres pour leurs revues : il doit donc être factuel, vérifiable et assez complet pour juger sans
+autre source, sans plafond de taille qui tronquerait l'état utile. Exclure les secrets (clés, tokens,
 credentials, .env) et les identifiants runtime réels ; utiliser uniquement des alias
 anonymisés. Signaler les sources indisponibles sans inventer de données.
 
@@ -228,7 +178,7 @@ Bloc commun à tous les projets, posé par Orchestration (`node D:\ProjetIA\Orch
 - **Après la réponse** : chaque objection est corrigée, ou réfutée avec une preuve. Les réponses des agents ne sont pas des preuves et n’ouvrent aucun gate.
 - **Priorité : opérateur > agents.** Un échange se termine sur ACCORD sans objection, ou quand plus personne n’a de fait nouveau ; au plus 3 allers-retours par sujet.
 - **Confidentialité (autorisation opérateur du 10/11).** Codex peut lire ce dossier, et son contenu passe donc par OpenAI. Ce que les agents reçoivent suit le socle (« Aucune limite de contenu pour les agents »). Le dépôt restant public, aucune donnée privée ni secret n'est recopié dans un fichier versionné, un commit ou une PR. Le verrou d'export des CORE Root vers le FULL KIT CRS n'est pas levé. Preuve : `D:\ProjetIA\Orchestration\RAW\2026-11-10-wcore-root-codex-consultation-authority.md`.
-- **Sous-traitance** : selon le socle (« Sous-traitance d'office »), par `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --delegate --question "<travail>"` ou `node D:\ProjetIA\Orchestration\tools\proxy-opinion.mjs --project wcoreRoot --delegate --question "<travail>"`. Vérification sans dépense : `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --check`. En cas de refus de l'outil (budget, erreur technique, fichier non éligible), l'agent passe par un autre agent ou fait le travail lui-même. Pour une édition : `--delegate --write --allow <fichiers> --test-cmd '[…]'`, diff produit sur une copie filtrée et appliqué seulement par `write-request.mjs` (contrôle croisé par un autre agent) ; l'agent du projet relit le diff, vérifie le résultat sur ses sources, commite et reste responsable. Le code du site, de l'API et leurs tests sont éligibles : les éditions bornées (renommage, remplacement de classes, traductions, tests) y partent d'office (correction du 17/12 : aucune sous-traitance en 7 jours, la phrase « ne modifie rien » l'empêchait). Jamais de sous-traitance pour une décision d'autorisation ou une opération gated.
+- **Sous-traitance** : selon le socle (« Sous-traitance d'office »), par `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --delegate --question "<travail>"` ou `node D:\ProjetIA\Orchestration\tools\proxy-opinion.mjs --project wcoreRoot --delegate --question "<travail>"`. Vérification sans dépense : `node D:\ProjetIA\Orchestration\tools\codex-supervisor.mjs --project wcoreRoot --check`. En cas de refus de l'outil (budget, erreur technique, fichier non éligible), l'agent passe par un autre agent ou fait le travail lui-même. Pour une édition : `--delegate --write --allow <fichiers> --test-cmd '[…]'`, diff produit sur une copie filtrée et appliqué seulement par `write-request.mjs` (contrôle croisé par un autre agent) ; l'agent du projet relit le diff, vérifie le résultat sur ses sources, commite et reste responsable. Le code du site, de l'API et leurs tests sont éligibles : les éditions bornées (renommage, remplacement de classes, traductions, tests) y partent d'office. Jamais de sous-traitance pour une décision d'autorisation ou une opération gated.
 <!-- /CONSULTATION_REGLES_PROPRES -->
 
 ## Échanges entre agents

@@ -11,7 +11,7 @@ export const ARBITRUM_ONE: ChainConfig = {
   RPC: {
     ENDPOINTS: [
       "https://arb1.arbitrum.io/rpc",
-      "https://1rpc.io/arb",
+      "https://arbitrum.gateway.tenderly.co",
       "https://arbitrum.drpc.org",
     ],
   },

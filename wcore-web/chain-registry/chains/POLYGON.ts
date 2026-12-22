@@ -14,7 +14,7 @@ export const POLYGON: ChainConfig = {
       "https://rpc.ankr.com/polygon",
       "https://polygon.publicnode.com",
       "https://polygon.meowrpc.com",
-      "https://1rpc.io/matic",
+      "https://polygon.gateway.tenderly.co",
     ],
   },
   CHAIN: {

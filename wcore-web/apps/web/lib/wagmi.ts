@@ -308,7 +308,7 @@ const aurora: Chain = {
   id: 1313161554,
   name: "Aurora",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: { default: { http: ["https://mainnet.aurora.dev", "https://1rpc.io/aurora", "https://aurora.drpc.org"] }, public: { http: ["https://mainnet.aurora.dev", "https://1rpc.io/aurora", "https://aurora.drpc.org"] } },
+  rpcUrls: { default: { http: ["https://mainnet.aurora.dev", "https://1313161554.rpc.thirdweb.com", "https://aurora.drpc.org"] }, public: { http: ["https://mainnet.aurora.dev", "https://1313161554.rpc.thirdweb.com", "https://aurora.drpc.org"] } },
   blockExplorers: { default: { name: "AuroraScan", url: "https://aurorascan.dev" } },
 };
 
@@ -324,7 +324,7 @@ const boba: Chain = {
   id: 288,
   name: "Boba",
   nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: { default: { http: ["https://mainnet.boba.network", "https://1rpc.io/boba/eth", "https://gateway.tenderly.co/public/boba-ethereum"] }, public: { http: ["https://mainnet.boba.network", "https://1rpc.io/boba/eth", "https://gateway.tenderly.co/public/boba-ethereum"] } },
+  rpcUrls: { default: { http: ["https://mainnet.boba.network", "https://288.rpc.thirdweb.com", "https://gateway.tenderly.co/public/boba-ethereum"] }, public: { http: ["https://mainnet.boba.network", "https://288.rpc.thirdweb.com", "https://gateway.tenderly.co/public/boba-ethereum"] } },
   blockExplorers: { default: { name: "Bobascan", url: "https://bobascan.org" } },
 };
 
@@ -396,7 +396,7 @@ const opbnb: Chain = {
   id: 204,
   name: "opBNB",
   nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 },
-  rpcUrls: { default: { http: ["https://opbnb-mainnet-rpc.bnbchain.org", "https://opbnb.drpc.org", "https://opbnb-rpc.publicnode.com", "https://1rpc.io/opbnb"] }, public: { http: ["https://opbnb-mainnet-rpc.bnbchain.org", "https://opbnb.drpc.org", "https://opbnb-rpc.publicnode.com", "https://1rpc.io/opbnb"] } },
+  rpcUrls: { default: { http: ["https://opbnb-mainnet-rpc.bnbchain.org", "https://opbnb.drpc.org", "https://opbnb-rpc.publicnode.com", "https://204.rpc.thirdweb.com"] }, public: { http: ["https://opbnb-mainnet-rpc.bnbchain.org", "https://opbnb.drpc.org", "https://opbnb-rpc.publicnode.com", "https://204.rpc.thirdweb.com"] } },
   blockExplorers: { default: { name: "opBNBScan", url: "https://opbnbscan.com" } },
 };
 
@@ -447,7 +447,7 @@ const hyperevm: Chain = {
   id: 999,
   name: "HyperEVM",
   nativeCurrency: { name: "Hyperliquid", symbol: "HYPE", decimals: 18 },
-  rpcUrls: { default: { http: ["https://rpc.hyperliquid.xyz/evm", "https://1rpc.io/hyperliquid", "https://hyperliquid.drpc.org"] }, public: { http: ["https://rpc.hyperliquid.xyz/evm", "https://1rpc.io/hyperliquid", "https://hyperliquid.drpc.org"] } },
+  rpcUrls: { default: { http: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org"] }, public: { http: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org"] } },
   blockExplorers: { default: { name: "HyperEVM Scan", url: "https://hyperevmscan.io" } },
 };
 

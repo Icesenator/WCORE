@@ -12,7 +12,7 @@ export const LINEA: ChainConfig = {
     ENDPOINTS: [
       "https://linea.drpc.org",
       "https://rpc.linea.build",
-      "https://1rpc.io/linea",
+      "https://linea-rpc.publicnode.com",
     ],
   },
   CHAIN: {

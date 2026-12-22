@@ -11,7 +11,7 @@ export const OPTIMISM: ChainConfig = {
   RPC: {
     ENDPOINTS: [
       "https://mainnet.optimism.io",
-      "https://1rpc.io/op",
+      "https://optimism.gateway.tenderly.co",
       "https://optimism.drpc.org",
     ],
     MAX_BATCH_SIZE: 10,

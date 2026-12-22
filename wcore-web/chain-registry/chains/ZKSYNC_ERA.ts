@@ -12,7 +12,7 @@ export const ZKSYNC_ERA: ChainConfig = {
     ENDPOINTS: [
       "https://mainnet.era.zksync.io",
       "https://zksync.drpc.org",
-      "https://1rpc.io/zksync2-era",
+      "https://324.rpc.thirdweb.com",
       "https://zksync-era.blockpi.network/v1/rpc/public",
     ],
   },

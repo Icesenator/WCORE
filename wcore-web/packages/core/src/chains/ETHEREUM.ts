@@ -11,7 +11,7 @@ const ETHEREUM_PARSED = CHAIN_CONFIG_SCHEMA.parse({
   rpc: {
     endpoints: [
       "https://eth.drpc.org",
-      "https://1rpc.io/eth",
+      "https://1.rpc.thirdweb.com",
       "https://gateway.tenderly.co/public/mainnet",
       "https://eth.merkle.io",
       "https://rpc.eth.gateway.fm",

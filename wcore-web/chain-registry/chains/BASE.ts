@@ -11,7 +11,6 @@ export const BASE: ChainConfig = {
   RPC: {
     ENDPOINTS: [
       "https://mainnet.base.org",
-      "https://1rpc.io/base",
       "https://base.drpc.org",
       "https://base-rpc.publicnode.com",
     ],

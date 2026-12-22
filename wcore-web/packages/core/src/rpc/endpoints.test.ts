@@ -6,7 +6,7 @@ import { RpcDispatcher } from "./dispatcher.js";
 describe("centralized RPC endpoints", () => {
   test("reads static RPC endpoints from chain configs", () => {
     const endpoints = getRpcEndpoints("ethereum", { includeDynamic: false, useHealth: false });
-    assert.ok(endpoints.includes("https://1rpc.io/eth"));
+    assert.ok(endpoints.includes("https://ethereum-rpc.publicnode.com"));
     assert.equal(getPrimaryRpcEndpoint("ETHEREUM"), endpoints[0]);
   });
 

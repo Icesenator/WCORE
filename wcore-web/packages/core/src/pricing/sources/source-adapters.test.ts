@@ -244,11 +244,11 @@ test("GeckoTerminal Try3 scans pools and keeps the highest reserve price", async
         return {
           data: [
             {
-              attributes: { base_token_price_usd: "1", reserve_in_usd: "100" },
+              attributes: { base_token_price_usd: "1", reserve_in_usd: "100", volume_usd: { h24: "3" } },
               relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
             },
             {
-              attributes: { base_token_price_usd: "2", reserve_in_usd: "500" },
+              attributes: { base_token_price_usd: "2", reserve_in_usd: "500", volume_usd: { h24: "3" } },
               relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
             },
           ],
@@ -300,6 +300,29 @@ test("GeckoTerminal Try3 ignores pools below the liquidity floor", async () => {
 
   assert.equal(result?.priceUsd, null);
   assert.equal(result?.marker, "NEED_TRY3");
+});
+
+// FTW on Arbitrum One (2026-12-22): GeckoTerminal gives it no price, and its deepest pool, never traded
+// since, is against another worthless token: $0.0011 while its ETH pools say $0.0000000009.
+test("GeckoTerminal: an untraded pool gives no price to a token it leaves unpriced", async () => {
+  const pool = (price: string, reserve: string, h24: string) => ({
+    attributes: { base_token_price_usd: price, reserve_in_usd: reserve, volume_usd: { h24 } },
+    relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
+  });
+  const read = async (pools: unknown[], tokenStatus = 200) => {
+    const source = new GeckoTerminalPriceSource(new MemoryPricingCache(), async (input) => {
+      const url = String(input);
+      if (url.includes("/pools")) return new Response(JSON.stringify({ data: pools }), { status: 200 });
+      if (url.includes("/simple/")) return new Response(JSON.stringify({ data: { attributes: { token_prices: {} } } }), { status: 200 });
+      return new Response(JSON.stringify({ data: { attributes: { price_usd: null, volume_usd: { h24: "0.0" } } } }), { status: tokenStatus });
+    });
+    const first = (await source.getTokenPriceUsd(token()))?.priceUsd;
+    return [first, (await source.getTokenPriceUsd(token()))?.priceUsd];
+  };
+  const dead = pool("0.001128873925", "11176.6697", "0.0");
+  assert.deepEqual(await read([dead, pool("0.0000000009165", "56.29", "0.0")]), [null, null]);
+  assert.deepEqual(await read([dead], 429), [null, null], "nor when /tokens did not answer");
+  assert.deepEqual(await read([pool("2", "500", "0.01")]), [2, 2], "a traded pool still does");
 });
 
 // CYBER on Cyber (2026-12-22): /tokens answered 429, and the largest reported reserve was a pool nobody

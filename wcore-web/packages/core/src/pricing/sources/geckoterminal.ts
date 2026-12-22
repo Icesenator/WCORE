@@ -188,8 +188,10 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     }
 
     if (this.checkThrottle()) {
-      const try3 = (await this.tryPools(net, contract))?.price;
-      if (isPositiveFinite(try3)) return { priceUsd: try3, source: "gt" };
+      // No price from GeckoTerminal itself: only a traded pool may give one. The reserve of an untraded pool
+      // proves nothing, both of its tokens can be priced by that pool alone (FTW / UCF on Arbitrum One).
+      const try3 = await this.tryPools(net, contract);
+      if (try3?.traded && isPositiveFinite(try3.price)) return { priceUsd: try3.price, source: "gt" };
     }
     return { priceUsd: null, source: "gt", marker: NEED_TRY3, reason: "try3_no_price" };
   }

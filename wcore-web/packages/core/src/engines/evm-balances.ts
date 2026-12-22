@@ -242,13 +242,15 @@ export async function readErc20Balance(
 
   const decision = resolveBalance(votes);
 
-  // Check if ALL RPCs reverted → flag as non-ERC20 for future scans. A silent node says nothing against
-  // it: a strict majority is enough when no node and no cache gives any balance.
-  const reverted = res.attempts.filter((a) => !a.ok && CONTRACT_REFUSAL.test(String(a.error ?? ""))).length;
-  const refused = decision.reason === "no_votes" ? reverted * 2 > res.attempts.length : reverted > 0 && reverted === res.attempts.length;
-  if (refused && cache) {
+  // Every node refused → flag as non-ERC20 for future scans, for every wallet.
+  const refusals = res.attempts.filter((a) => !a.ok && CONTRACT_REFUSAL.test(String(a.error ?? ""))).length;
+  const allRefused = refusals > 0 && refusals === res.attempts.length;
+  // A silent node says nothing about the contract: the strict majority that confirms a balance also confirms a
+  // refusal, when no node and no cache gives any balance. Never flagged: the next scan asks again.
+  const mostRefused = decision.reason === "no_votes" && refusals * 2 > res.attempts.length;
+  if (cache && (allRefused || mostRefused)) {
     const skipKey = erc20SkipCacheKey(chainKey, contract, customSelector, customSelectorExtraArgs);
-    cache.set(skipKey, { reason: "non-erc20" }, 24 * 60 * 60 * 1000).catch(() => {});
+    if (allRefused) cache.set(skipKey, { reason: "non-erc20" }, 24 * 60 * 60 * 1000).catch(() => {});
     return { decision: { raw: 0n, source: "none", confidence: 0, degraded: false, reason: "non_erc20_revert", votes }, skipped: true };
   }
 

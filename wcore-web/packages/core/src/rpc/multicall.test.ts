@@ -22,7 +22,7 @@ function answer(results: MulticallResult[]): string {
   return "0x" + hex(32) + hex(results.length) + heads.join("") + tails;
 }
 
-function run(byNode: Array<MulticallResult[] | null>, count: number) {
+function run(byNode: Array<MulticallResult[] | null>, count: number, nodes = NODES) {
   const rpc = {
     async call(endpoint: string) {
       const results = byNode[NODES.indexOf(endpoint)];
@@ -31,7 +31,7 @@ function run(byNode: Array<MulticallResult[] | null>, count: number) {
     },
   };
   const calls = Array.from({ length: count }, (_, i) => ({ target: "0x" + String(i + 1).repeat(40), callData: "0x70a08231" }));
-  return multicall(rpc as never, new RpcDispatcher(new RpcHealth()), NODES, calls);
+  return multicall(rpc as never, new RpcDispatcher(new RpcHealth()), nodes, calls);
 }
 
 test("a balance that moves between two nodes does not reject the others", async () => {
@@ -48,6 +48,8 @@ test("a balance that moves between two nodes does not reject the others", async 
 
 test("each call still needs a strict majority of the nodes asked", async () => {
   assert.deepEqual(await run([[read(5), read(7)], null, null], 2), [FAILED, FAILED], "one node alone proves nothing");
+  assert.deepEqual(await run([[read(5), read(7)], null], 2, NODES.slice(0, 2)), [FAILED, FAILED], "one of two is not a majority");
+  assert.deepEqual(await run([[read(5), read(7)], [read(5), read(8)]], 2, NODES.slice(0, 2)), [read(5), FAILED]);
   assert.deepEqual(await run([null, null, null], 2), [FAILED, FAILED]);
   // Three different answers: each call keeps the value two nodes agree on.
   assert.deepEqual(

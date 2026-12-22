@@ -73,3 +73,15 @@ test("an answer that is not laid out as the contract writes it never votes", asy
   assert.deepEqual(await run([[read(5)], [read(5), read(6)], null], 2), [FAILED, FAILED], "one entry missing");
   assert.deepEqual(await run(["0x", [read(5), read(6)], [read(5), read(7)]], 2), [read(5), FAILED], "a broken node only loses its own vote");
 });
+
+test("a refusal whose data does not fill whole words keeps the group readable", async () => {
+  // Custom error: 4 bytes of selector alone, or 36 with one argument. The contract pads both to whole words.
+  const bare: MulticallResult = { success: false, returnData: "0x7939f424" };
+  const withArgument: MulticallResult = { success: false, returnData: "0x7939f424" + word(7).slice(2) };
+  const agreed = [read(5), bare, withArgument, read(6)];
+  assert.deepEqual(await run([agreed, agreed, agreed], 4), agreed);
+  assert.deepEqual(
+    await run([[read(5), bare, withArgument, read(6)], [read(5), bare, withArgument, read(8)], null], 4),
+    [read(5), bare, withArgument, FAILED],
+  );
+});

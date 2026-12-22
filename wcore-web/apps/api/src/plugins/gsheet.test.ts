@@ -862,13 +862,17 @@ describe("gsheetPlugin", () => {
   });
 
   test("tells the sheet when an unreadable requested token is an NFT, which is filtered even when read with a price", async () => {
-    const [dead, coin, read] = ["1", "2", "3"].map((digit) => "0x" + digit.repeat(40)) as [string, string, string];
-    const app = Fastify();
+    const [dead, coin, read, plain] = ["1", "2", "3", "4"].map((digit) => "0x" + digit.repeat(40)) as [string, string, string, string];
+    const lines: Array<Record<string, unknown>> = [];
+    const app = Fastify({ logger: { level: "info", stream: { write: (line: string) => { lines.push(JSON.parse(line)); } } } });
     await app.register(gsheetPlugin, {
       token: "secret",
       scanRunner: async () => ({
         ok: true, chain: "ARBITRUM_ONE", vm: "EVM", native: { symbol: "ETH", balance: 0 },
-        tokens: [{ contract: read, symbol: "RAIN", name: "Rainbows", balance: 1, decimals: 0, priceEur: 2, valueEur: 2, nonFungible: true }],
+        tokens: [
+          { contract: read, symbol: "RAIN", name: "Rainbows", balance: 1, decimals: 0, priceEur: 2, valueEur: 2, nonFungible: true },
+          { contract: plain, symbol: "PLAIN", name: "Plain", balance: 1, decimals: 0, priceEur: null, valueEur: null, nonFungible: true },
+        ],
         errors: [], degraded: false, fxRate: 0.9,
         requestedTokens: [
           { contract: dead, status: "unknown", reason: "non_erc20_skip", nonFungible: true },
@@ -887,6 +891,11 @@ describe("gsheetPlugin", () => {
       { contract: coin, status: "unknown", reason: "no_votes" },
       { contract: read, status: "held", reason: "multicall" },
     ]);
+    // A value never leaves the total without a trace: a count, in the answer and in the log.
+    assert.equal(body.cacheStats.pricedNonFungibleFiltered, 1);
+    const timing = lines.find((line) => line.msg === "gsheet scan timing");
+    assert.equal(timing?.pricedNonFungibleFiltered, 1);
+    assert.ok(!JSON.stringify(timing).includes(read));
     await app.close();
   });
 

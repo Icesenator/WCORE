@@ -110,8 +110,9 @@ test("discoverTokensFromExplorer parses Pro API response format", async () => {
 
 test("discoverTokensFromExplorer marks an NFT only when the explorer gives its type and no decimals", async () => {
   process.env.BLOCKSCOUT_API_KEY = "test-key";
-  // Field names and empty decimals as Blockscout writes them. The last one is a hybrid token, traded like a coin.
-  const listed = [["ERC-20", "0"], ["ERC-721", ""], ["ERC-1155", "0"], ["ERC-404", ""], [undefined, ""], ["ERC-721", "18"]];
+  // Field names as Blockscout writes them, "" when it could not read the decimals. The last one is a hybrid token,
+  // traded like a coin.
+  const listed = [["ERC-20", ""], ["ERC-20", "0"], ["ERC-721", ""], ["ERC-1155", "0"], ["ERC-404", ""], [undefined, ""], ["ERC-721", "18"]];
   const fetchImpl = async (): Promise<Response> => new Response(JSON.stringify({
     status: "1",
     message: "OK",
@@ -120,7 +121,7 @@ test("discoverTokensFromExplorer marks an NFT only when the explorer gives its t
 
   const { tokens } = await discoverTokensFromExplorer("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "ETHEREUM", fetchImpl as typeof fetch);
 
-  assert.deepEqual(tokens.map((token) => token.nonFungible), [undefined, true, true, undefined, undefined, undefined]);
+  assert.deepEqual(tokens.map((token) => token.nonFungible), [undefined, undefined, true, true, undefined, undefined, undefined]);
 });
 
 test("discoverTokensFromExplorer does not fetch token logos on the hot path", async () => {

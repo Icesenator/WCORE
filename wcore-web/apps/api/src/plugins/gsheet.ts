@@ -774,6 +774,7 @@ async function defaultChainbaseProvider(address: string): Promise<DefaultChainba
 async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain: string, customTokens: string[] = [], scamEnrichment?: GsheetScamEnrichment, heldContracts: string[] = []): Promise<GsheetScanResult> {
   const core = await import("@wcore/core");
   let nonFungibleFiltered = 0;
+  let pricedNonFungibleFiltered = 0;
   let noMarketFiltered = 0;
   const filteredSymbols = new Set<string>();
   const blockedContracts = new Set<string>();
@@ -829,6 +830,8 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     const id = gsheetTokenId(token).toLowerCase();
     if (isNonPortfolioGsheetToken(token)) {
       nonFungibleFiltered++;
+      const { nonFungible } = token as { nonFungible?: unknown };
+      if (nonFungible === true && ((tokenNumberField(token, "priceEur") ?? 0) > 0 || (tokenNumberField(token, "valueEur") ?? 0) > 0)) pricedNonFungibleFiltered++;
       const symbol = tokenStringField(token, "symbol");
       if (symbol) filteredSymbols.add(symbol);
       return false;
@@ -956,6 +959,7 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     ? { ...(result.cacheStats as Record<string, unknown>) }
     : {};
   if (nonFungibleFiltered > 0) cacheStats.nonFungibleFiltered = nonFungibleFiltered;
+  if (pricedNonFungibleFiltered > 0) cacheStats.pricedNonFungibleFiltered = pricedNonFungibleFiltered;
   if (noMarketFiltered > 0) {
     cacheStats.noMarketFiltered = noMarketFiltered;
     cacheStats.noMarketSymbols = noMarketSymbols;
@@ -1363,6 +1367,7 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
         sanitizeMs,
         ...(phases ? { nativeMs: phases.nativeMs, nativeReadMs: phases.nativeReadMs, nativePriceMs: phases.nativePriceMs, discoveryMs: phases.discoveryMs, balancesMs: phases.balancesMs, pricingMs: phases.pricingMs } : {}),
         ...(requestedTokens ? { requested: countRequestedStatuses(requestedTokens) } : {}),
+        pricedNonFungibleFiltered: (sanitized.cacheStats as Record<string, unknown> | undefined)?.pricedNonFungibleFiltered,
       }, "gsheet scan timing");
       // The sheet only shows the first error of a degraded scan; keep a closed-list summary here.
       const scanned = out as { degraded?: boolean; errors?: unknown[] };

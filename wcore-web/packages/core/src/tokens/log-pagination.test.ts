@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { TRANSFER_EVENT_TOPIC } from "./abi.js";
 import { discoverTokensByTransferLogs, topicForAddress } from "./log-discovery.js";
 import { planLogChunks, nextDiscoveryCursor, resolveLogPagination, LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION } from "./log-pagination.js";
-import { getChain } from "../chains/index.js";
+import { chainList, getChain } from "../chains/index.js";
 import { effectiveLogScanWindow } from "../engines/evm-types.js";
 
 const OWNER = "0x00000000000000000000000000000000000000a1";
@@ -320,14 +320,16 @@ test("curseur : chaîne paginée sans parcours de logs (explorateur suffisant), 
 
 // ── Configuration ciblée ─────────────────────────────────────────────────────
 
-test("seules OpenLedger, Stable et zkLink Nova sont paginées, en segments de 1 000 blocs", () => {
-  assert.deepEqual(resolveLogPagination("OPENLEDGER"), { paginate: true, chunkSize: 1000 });
-  assert.deepEqual(resolveLogPagination("STABLE"), { paginate: true, chunkSize: 1000 });
-  assert.deepEqual(resolveLogPagination("ZKLINKNOVA"), { paginate: true, chunkSize: 1000 });
+// Chaînes dont aucun nœud n'accepte plus de 1 000 blocs par appel.
+const PAGINATED = ["ASTAR", "B2", "CYBER", "MATCHAIN", "MERLIN", "OPENLEDGER", "STABLE", "ZKLINKNOVA"];
+
+test("seules les chaînes bornées à 1 000 blocs sont paginées, en segments de 1 000 blocs", () => {
+  assert.deepEqual(chainList.map((c) => c.key).filter((key) => resolveLogPagination(key).paginate).sort(), PAGINATED);
+  for (const key of PAGINATED) assert.deepEqual(resolveLogPagination(key), { paginate: true, chunkSize: 1000 }, key);
 });
 
 test("coexistence : fenêtre des chaînes paginées (plancher MIN_LOG_SCAN_BLOCKS) tenue par le budget de segments", () => {
-  for (const key of ["OPENLEDGER", "STABLE", "ZKLINKNOVA"]) {
+  for (const key of PAGINATED) {
     const chain = getChain(key);
     assert.ok(chain, key);
     const window = effectiveLogScanWindow(chain as never, undefined);

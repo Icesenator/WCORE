@@ -550,6 +550,27 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     recoveryNoteEn: "Withdrawal-only mode since 18 Dec 2026 (deposits and new contracts disabled). Withdrawals to Layer 1 go through a gated claim contract, minimum 10 IOTA. The blog asks users to withdraw well ahead of the shutdown and says losses from the two December exploits will be covered.",
     lastVerifiedAt: "2026-12-20T16:40:00Z",
   },
+  {
+    chainKey: "harmony",
+    chainId: 1666600000,
+    name: "Harmony",
+    status: "RETIRED",
+    // 2026-12-22 : arret constate (dernier bloc 93 624 315 du 10/09/2026 14:41 UTC, quatre noeuds). Le depot officiel publie le
+    // jeton ERC-20 de remplacement et le releve « snapshot-20260911.csv », dont le dernier commit (30/09) dit « snapshot airdropping
+    // non-vault balance, for wallets with >=1 ONE total balance ». Aucune heure d'arret publiee : date du releve retenue, approximate.
+    // Envoi verifie sur Ethereum le 22/12 par sondage du releve : credite au solde exact pour une partie des adresses, rien pour les
+    // autres. PLANNED et non AVAILABLE : aucune reclamation a faire, et l'envoi n'est pas garanti.
+    deadlines: [
+      { kind: "NETWORK_SHUTDOWN", at: "2026-09-11T00:00:00Z", sourceIds: ["harmony-erc20"], approximate: true },
+    ],
+    sources: {
+      "harmony-erc20": { url: "https://github.com/harmony-one/erc20", publisher: "Harmony (dépôt GitHub officiel)", publisherEn: "Harmony (official GitHub repository)", official: true, retrievedAt: "2026-12-22T17:15:00Z" },
+    },
+    recoveryAfterShutdown: "PLANNED",
+    recoveryNote: "Réseau arrêté (dernier bloc le 10/09/2026). Harmony remplace le ONE par un jeton ERC-20 sur Ethereum, envoyé à la même adresse d'après un relevé des soldes du 11/09/2026 : aucune réclamation à faire. Le dépôt officiel limite cet envoi aux portefeuilles d'au moins 1 ONE et au solde hors « vault ». Au 22/12/2026, une partie seulement des adresses contrôlées l'avait reçu : vérifiez la vôtre sur Ethereum. Aucune date de fin publiée ; rien n'est annoncé dans ce dépôt pour les autres jetons du réseau.",
+    recoveryNoteEn: "Network halted (last block on 2026-09-10). Harmony replaces ONE with an ERC-20 token on Ethereum, sent to the same address from a balance snapshot dated 2026-09-11: nothing to claim. The official repository limits this distribution to wallets holding at least 1 ONE and to their non-“vault” balance. As of 2026-12-22 only some of the addresses checked had received it: check yours on Ethereum. No end date published; the repository says nothing about other tokens on the network.",
+    lastVerifiedAt: "2026-12-22T17:15:00Z",
+  },
 ];
 
 // ---------------------------------------------------------------------------

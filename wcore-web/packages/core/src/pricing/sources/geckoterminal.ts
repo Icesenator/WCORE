@@ -163,7 +163,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       // only a traded pool replaces the price: unreadable or untraded pools leave it as it was.
       let confirmed = true;
       if (try2?.untraded && (agreed || !isPositiveFinite(try1))) {
-        const pools = this.checkThrottle() ? await this.tryPools(net, contract) : null;
+        const pools = this.checkThrottle() ? await this.tryPools(net, contract).catch(() => null) : null;
         if (pools?.traded) return { priceUsd: pools.price, source: "gt", ...identity, ...(pools.price == null ? { reason: "gt_untraded_price" } : {}) };
         confirmed = pools != null;
       }

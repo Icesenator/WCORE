@@ -338,13 +338,13 @@ test("GeckoTerminal lets a traded pool replace a price it reports itself as untr
     relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
   });
   const dead = pool("0.2299", "1209", "0.0");
-  const read = async (opts: { simple?: string | null; volume?: string | null; pools?: unknown[] }) => {
+  const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  const read = async (opts: { simple?: string | null; volume?: string | null; pools?: unknown[]; poolsFail?: () => Response }) => {
     const cache = new MemoryPricingCache();
     let poolCalls = 0;
-    const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
     const result = await new GeckoTerminalPriceSource(cache, async (input) => {
       const url = String(input);
-      if (url.includes("/pools")) { poolCalls++; return opts.pools ? answer({ data: opts.pools }) : new Response("", { status: 429 }); }
+      if (url.includes("/pools")) { poolCalls++; if (opts.poolsFail) return opts.poolsFail(); return opts.pools ? answer({ data: opts.pools }) : new Response("", { status: 429 }); }
       if (url.includes("/simple/")) return opts.simple === null ? new Response("", { status: 429 }) : answer({ data: { attributes: { token_prices: { [CONTRACT]: opts.simple ?? "0.2299" } } } });
       return answer({ data: { attributes: { price_usd: "0.2299", symbol: "CYBER", ...(opts.volume === undefined ? {} : { volume_usd: { h24: opts.volume } }) } } });
     }).getTokenPriceUsd(token()) as { priceUsd: number | null };
@@ -361,6 +361,14 @@ test("GeckoTerminal lets a traded pool replace a price it reports itself as untr
   assert.deepEqual(await read({ volume: "0.0", pools: [dead] }), [0.2299, "GT_OK", 1], "no traded pool: same price as before");
   assert.deepEqual(await read({ volume: "0.0" }), [0.2299, null, 1], "unreadable pools remove no price, and confirm nothing");
   assert.deepEqual(await read({ volume: "0.0", simple: null }), [0.2299, null, 1]);
+  const failures: Array<() => Response> = [
+    () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); },
+    () => new Response("<html>", { status: 200 }),
+    () => answer({ data: {} }),
+  ];
+  for (const poolsFail of failures) for (const simple of [undefined, null]) {
+    assert.deepEqual(await read({ volume: "0.0", poolsFail, simple }), [0.2299, null, 1], "a failed pools call removes no price either");
+  }
   for (const volume of ["12.5", null, undefined, "", "n/a"]) {
     assert.deepEqual(await read({ volume, pools: live }), [0.2299, "GT_OK", 0], `volume ${volume}: no extra call`);
   }

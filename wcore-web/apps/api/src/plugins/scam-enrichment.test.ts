@@ -1,5 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
+import { Prisma } from "@wcore/db";
 import { createScamEnrichmentLoader, isScamEnrichmentEnabled } from "./scam-enrichment.js";
 
 type Row = { chainId: number; address: string; verdict: string; source: string; payload: unknown; updatedAt: Date };
@@ -9,7 +11,8 @@ function makePrisma(rows: Row[]) {
   const prisma = {
     scamVerdict: {
       findMany: async () => rows,
-      upsert: async (args: any) => { upserts.push(args); return {}; },
+      createMany: async ({ data: [create] }: any) => { upserts.push({ create, update: create }); },
+      updateMany: async ({ where, data }: any) => { upserts.push({ create: { ...where, ...data }, update: data }); },
     },
     scamScanLog: { create: async () => ({}) },
   } as unknown as import("@wcore/db").PrismaClient;
@@ -189,10 +192,12 @@ function scansOf(rows: Array<Partial<Row> & { address: string }>, goPlus: (a: st
   const prisma = {
     scamVerdict: {
       findMany: async () => [...table.values()],
-      upsert: async ({ where, update, create }: any) => {
-        const row = table.get(where.chainId_address.address);
-        // Like Prisma's @updatedAt: dated of the write, unless a date is given.
-        table.set(where.chainId_address.address, row ? { ...row, updatedAt: new Date(), ...update } : { updatedAt: new Date(), ...create });
+      // Like Prisma's @updatedAt: dated of the write, unless a date is given.
+      createMany: async ({ data: [row] }: any) => { if (!table.has(row.address)) table.set(row.address, { updatedAt: new Date(), ...row }); },
+      updateMany: async ({ where, data }: any) => {
+        const row = table.get(where.address)!;
+        const named = { source: row.source, updatedAt: row.updatedAt, payload: { equals: row.payload ?? Prisma.AnyNull } };
+        if (isDeepStrictEqual({ chainId: where.chainId, address: where.address, ...named }, where)) table.set(where.address, { ...row, updatedAt: new Date(), ...data });
       },
     },
   } as unknown as import("@wcore/db").PrismaClient;
@@ -314,10 +319,10 @@ test("a slow database does not hold the reading back: the verdicts are stored ei
   const stored: string[] = [];
   const writing: Array<() => void> = [];
   let most = 0;
-  const upsert = ({ create }: any) => new Promise<void>((resolve) => {
-    most = Math.max(most, writing.push(() => { stored.push(create.address); resolve(); }));
+  const createMany = ({ data: [row] }: any) => new Promise<void>((resolve) => {
+    most = Math.max(most, writing.push(() => { stored.push(row.address); resolve(); }));
   });
-  const { scan } = scansOf([], () => ({ is_honeypot: "1" }), () => "unknown", { prisma: { scamVerdict: { findMany: async () => [], upsert } } });
+  const { scan } = scansOf([], () => ({ is_honeypot: "1" }), () => "unknown", { prisma: { scamVerdict: { findMany: async () => [], createMany } } });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const reading = scan(many);
   while (!writing.length) await new Promise(setImmediate);

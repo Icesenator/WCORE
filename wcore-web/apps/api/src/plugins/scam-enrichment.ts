@@ -2,7 +2,7 @@
 // missing/expired ones under the SCAN_ENRICHMENT feature flag, persists them and
 // logs flagged decisions (scam_scan_logs). Fail-graceful by design: any error
 // here must never degrade a scan (spec §2.5).
-import type { PrismaClient } from "@wcore/db";
+import { Prisma, type PrismaClient } from "@wcore/db";
 import type { ScamEnrichment, GoPlusSignal } from "@wcore/shared";
 
 export type { GoPlusSignal };
@@ -273,12 +273,15 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
       const store = async (): Promise<void> => {
         for (let i = 0; i < toStore.length; i += 8) {
           await Promise.all(toStore.slice(i, i + 8).map(async ({ address, row }) => {
+            const read = known.get(address);
             try {
-              await prisma.scamVerdict.upsert({
-                where: { chainId_address: { chainId, address } },
-                update: row,
-                create: { chainId, address, ...row },
-              });
+              // Only over the row this reading started from: another one, or an admin, may have written since.
+              if (read) {
+                const payload = { equals: read.payload === null ? Prisma.AnyNull : read.payload as Prisma.InputJsonValue };
+                await prisma.scamVerdict.updateMany({ where: { chainId, address, source: read.source, updatedAt: read.updatedAt, payload }, data: row });
+              } else {
+                await prisma.scamVerdict.createMany({ data: [{ chainId, address, ...row }], skipDuplicates: true });
+              }
             } catch (e) {
               warn?.(`scam-verdict write failed (${address}): ${(e as Error).message}`);
             }

@@ -1,7 +1,7 @@
 import { getChain } from "../chains/index.js";
 import { EvmRpc, RpcDispatcher, multicall, type MulticallCall } from "../rpc/index.js";
 import { rpcHealth } from "../rpc/rpc-health.js";
-import { getRpcEndpoints, getVerifiedEvmRpcEndpoints } from "../rpc/endpoints.js";
+import { getLogScanEndpoints, getRpcEndpoints, getVerifiedEvmRpcEndpoints } from "../rpc/endpoints.js";
 import {
   decodeUint256,
   discoverTokensByTransferLogs,
@@ -17,7 +17,7 @@ import {
 } from "../tokens/index.js";
 import { getCompoundV3Tokens } from "../defi/compound-v3.js";
 import type { DiscoveredToken, TokenDiscovery } from "../tokens/index.js";
-import { nextDiscoveryCursor, resolveLogPagination, type LogCoverage } from "../tokens/log-pagination.js";
+import { LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION, nextDiscoveryCursor, resolveLogPagination, type LogCoverage } from "../tokens/log-pagination.js";
 import {
   GeckoTerminalPriceSource,
   OnchainV3PriceSource,
@@ -312,7 +312,7 @@ export async function getEvmWalletAssets(
     } else {
       const chainMaxLogRange = typeof chain.RPC?.MAX_LOG_RANGE === "number" ? chain.RPC.MAX_LOG_RANGE : undefined;
       const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, errors, key,
-        logPagination.paginate ? undefined : chainMaxLogRange);
+        logPagination.paginate ? logPagination.chunkSize! * LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION : chainMaxLogRange);
       currentBlock = parseInt(logRange.toBlock, 16) || 0;
 
       // Narrow the log range to the unseen delta when a valid cursor exists.
@@ -333,7 +333,7 @@ export async function getEvmWalletAssets(
         logDiscovery: async () => {
           const logs = await discoverTokensByTransferLogs({
             address: normalizedAddress,
-            endpoints: effectiveEndpoints,
+            endpoints: await getLogScanEndpoints(key, effectiveEndpoints, logRange.toBlock, { rpc, signal: opts.signal }),
             dispatcher,
             rpc,
             fromBlock: logRange.fromBlock,

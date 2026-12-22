@@ -15,11 +15,14 @@ const FETCH_TIMEOUT_MS = 15_000;
 // registre) : un scan GNOSIS a passe 60 s dans les prix puis 77 s dans leur reparation. D'ou une pause
 // apres un echec, partagee entre les instances par le cache (Redis en production).
 // 2026-12-22 : la pause ne suffit pas, le classeur relit GNOSIS toutes les 30 a 40 min et presque chaque
-// lecture attendait encore 15 s. Une lecture n'attend donc le registre que REGISTRY_WAIT_MS ; le
-// chargement continue en fond et sert aux lectures suivantes. Le catalogue (404) a la meme pause.
+// lecture attendait encore 15 s. Quand le dernier appel a echoue, ou qu'un registre perime peut servir,
+// une lecture n'attend donc que REGISTRY_WAIT_MS ; le chargement continue en fond et sert aux lectures
+// suivantes. Sinon elle attend la reponse : sans registre, un jeton RealT au symbole inhabituel serait
+// pris pour un jeton ordinaire et recevrait le prix d'un pool. Le catalogue (404) a la meme pause.
 const REGISTRY_WAIT_MS = 2_000;
 const CATALOGUE_TIMEOUT_MS = 5_000;
 const FAILURE_PAUSE_MS = 30 * 60 * 1000;
+const FAILURE_MEMORY_MS = 7 * 24 * 60 * 60 * 1000;
 const REGISTRY_FAILURE_KEY = "realt:registry:failed:v1";
 const CATALOGUE_FAILURE_KEY = "realt:woo:failed:v1";
 const SUPPORTED_CHAINS = new Set(["GNOSIS", "ETHEREUM"]);
@@ -73,7 +76,12 @@ class FailurePause {
 
   /** What this instance knows, without reading the cache. */
   isActive(): boolean {
-    return this.failedAt > 0 && Date.now() - this.failedAt < FAILURE_PAUSE_MS;
+    return this.hasFailed() && Date.now() - this.failedAt < FAILURE_PAUSE_MS;
+  }
+
+  /** The last answer was a failure, even once the pause is over. */
+  hasFailed(): boolean {
+    return this.failedAt > 0;
   }
 
   /** Also looks for a pause started by another scan. */
@@ -90,7 +98,15 @@ class FailurePause {
   async start(): Promise<void> {
     this.failedAt = Date.now();
     if (this.store) {
-      try { await this.store.set(this.key, { ts: this.failedAt }, FAILURE_PAUSE_MS); } catch { /* ignore */ }
+      try { await this.store.set(this.key, { ts: this.failedAt }, FAILURE_MEMORY_MS); } catch { /* ignore */ }
+    }
+  }
+
+  async clear(): Promise<void> {
+    if (!this.hasFailed()) return;
+    this.failedAt = 0;
+    if (this.store) {
+      try { await this.store.delete(this.key); } catch { /* ignore */ }
     }
   }
 }
@@ -111,9 +127,11 @@ export class RealTPriceSource implements RealTSource {
     if (this.registry && Date.now() - this.registryLoadedAt < REGISTRY_TTL_MS) return;
     if (this.registryPause.isActive()) return;
     this.inflight ??= this.loadRegistry().finally(() => { this.inflight = null; });
+    if (await settlesWithin(this.inflight, REGISTRY_WAIT_MS)) return;
+    if (!this.registry && !this.registryPause.hasFailed()) return this.inflight;
     // Too slow is a failure for this scan. The load goes on: a registry that arrives later is read from
     // the cache first, whatever the pause.
-    if (!(await settlesWithin(this.inflight, REGISTRY_WAIT_MS))) await this.registryPause.start();
+    await this.registryPause.start();
   }
 
   private async loadRegistry(): Promise<void> {
@@ -156,6 +174,7 @@ export class RealTPriceSource implements RealTSource {
       }
       this.registry = map;
       this.registryLoadedAt = Date.now();
+      await this.registryPause.clear();
       if (this.store) {
         try { await this.store.set(REGISTRY_REDIS_KEY, { ts: this.registryLoadedAt, entries: [...map.entries()] }, REGISTRY_REDIS_SAFETY_TTL_MS); } catch { /* ignore */ }
       }

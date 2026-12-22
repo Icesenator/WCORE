@@ -740,7 +740,7 @@ export async function getEvmWalletAssets(
     const priced = await Promise.all(group.map(({ known, balance }) =>
       priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase())),
     ));
-    tokens.push(...priced.map((token, j) => ({ ...token, ...group[j]!.stale })));
+    tokens.push(...priced.map((token, j) => ({ ...token, ...group[j]!.stale, ...(group[j]!.known.nonFungible ? { nonFungible: true } : {}) })));
   }
   const pricingMs = Date.now() - pricingStart;
 

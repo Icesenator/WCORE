@@ -861,14 +861,14 @@ describe("gsheetPlugin", () => {
     await app.close();
   });
 
-  test("tells the sheet when an unreadable requested token is an NFT, which is filtered even when read", async () => {
+  test("tells the sheet when an unreadable requested token is an NFT, which is filtered even when read with a price", async () => {
     const [dead, coin, read] = ["1", "2", "3"].map((digit) => "0x" + digit.repeat(40)) as [string, string, string];
     const app = Fastify();
     await app.register(gsheetPlugin, {
       token: "secret",
       scanRunner: async () => ({
         ok: true, chain: "ARBITRUM_ONE", vm: "EVM", native: { symbol: "ETH", balance: 0 },
-        tokens: [{ contract: read, symbol: "RAIN", name: "Rainbows", balance: 1, decimals: 0, priceEur: null, valueEur: null }],
+        tokens: [{ contract: read, symbol: "RAIN", name: "Rainbows", balance: 1, decimals: 0, priceEur: 2, valueEur: 2, nonFungible: true }],
         errors: [], degraded: false, fxRate: 0.9,
         requestedTokens: [
           { contract: dead, status: "unknown", reason: "non_erc20_skip", nonFungible: true },

@@ -39,7 +39,7 @@ async function scanBase(explorer: () => Response, balance: bigint, requested: st
       sharedPriceCache: new MemoryPricingCache(),
       fxRate: 1,
     });
-    return { requestedTokens: assets.requestedTokens ?? [], lines: lines.filter((line) => line.includes("[explorer-check]")) };
+    return { tokens: assets.tokens, requestedTokens: assets.requestedTokens ?? [], lines: lines.filter((line) => line.includes("[explorer-check]")) };
   } finally {
     globalThis.fetch = saved.fetch;
     console.log = saved.log;
@@ -78,6 +78,8 @@ test("a requested token that cannot be read says when the explorer knows it as a
   };
 
   assert.deepEqual(await outcome(nft), ["unknown", true]);
+  const { tokens } = await scanBase(explorer, 5n, [nft, coin]);
+  assert.deepEqual(tokens.map((token) => [token.contract, token.nonFungible]), [[nft, true], [coin, undefined]], "the same mark when it is read");
   assert.deepEqual(await outcome(coin), ["unknown", undefined]);
   assert.deepEqual(await outcome(unlisted), ["unknown", undefined], "a token the explorer does not list is never called an NFT");
 });

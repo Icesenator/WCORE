@@ -547,6 +547,8 @@ function roundMoney(value: number): number {
 function isNonPortfolioGsheetToken(token: unknown, protectedContracts?: Set<string>): boolean {
   const id = gsheetTokenId(token).toLowerCase();
   if (id && protectedContracts?.has(id)) return false;
+  // Same mark, same outcome as an unreadable one: filteredBy promises that it would not be listed.
+  if ((token as { nonFungible?: unknown } | null)?.nonFungible === true) return true;
 
   const standard = ["type", "tokenType", "standard", "interface", "assetType"]
     .map((key) => tokenStringField(token, key).toLowerCase())

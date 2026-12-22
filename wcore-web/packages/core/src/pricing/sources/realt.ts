@@ -22,7 +22,9 @@ const FETCH_TIMEOUT_MS = 15_000;
 const REGISTRY_WAIT_MS = 2_000;
 const CATALOGUE_TIMEOUT_MS = 5_000;
 const FAILURE_PAUSE_MS = 30 * 60 * 1000;
-const FAILURE_MEMORY_MS = 7 * 24 * 60 * 60 * 1000;
+// Le classeur, qui relit toutes les 30 a 40 min, entretient ce souvenir tant que la panne dure ; apres un
+// long silence, plus rien ne dit que RealT est encore en panne : une lecture attend a nouveau sa reponse.
+const FAILURE_MEMORY_MS = 3 * 60 * 60 * 1000;
 const REGISTRY_FAILURE_KEY = "realt:registry:failed:v1";
 const CATALOGUE_FAILURE_KEY = "realt:woo:failed:v1";
 const SUPPORTED_CHAINS = new Set(["GNOSIS", "ETHEREUM"]);
@@ -79,9 +81,9 @@ class FailurePause {
     return this.hasFailed() && Date.now() - this.failedAt < FAILURE_PAUSE_MS;
   }
 
-  /** The last answer was a failure, even once the pause is over. */
+  /** The last answer was a recent failure, even once the pause is over. */
   hasFailed(): boolean {
-    return this.failedAt > 0;
+    return Date.now() - this.failedAt < FAILURE_MEMORY_MS;
   }
 
   /** Also looks for a pause started by another scan. */
@@ -193,7 +195,8 @@ export class RealTPriceSource implements RealTSource {
     // Fallback: recognize RealT tokens by symbol pattern when registry is unavailable
     const symbol = String(token.symbol ?? "");
     if (symbol.startsWith("REALTOKEN-")) return true;
-    return false;
+    // Without any registry, the name tells too. REG, the governance token, has a market of its own.
+    return !this.registry && /^RealToken (?!Ecosystem Governance)/i.test(String(token.name ?? ""));
   }
 
   async getTokenPriceUsd(token: PricingToken): Promise<SourcePriceLike> {

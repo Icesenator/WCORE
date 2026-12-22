@@ -77,7 +77,7 @@ test("RealT: a slow registry is waited for when RealT has not failed: its tokens
 
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let known: boolean | undefined;
-  const reading = new RealTPriceSource(cache, impl).isKnownRealTContract({ ...realt(A), symbol: "RT" }).then((value) => { known = value; });
+  const reading = new RealTPriceSource(cache, impl).isKnownRealTContract({ ...realt(A), symbol: "RT", name: "11222 Test St" }).then((value) => { known = value; });
   await flush();
   t.mock.timers.tick(10_000);
   await flush();
@@ -87,12 +87,47 @@ test("RealT: a slow registry is waited for when RealT has not failed: its tokens
   assert.equal(known, true);
 });
 
+test("RealT: an old failure says nothing of today: the registry is waited for again", async (t) => {
+  const cache = new MemoryCacheStore();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-22T12:00:00Z") });
+  let answer: (response: Response) => void = () => undefined;
+  let registry: () => Response | Promise<Response> = () => new Response("timeout", { status: 522 });
+  const { impl } = realtServices(() => registry(), gone);
+  const unusual = { ...realt(A), symbol: "RT", name: "11222 Test St" };
+  const lasting = new RealTPriceSource(cache, impl);
+  await lasting.isKnownRealTContract(unusual);
+
+  registry = () => new Promise<Response>((resolve) => { answer = resolve; });
+  for (const source of [lasting, new RealTPriceSource(cache, impl)]) {
+    t.mock.timers.tick(12 * HOUR);
+    await cache.delete(REGISTRY);
+    let known: boolean | undefined;
+    const reading = source.isKnownRealTContract(unusual).then((value) => { known = value; });
+    await flush();
+    t.mock.timers.tick(10_000);
+    await flush();
+    assert.equal(known, undefined);
+    answer(registryRow());
+    await reading;
+    assert.equal(known, true);
+  }
+});
+
+test("RealT: while the registry is missing, its tokens are recognised by their name too, but not REG", async () => {
+  const down = realtServices(() => new Response("timeout", { status: 522 }), gone);
+  const scan = new RealTPriceSource(new MemoryCacheStore(), down.impl);
+  assert.equal(await scan.isKnownRealTContract({ ...realt(A), symbol: "RT" }), true);
+  assert.equal(await scan.isKnownRealTContract({ ...realt(B), symbol: "REG", name: "RealToken Ecosystem Governance" }), false);
+  const up = new RealTPriceSource(new MemoryCacheStore(), realtServices(registryRow, gone).impl);
+  assert.equal(await up.isKnownRealTContract({ ...realt(B), symbol: "RT" }), false, "a registry that does not list it decides");
+});
+
 test("RealT: a failure is remembered after its pause, until RealT answers again", async (t) => {
   const cache = new MemoryCacheStore();
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-22T12:00:00Z") });
   await new RealTPriceSource(cache, realtServices(() => new Response("timeout", { status: 522 }), gone).impl).isKnownRealTContract(realt(A));
 
-  t.mock.timers.tick(12 * HOUR);
+  t.mock.timers.tick(2 * HOUR);
   let settled = false;
   const reading = new RealTPriceSource(cache, realtServices(never, gone).impl).isKnownRealTContract(realt(A)).then(() => { settled = true; });
   await flush();

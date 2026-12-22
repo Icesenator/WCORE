@@ -59,6 +59,29 @@ describe("getTonWalletAssets", () => {
     assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), "nothing proved the wallet empty yet");
   });
 
+  it("treats an answer without a balance or a jetton list as unread, and accepts a numeric balance", async () => {
+    const address = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    let account: unknown = {};
+    let jettons: unknown = {};
+    const fetchImpl = (async (url: string | URL | Request) => {
+      if (!String(url).includes("tonapi")) throw new Error("toncenter down");
+      return new Response(JSON.stringify(String(url).endsWith("/jettons") ? jettons : account), { status: 200 });
+    }) as typeof fetch;
+    const cache = new MemoryCacheStore();
+    const read = () => getTonWalletAssets(address, "TON", { fetchImpl, fxRate: 0.92, cache });
+
+    const unread = await read();
+    assert.ok(unread.errors.some((e) => e.startsWith("tonapi account:")));
+    assert.ok(unread.errors.some((e) => e.startsWith("[DEGRADED] tonapi jettons:")));
+
+    account = { balance: 0 };
+    jettons = { balances: [] };
+    assert.ok(!(await read()).errors.some((e) => e.includes("tonapi")), "a numeric zero is a balance");
+    account = {};
+    jettons = {};
+    assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), "the liveness check proves nothing here");
+  });
+
   it("uses the separate TonAPI account and jetton response shapes", async () => {
     const { fetch: fetchImpl, calls } = makeFetch({ balance: "0" });
     const result = await getTonWalletAssets("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "TON", {

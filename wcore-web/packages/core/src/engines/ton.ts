@@ -250,7 +250,10 @@ async function fetchTonAccount(rawFetch: typeof fetch, address: string, signal?:
   try {
     const res = await rawFetch(url, { headers: { accept: "application/json" }, signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json() as TonAccount;
+    const account = await res.json() as TonAccount;
+    // TonAPI sends a number; anything else is not a read balance, so not a zero either.
+    if (!/^\d+$/.test(String(account?.balance))) throw new Error("no balance in the answer");
+    return account;
   } finally {
     clearTimeout(timer);
     unlink();
@@ -265,7 +268,9 @@ async function fetchTonJettons(rawFetch: typeof fetch, address: string, signal?:
   try {
     const res = await rawFetch(url, { headers: { accept: "application/json" }, signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json() as TonJettonBalances;
+    const jettons = await res.json() as TonJettonBalances;
+    if (!Array.isArray(jettons?.balances)) throw new Error("no jetton list in the answer");
+    return jettons;
   } finally {
     clearTimeout(timer);
     unlink();
@@ -368,9 +373,8 @@ async function quickTonLivenessCheck(rawFetch: typeof fetch, address: string, si
       if (!accountRes.ok || !jettonsRes.ok) return true; // API errored: assume alive (safe)
       const data = await accountRes.json() as { balance?: string };
       const jettons = await jettonsRes.json() as { balances?: TonJetton[] };
-      const bal = data.balance ? BigInt(data.balance) : 0n;
-      const jn = jettons.balances?.length ?? 0;
-      return bal > 0n || jn > 0;
+      if (!Array.isArray(jettons?.balances)) return true; // unreadable answer: assume alive (safe)
+      return BigInt(data.balance!) > 0n || jettons.balances.length > 0; // a missing balance throws: alive
     } finally {
       clearTimeout(timer);
       unlink();

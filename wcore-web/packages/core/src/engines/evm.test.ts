@@ -1205,6 +1205,46 @@ test("batch scan: an undecodable Multicall result is never cached as a fresh zer
   assert.equal((store.get(tokenKey) as { ts: number }).ts, tokenTs, "the cached zero keeps the date of its last real read");
 });
 
+test("batch scan: a token balance that was not read is reported, and never leads to an empty wallet", async () => {
+  const discovery: TokenDiscovery = {
+    async discoverTokensForWallet(): Promise<DiscoveredToken[]> {
+      return [{ contract: "0x1111111111111111111111111111111111111111", symbol: "TST", name: "Test Token", decimals: 18 }];
+    },
+  };
+  const dispatcher = {
+    async run(_endpoints: string[], op: (endpoint: string) => Promise<unknown>) {
+      let value: unknown;
+      try { value = await op("https://rpc1.example"); } catch (error) {
+        if ((error as Error).message === "boom") throw error; // the dispatcher itself fails
+        return { consensus: false, value: undefined, votes: 0, total: 1, attempts: [{ ok: false, error: "timeout", endpoint: "https://rpc1.example" }] };
+      }
+      const attempts = ["https://rpc1.example", "https://rpc2.example"].map((endpoint) => ({ ok: true, value, endpoint }));
+      return { consensus: true, value, votes: 2, total: 2, attempts };
+    },
+  };
+  // Multicall3 says success with a one-byte answer: it decodes to 0 but is not a balance.
+  const shortWord = "0x" + word("20") + word("1") + word("20") + word("1") + word("40") + word("1") + "00".padEnd(64, "0");
+  const cases: Array<[string, string, () => Promise<string>]> = [
+    ["short answer everywhere", "0x00000000000000000000000000000000000000b1", async () => "0x00"],
+    ["per-token read that throws", "0x00000000000000000000000000000000000000b2", async () => { throw new Error("boom"); }],
+  ];
+  for (const [label, wallet, ethCall] of cases) {
+    const rpc = {
+      async getBalance(): Promise<bigint> { return 0n; },
+      async blockNumber(): Promise<number> { throw new Error("timeout"); }, // no block number cached for later tests
+      async call(): Promise<string> { return shortWord; },
+      ethCall,
+    };
+    const cache = new MemoryCacheStore();
+    const read = async () => (await getEvmWalletsAssets([wallet], "base", {
+      dispatcher: dispatcher as never, rpc: rpc as never, sources: makeNativeSources(null),
+      sharedPriceCache: new MemoryPricingCache(), tokenDiscovery: discovery, cache, fxRate: 1,
+    })).wallets[0]!.assets;
+    assert.ok((await read()).errors.some((e) => e.startsWith("[DEGRADED] TST balance unavailable")), label);
+    assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), `${label}: not proven empty`);
+  }
+});
+
 test("readErc20Balance: confirmed zero overwrites positive token cache", async () => {
   const CONTRACT = "0x1111111111111111111111111111111111111111";
   const TOKEN_BALANCE_WEI = 1_000_000_000_000_000_000n;

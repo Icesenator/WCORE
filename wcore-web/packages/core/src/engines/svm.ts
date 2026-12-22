@@ -515,9 +515,9 @@ async function tryReadTokenAccounts(
     let undecoded = false;
     for (const item of res.value) {
       const info = item.account?.data?.parsed?.info;
-      if (!info?.mint) { undecoded = true; continue; }
-      const amount = String(info.tokenAmount?.amount ?? "0");
-      accounts.push({ mint: info.mint, amount, decimals: info.tokenAmount?.decimals ?? undefined, symbol: info.symbol || undefined });
+      if (!info?.mint || info.tokenAmount?.amount === undefined) { undecoded = true; continue; }
+      const amount = String(info.tokenAmount.amount);
+      accounts.push({ mint: info.mint, amount, decimals: info.tokenAmount.decimals ?? undefined, symbol: info.symbol || undefined });
     }
     return { items: accounts, failed: false, undecoded };
   } catch (err) { return { items: [], failed: true, reason: rpcFailureReason(err) }; }

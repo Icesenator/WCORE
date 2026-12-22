@@ -313,6 +313,7 @@ test("getSvmWalletAssets reports an answer without a list, or an account it cann
   const answers: Array<[string, unknown]> = [
     ["no list", {}],
     ["undecoded account", { value: [{ pubkey: "acct", account: { data: ["AAAA", "base64"] } }] }],
+    ["account without an amount", { value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1" } } } } }] }],
   ];
   for (const [label, answer] of answers) {
     const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => answer });

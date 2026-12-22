@@ -40,7 +40,7 @@ import {
   type EvmWalletToken,
   type EvmWalletAssets,
 } from "./evm-types.js";
-import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance } from "./evm-balances.js";
+import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
@@ -482,7 +482,7 @@ export async function getEvmWalletsAssets(
   const missIndices: number[] = [];
   for (let i = 0; i < balanceResults.length; i++) {
     const r = balanceResults[i];
-    if (!r || !r.success || !r.returnData || r.returnData === "0x") missIndices.push(i);
+    if (!r || !r.success || !r.returnData || !isAbiWord(r.returnData)) missIndices.push(i);
   }
   if (missIndices.length > 0 && missIndices.length < balanceResults.length) {
     const retryCalls = missIndices.map((idx) => balanceCalls[idx]!);
@@ -496,7 +496,7 @@ export async function getEvmWalletsAssets(
       }
       for (let i = 0; i < missIndices.length; i++) {
         const r = retryResults[i];
-        if (r?.success && r.returnData && r.returnData !== "0x") {
+        if (r?.success && r.returnData && isAbiWord(r.returnData)) {
           balanceResults[missIndices[i]!] = r;
         }
       }
@@ -527,7 +527,7 @@ export async function getEvmWalletsAssets(
         let stale: ReturnType<typeof staleBalanceFields> = {};
         // True only when Multicall3 returned this balance and it decoded: the only case cached as a fresh read.
         let readByMulticall = false;
-        if (result?.success && result.returnData && result.returnData !== "0x") {
+        if (result?.success && result.returnData && isAbiWord(result.returnData)) {
           try {
             raw = token.balanceSelector ? decodeUint256FirstWord(result.returnData) : decodeUint256(result.returnData);
             readByMulticall = true;
@@ -559,7 +559,9 @@ export async function getEvmWalletsAssets(
             pushBalanceDecisionError(wErrs, token.symbol || token.contract.slice(0, 8), ercDecision.decision);
             walletErrors.set(addr, wErrs);
           } catch {
-            return null; // readErc20Balance threw ÔÇö skip this token
+            // Skip this token, but say so: a silent miss would let the wallet pass for empty.
+            walletErrors.set(addr, [...(walletErrors.get(addr) ?? []), `[DEGRADED] ${token.symbol || token.contract.slice(0, 8)} balance unavailable: read_failed`]);
+            return null;
           }
         }
 

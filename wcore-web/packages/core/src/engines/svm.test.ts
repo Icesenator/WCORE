@@ -309,6 +309,68 @@ test("getSvmWalletAssets reports token accounts left unread by an abort, and nev
   assert.equal(next.tokens.some((t) => t.balance > 0), true, "the next read sees the token");
 });
 
+const HELD_MINT = "9zDVnLvyHeldMintMintMintMintMintMintMintMin1";
+const SOLD_MINT = "9zDVnLvySoLdMintMintMintMintMintMintMintMin1";
+const heldAccounts = () => ({
+  value: [
+    { pubkey: "a", account: { data: { parsed: { info: { mint: HELD_MINT, tokenAmount: { amount: "5000000", decimals: 6 } } } } } },
+    { pubkey: "b", account: { data: { parsed: { info: { mint: SOLD_MINT, tokenAmount: { amount: "0", decimals: 6 } } } } } },
+  ],
+});
+const statusesOf = (assets: { requestedTokens?: Array<{ contract: string; status: string }> }) =>
+  Object.fromEntries((assets.requestedTokens ?? []).map((t) => [t.contract, t.status]));
+
+test("getSvmWalletAssets gives every requested token a status: held, or zero after a complete read", async () => {
+  const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: heldAccounts });
+  const absent = "9zDVnLvyAbsentMintMintMintMintMintMintMintM1";
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: [HELD_MINT.toLowerCase(), SOLD_MINT, absent, SOLD_MINT],
+  });
+  assert.deepEqual(statusesOf(result), { [HELD_MINT.toLowerCase()]: "held", [SOLD_MINT]: "zero", [absent]: "zero" });
+
+  const none = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1 });
+  assert.equal(none.requestedTokens, undefined, "nothing requested, nothing reported");
+});
+
+test("getSvmWalletAssets never says zero when one of the two token programs was not read", async () => {
+  let calls = 0;
+  const rpc = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => { if (++calls % 2 === 0) throw new Error("HTTP 429"); return heldAccounts(); },
+  });
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: [HELD_MINT, SOLD_MINT] });
+  assert.ok(result.errors.some((e) => e.includes("TOKEN-2022 skipped")));
+  assert.deepEqual(statusesOf(result), { [HELD_MINT]: "held", [SOLD_MINT]: "unknown" });
+});
+
+test("getSvmWalletAssets does not call a token sold on an account list that is entirely empty", async () => {
+  const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => ({ value: [] }) });
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: [HELD_MINT] });
+  assert.deepEqual(result.requestedTokens, [{ contract: HELD_MINT, status: "unknown", reason: "empty_uncorroborated" }]);
+});
+
+test("getSvmWalletAssets keeps the empty cache for requests that hold no Solana mint", async () => {
+  const cache = new MemoryCacheStore();
+  let accountReads = 0;
+  const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => { accountReads++; return { value: [] }; } });
+  const opts = { rpc: rpc as never, sources: nullSources, fxRate: 1, cache, customTokens: ["0x0000000000000000000000000000000000000001"] };
+  await getSvmWalletAssets(OWNER, "solana", opts);
+  const readsBefore = accountReads;
+  const second = await getSvmWalletAssets(OWNER, "solana", opts);
+  assert.equal(accountReads, readsBefore, "the second read is served from the empty cache");
+  assert.ok(second.errors.some((e) => e.startsWith("[CACHED_EMPTY]")));
+});
+
+test("getSvmWalletAssets reads a wallet live when tokens are requested, even right after an empty read", async () => {
+  const cache = new MemoryCacheStore();
+  let accounts: () => unknown = () => ({ value: [] });
+  const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => accounts() });
+  await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, cache });
+  accounts = heldAccounts;
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, cache, customTokens: [HELD_MINT] });
+  assert.deepEqual(statusesOf(result), { [HELD_MINT]: "held" });
+});
+
 test("getSvmWalletAssets reports an answer without a list, or an account it cannot decode", async () => {
   const answers: Array<[string, unknown]> = [
     ["no list", {}],

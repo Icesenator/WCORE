@@ -18,7 +18,7 @@ import {
   type PricingSourceSet,
   type PricingToken,
 } from "../pricing/index.js";
-import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases } from "./types.js";
+import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases, RequestedTokenStatus } from "./types.js";
 import type { WalletAssetPrice } from "./evm.js";
 import type { CacheStore } from "../cache/index.js";
 import { roundUnitPrice } from "../pricing/rounding.js";
@@ -167,6 +167,8 @@ export async function getSvmWalletAssets(
     deepScan?: boolean;
     intraScanCache?: IntraScanCache;
     forceRefresh?: boolean;
+    /** Mints the caller wants an explicit outcome for (requestedTokens). */
+    customTokens?: string[];
     /** Cancels the scan's outbound work; the caller's timeout stopped here before. */
     signal?: AbortSignal;
   } = {},
@@ -198,7 +200,10 @@ export async function getSvmWalletAssets(
   // v2: Liveness check — a single fast getBalance call (~200ms) verifies the
   // wallet is still empty before serving the cached result. This prevents
   // stale cache from blocking real assets indefinitely (no more prefix bumps).
-  const emptyCacheKey = cache && !opts.forceRefresh
+  // Callers send the same custom tokens to every chain: only a base58 mint (any case) is ours.
+  const requestedMints = [...new Set((opts.customTokens ?? []).map((mint) => String(mint).trim()))]
+    .filter((mint) => /^[1-9a-z]{32,44}$/i.test(mint));
+  const emptyCacheKey = cache && !opts.forceRefresh && requestedMints.length === 0
     ? cacheKey("emptyWalletV2", { chainKey: key.toLowerCase(), address })
     : undefined;
   if (cache && emptyCacheKey) {
@@ -256,6 +261,7 @@ export async function getSvmWalletAssets(
   }
 
   const tokens: SvmWalletToken[] = [];
+  const errorsBeforeAccounts = errors.length;
   const taResult = await readSvmTokenAccounts(rpc, endpoints, address, errors, opts.signal);
   let tokenAccounts = taResult.items;
   const taFailed = taResult.failed;
@@ -286,6 +292,16 @@ export async function getSvmWalletAssets(
       errors.push("[DEGRADED] token accounts: using cached fallback (RPC failed)");
     }
   }
+
+  // One outcome per requested mint. "zero" needs both token programs read in full (any error since
+  // the start of this read leaves an unseen mint "unknown") and a list that holds something: one
+  // operator serves these lists, so nobody can confirm an entirely empty one.
+  const unseenReason = errors.length !== errorsBeforeAccounts ? "accounts_incomplete"
+    : tokenAccounts.length === 0 ? "empty_uncorroborated" : undefined;
+  const heldMints = new Set(tokenAccounts.filter((ta) => rawAmountToBigInt(ta.amount) > 0n).map((ta) => ta.mint.toLowerCase()));
+  const requestedTokens: RequestedTokenStatus[] = requestedMints.map((contract) => heldMints.has(contract.toLowerCase())
+    ? { contract, status: "held" }
+    : unseenReason ? { contract, status: "unknown", reason: unseenReason } : { contract, status: "zero" });
 
   // Enrich unknown tokens via Metaplex getAsset (try mainnet-beta RPC).
   // Market-only cache entries still retry Metaplex so a later canonical name can win.
@@ -381,6 +397,7 @@ export async function getSvmWalletAssets(
     totalValueEur,
     scanMs,
     phases: { nativeMs, discoveryMs, balancesMs: 0, pricingMs },
+    ...(requestedTokens.length > 0 ? { requestedTokens } : {}),
   };
 }
 

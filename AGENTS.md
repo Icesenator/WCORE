@@ -146,7 +146,7 @@ Le community management de @WCORExyz relève de WCORE CM (`CM/AGENTS.md`), qui e
 ## 9bis. Contexte de revue (obligatoire)
 
 Mettre à jour `review-context.md`, à la racine du projet, quand l'état a changé : à chaque jalon,
-avant une demande de revue, et avant de rendre la main. C'est la source que lisent les agents et les
+avant une demande de revue, et avant de rendre la main, y compris sur un blocage ou une erreur. C'est la source que lisent les agents et les
 arbitres pour leurs revues : il doit donc être factuel, vérifiable et assez complet pour juger sans
 autre source, sans plafond de taille qui tronquerait l'état utile. Exclure les secrets (clés, tokens,
 credentials, .env) et les identifiants runtime réels ; utiliser uniquement des alias

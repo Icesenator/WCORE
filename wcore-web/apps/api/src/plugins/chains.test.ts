@@ -198,12 +198,14 @@ test("/api/price/native starts a new DefiLlama call for a chain asked after the 
   await app.close();
 });
 
-test("the registry's native DefiLlama ids still fit in one call", async () => {
-  // All chains asked at once share one URL. 81 ids were answered in one call (20/12/2026);
-  // past 100, split the batch in plugins/chains.ts.
+test("the registry keeps at most 100 unique native ids per provider", async () => {
+  // Counts only, no request: all chains asked at once share one URL. 81 DefiLlama ids (20/12/2026)
+  // and 82 CoinGecko ids (22/12/2026) were answered in one call; past 100, split the batch in plugins/chains.ts.
   const { chainList } = await import("@wcore/core");
-  const ids = new Set((chainList as ReadonlyArray<{ CHAIN?: { NATIVE_LLAMA_ID?: string } }>).map((c) => c.CHAIN?.NATIVE_LLAMA_ID).filter(Boolean));
-  assert.ok(ids.size > 0 && ids.size <= 100, `${ids.size} ids`);
+  for (const field of ["NATIVE_LLAMA_ID", "NATIVE_GECKO_ID"] as const) {
+    const ids = new Set((chainList as ReadonlyArray<{ CHAIN?: { NATIVE_LLAMA_ID?: string; NATIVE_GECKO_ID?: string } }>).map((c) => c.CHAIN?.[field]).filter(Boolean));
+    assert.ok(ids.size > 0 && ids.size <= 100, `${field}: ${ids.size} ids`);
+  }
 });
 
 test("/api/price/native asks CoinGecko once for every chain when the DefiLlama batch fails", async () => {
@@ -234,6 +236,40 @@ test("/api/price/native never lets an empty answer be cached", async () => {
     const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
     assert.equal(res.json().price, 3000);
     assert.match(String(res.headers["cache-control"]), /max-age=60/);
+  });
+  await app.close();
+});
+
+test("/api/price/native never guesses a CoinGecko id from the chain name", async () => {
+  // 22/12/2026: SKALE (sFUEL, worthless gas) was given the price of the "skale" coin; the registry says null.
+  const { getChain } = await import("@wcore/core");
+  assert.ok(!getChain("SKALE")?.CHAIN?.NATIVE_GECKO_ID && !getChain("SKALE")?.CHAIN?.NATIVE_LLAMA_ID);
+  const { app, cache } = await priceApp();
+  await withFetch(upstreamOk, async (calls) => {
+    assert.deepEqual(await askPrice(app, "skale"), { price: null });
+    // A wrong price stored before the fix (24 h TTL) must not be served either, fresh or old.
+    for (const age of [0, 120_000]) {
+      cache.store.set("native_price:skale", { price: 0.0023, source: "coingecko", at: Date.now() - age });
+      const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SKALE" });
+      assert.deepEqual(res.json(), { price: null });
+      assert.equal(res.headers["cache-control"], "no-store");
+    }
+    assert.equal(calls.length, 0);
+  });
+  await app.close();
+});
+
+test("/api/price/native falls back to the last known price when CoinGecko answers 429", async () => {
+  const { app, cache } = await priceApp();
+  cache.store.set("native_price:swan", { price: 1234, source: "defillama", at: Date.now() - 120_000 });
+  await withFetch(async (url) => {
+    if (url.includes("coins.llama.fi")) throw new Error("down");
+    // The body carries a price, so only the HTTP status can reject it.
+    const id = new URL(url).searchParams.get("ids") ?? "";
+    return new Response(JSON.stringify({ [id]: { usd: 9 } }), { status: 429 });
+  }, async (calls) => {
+    assert.deepEqual(await askPrice(app, "swan"), { price: 1234, source: "defillama-cached" });
+    assert.equal(calls.filter((u) => u.includes("coingecko.com")).length, 1);
   });
   await app.close();
 });

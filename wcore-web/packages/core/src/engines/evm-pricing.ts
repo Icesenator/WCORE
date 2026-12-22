@@ -16,7 +16,6 @@ import {
   type PricingSourceSet,
   type PricingToken,
 } from "../pricing/index.js";
-import type { OnchainV3Rpc } from "../pricing/sources/onchain-v3.js";
 import { roundUnitPrice } from "../pricing/rounding.js";
 import type { CacheStore } from "../cache/index.js";
 import { formatUnits, prefetchTokenLogo, resolveTokenLogoCachedOrFallback } from "../tokens/index.js";
@@ -39,7 +38,7 @@ export function buildSources(priceCache: PricingCache, _chain: ChainConfig, cach
   return {
     ...defaultSources,
     geckoterminal: new GeckoTerminalPriceSource(priceCache),
-    onchainV3: new OnchainV3PriceSource({ cache: priceCache, rpc: {} as OnchainV3Rpc }),
+    onchainV3: new OnchainV3PriceSource(priceCache),
     realt: new RealTPriceSource(cache),
   };
 }

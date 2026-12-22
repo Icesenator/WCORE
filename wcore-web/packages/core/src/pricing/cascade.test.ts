@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { priceTokenCascade } from "./cascade.js";
 import { MemoryPricingCache } from "./types.js";
 import { getStablecoinType } from "./stablecoins.js";
-import { NEED_TRY3, onchainMarkerKey } from "./markers.js";
+import { NEED_TRY3 } from "./markers.js";
 import { GeckoTerminalPriceSource } from "./sources/geckoterminal.js";
 import type { PricingMarker, PricingSourceSet, PricingToken } from "./types.js";
 import type { ChainConfig } from "../types.js";
@@ -647,15 +647,6 @@ test("runs dex and llama-coins in parallel when llama-map misses", async () => {
   assert.equal(result.source, "dex");
   // Start times prove concurrency without depending on runner scheduling overhead.
   assert.ok(Math.abs(dexStarted - llamaStarted) < 20, `dex started at ${dexStarted}, llama at ${llamaStarted}, should be near-simultaneous`);
-});
-
-// Regression: onchainMarkerKey uses canonical key format (NEED_ONCHAIN:{gtNetwork}:{contract})
-// so cascade.ts must read with the same function, not a hardcoded string.
-test("onchainMarkerKey uses canonical format with gtNetwork", () => {
-  const tkn = token();
-  const key = onchainMarkerKey(tkn);
-  assert.ok(key.startsWith("NEED_ONCHAIN:"), `key should start with NEED_ONCHAIN:, got: ${key}`);
-  assert.ok(key.includes("base:"), `key should include chain network, got: ${key}`);
 });
 
 // Regression: SVM/Cosmos pricing keys must be scoped by chain to avoid

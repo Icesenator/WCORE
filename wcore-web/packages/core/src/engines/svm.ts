@@ -187,7 +187,9 @@ export async function getSvmWalletAssets(
   if (!opts.fxRate) throw new Error("FX rate required in opts (use getEurUsdRate from ./fx.js)");
   const fxRate: number = opts.fxRate;
   const errors: string[] = [];
-  const endpoint = endpoints[0]!;
+  // Mint facts are read from the end of the list: on Solana the first hosts are the only ones that
+  // serve token accounts, and one read per NFT would spend their quota.
+  const mintEndpoints = [...endpoints].reverse().slice(0, 2);
 
   const cache = opts.cache;
   const startTime = Date.now();
@@ -316,7 +318,7 @@ export async function getSvmWalletAssets(
       const ta = tokenQueue[idx]!;
       const meta = tokenMeta.get(ta.mint) || _svmMetaCache.get(ta.mint);
       const metaDecimals = meta && meta.decimals > 0 ? meta.decimals : undefined;
-      const decimals = ta.decimals ?? metaDecimals ?? (await tryGetSvmMintInfo(rpc, endpoint, ta.mint, opts.signal))?.decimals ?? null;
+      const decimals = ta.decimals ?? metaDecimals ?? (await tryGetSvmMintInfo(rpc, mintEndpoints, ta.mint, opts.signal))?.decimals ?? null;
       if (decimals === null) {
         errors.push(`${ta.mint.slice(0, 8)}: decimals unavailable`);
         continue;
@@ -324,7 +326,7 @@ export async function getSvmWalletAssets(
       // 0 decimals is a value that was read, not a failed read. A single unit of a mint whose whole
       // supply is 1 is an NFT and is left out; without that proof the holding is kept (unpriced).
       if (decimals === 0 && rawAmountToBigInt(ta.amount) === 1n
-        && (await tryGetSvmMintInfo(rpc, endpoint, ta.mint, opts.signal))?.supply === "1") continue;
+        && (await tryGetSvmMintInfo(rpc, mintEndpoints, ta.mint, opts.signal))?.supply === "1") continue;
       const rawSymbol = meta?.symbol || ta.symbol || ta.mint.slice(0, 8);
       const rawName = meta?.name || rawSymbol;
       const { symbol, name } = resolveSvmTokenIdentity({
@@ -529,23 +531,26 @@ function rpcOperator(endpoint: string): string {
 
 async function tryGetSvmMintInfo(
   rpc: RpcClient,
-  endpoint: string,
+  endpoints: string[],
   mint: string,
   signal?: AbortSignal,
 ): Promise<{ decimals?: number; supply?: string } | null> {
-  try {
-    const res = await rpc.call<{
-      value?: { data?: { parsed?: { info?: { decimals?: number; supply?: string } } } };
-    }>(
-      endpoint,
-      "getAccountInfo",
-      [mint, { encoding: "jsonParsed" }],
-      { timeoutMs: 3000, signal },
-    );
-    return res.value?.data?.parsed?.info ?? null;
-  } catch {
-    return null;
+  for (const endpoint of endpoints) {
+    if (signal?.aborted) return null;
+    try {
+      const res = await rpc.call<{
+        value?: { data?: { parsed?: { info?: { decimals?: number; supply?: string } } } };
+      }>(
+        endpoint,
+        "getAccountInfo",
+        [mint, { encoding: "jsonParsed" }],
+        { timeoutMs: 3000, signal },
+      );
+      const info = res.value?.data?.parsed?.info;
+      if (info) return info;
+    } catch { /* next host */ }
   }
+  return null;
 }
 
 async function priceSvmNative(

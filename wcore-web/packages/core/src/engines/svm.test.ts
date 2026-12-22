@@ -803,3 +803,28 @@ test("Solana token accounts: a total failure says why each host failed, without 
   const failure = result.errors.find((error) => error.startsWith("token accounts: no data from any RPC endpoint"));
   assert.equal(failure, "token accounts: no data from any RPC endpoint (429, timeout, error, error)");
 });
+
+test("Solana NFTs: mint facts do not spend the quota of the hosts that serve token accounts", async () => {
+  const asked: string[] = [];
+  const nfts = Array.from({ length: 60 }, (_, i) => ({
+    pubkey: `Account${i}`,
+    account: { data: { parsed: { info: { mint: `NftMint${i}`.padEnd(32, "x"), tokenAmount: { amount: "1", decimals: 0 } } } } },
+  }));
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: mockRpc({
+      getBalance: () => ({ value: 1_000_000_000 }),
+      getTokenAccountsByOwner: () => ({ value: nfts }),
+      getAccountInfo: (endpoint: string) => {
+        asked.push(endpoint);
+        if (endpoint === "https://solana.api.pocket.network") throw new Error("HTTP 503");
+        return { value: { data: { parsed: { info: { decimals: 0, supply: "1" } } } } };
+      },
+    }) as never,
+    sources: NO_PRICE_SOURCES,
+    fxRate: 1,
+    cache: new MemoryCacheStore(),
+  });
+
+  assert.equal(result.tokens.length, 0, "every NFT is left out, also when the first host asked is down");
+  assert.equal(asked.filter((endpoint) => endpoint.endsWith(".solana.com")).length, 0);
+});

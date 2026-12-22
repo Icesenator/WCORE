@@ -24,6 +24,13 @@ test("a scan that returned nothing but errors is a failure", () => {
   assert.equal(chainCircuitOutcome({ errors: ["chain_timeout"], totalValueEur: 0, tokens: [] }), "failure");
 });
 
+test("an empty wallet served from the short cache is not a chain failure", () => {
+  // Three of these in a row used to open the breaker, and cut the chain for every other visitor.
+  const empty = { errors: ["[CACHED_EMPTY] wallet/chain has no assets within TTL"], totalValueEur: 0, tokens: [] };
+  assert.equal(chainCircuitOutcome(empty), "success");
+  assert.equal(chainCircuitOutcome({ errors: ["native price: NO_PRICE"], totalValueEur: 0, tokens: [] }), "success");
+});
+
 test("a scan that still returned data despite errors counts neither way", () => {
   // Punishing a partly degraded chain that is still serving would open its breaker on
   // long-tail pricing misses; calling it a success would hide a real problem.

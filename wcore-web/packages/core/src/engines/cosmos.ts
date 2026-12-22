@@ -294,9 +294,9 @@ export async function getCosmosWalletAssets(
   );
   const scanMs = Date.now() - startTime;
 
-  // Persist negative cache only when scan was clean and wallet truly empty.
-  if (cache && emptyCacheKey && native.balance === 0 && tokens.length === 0 &&
-      !errors.some((e) => e.includes("[DEGRADED]") || e.includes("failed") || e.includes("aborted") || e.includes("fetch") || e.includes("HTTP") || e.includes("no data"))) {
+  // Persist negative cache only when the scan had no error at all (same rule as EVM): the API
+  // reports a wallet served from this cache as a complete read.
+  if (cache && emptyCacheKey && native.balance === 0 && tokens.length === 0 && errors.length === 0) {
     const EMPTY_TTL_MS = 2 * 60 * 1000;
     await cache.set(emptyCacheKey, {
       chain: chain.key.toLowerCase(),

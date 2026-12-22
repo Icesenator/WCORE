@@ -1,6 +1,6 @@
 ﻿**Règles communes ProjetIA** : elles ne sont plus recopiées ici. Claude Code les charge au démarrage depuis `~/.claude/rules/projetia-regles-communes.md`, sur le PC de Florian ; si leur texte n'est pas dans tes consignes, lis ce fichier avant de travailler, et si tu ne peux pas le lire, dis-le avant d'agir. Elles se modifient seulement à la racine `D:\ProjetIA`.
 
-Session sans accès à ce fichier ni à `D:\ProjetIA` (cloud, autre machine) : le dire à Florian avant d'agir, puis s'en tenir aux règles propres ci-dessous et à une branche de travail, sans fusion, mise en production, suppression ni question tranchée à sa place.
+Session sans accès à ce fichier ni à `D:\ProjetIA` (cloud, autre machine) : le dire à Florian avant d'agir, puis s'en tenir aux règles propres ci-dessous et à une branche de travail. Sans son accord direct : ni fusion, ni mise en production, ni suppression, ni opération financière, ni envoi ou publication en son nom (commentaire de PR ou d'issue compris), ni usage d'un secret, d'un compte ou d'une permission, ni partage de données personnelles, ni changement d'une règle ou d'une garde, ni question tranchée à sa place.
 
 ## Mission
 

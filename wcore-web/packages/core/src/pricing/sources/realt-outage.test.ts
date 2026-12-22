@@ -141,6 +141,23 @@ test("RealT: a failure is remembered after its pause, until RealT answers again"
   assert.equal(await cache.get(REGISTRY_FAILED), undefined);
 });
 
+test("RealT: a clock that starts at zero is no failure, and a failure at that instant is one", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const cache = new MemoryCacheStore();
+  const down = realtServices(gone, gone);
+  const up = realtServices(registryRow, gone);
+  const price = async (services: typeof up, store = cache) => (await new RealTPriceSource(store, services.impl).getTokenPriceUsd(realt(A)))?.priceUsd;
+
+  assert.equal(await price(up, new MemoryCacheStore()), 52.5);
+  assert.equal(await price(down), undefined);
+  assert.equal(await price(up), undefined);
+  assert.deepEqual([up.calls.registry, down.calls.registry], [1, 1]);
+
+  t.mock.timers.tick(31 * MINUTE);
+  assert.equal(await price(up), 52.5);
+  assert.equal(await cache.get(REGISTRY_FAILED) ?? null, null);
+});
+
 test("RealT: a registry that answers too late serves the next scan", async (t) => {
   const cache = new MemoryCacheStore();
   await failedBefore(cache);

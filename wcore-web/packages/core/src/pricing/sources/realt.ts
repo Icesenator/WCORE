@@ -72,7 +72,7 @@ interface RealTWooCacheEntry {
  * the cache, by the next scans (each scan builds its own instance).
  */
 class FailurePause {
-  private failedAt = 0;
+  private failedAt = -Infinity;
 
   constructor(private readonly key: string, private readonly store?: CacheStore) {}
 
@@ -106,7 +106,7 @@ class FailurePause {
 
   async clear(): Promise<void> {
     if (!this.hasFailed()) return;
-    this.failedAt = 0;
+    this.failedAt = -Infinity;
     if (this.store) {
       try { await this.store.delete(this.key); } catch { /* ignore */ }
     }

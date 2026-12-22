@@ -289,6 +289,24 @@ test("getSvmWalletAssets negative cache returns [CACHED_EMPTY] on second empty s
   assert.equal(result2.tokens.length, 0);
 });
 
+test("getSvmWalletAssets never caches as empty a wallet whose only token could not be read", async () => {
+  const MINT = "8yDVnLvyUnreadableMintMintMintMintMintMint12";
+  resetSvmMetaCacheForTests();
+  const cache = new MemoryCacheStore();
+  const rpc = mockRpc({
+    getAccountInfo: () => { throw new Error("RPC error"); },
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => ({
+      value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: MINT, tokenAmount: { amount: "25" } } } } } }],
+    }),
+  });
+  for (const read of ["first", "second"]) {
+    const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, cache });
+    assert.ok(result.errors.some((e) => e.includes("decimals unavailable")), `${read} read reports the unreadable token`);
+    assert.ok(!result.errors.some((e) => e.includes("[CACHED_EMPTY]")), `${read} read is a live one`);
+  }
+});
+
 test("getSvmWalletAssets native balance uses cached fallback when consensus fails", async () => {
   const sources: PricingSourceSet = {
     defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => 20 },

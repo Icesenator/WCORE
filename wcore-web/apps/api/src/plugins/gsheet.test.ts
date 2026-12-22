@@ -540,6 +540,13 @@ describe("gsheetPlugin", () => {
     assert.equal(hasDegradingErrors(["AAA price: NO_PRICE"]), false, "a lone price gap stays benign");
   });
 
+  test("a wallet re-read as empty from the short cache is not degraded, unless something else failed", async () => {
+    const { hasDegradingErrors } = await import("../server-helpers.js");
+    assert.equal(hasDegradingErrors(["[CACHED_EMPTY] wallet/chain has no assets (liveness verified)"]), false);
+    assert.equal(hasDegradingErrors(["[CACHED_EMPTY] wallet/chain has no assets within TTL"]), false);
+    assert.equal(hasDegradingErrors(["[CACHED_EMPTY] wallet/chain has no assets within TTL", "explorer HTTP 402 for BASE"]), true);
+  });
+
   test("marks every requested token unknown when the scan itself fails", async () => {
     const app = Fastify();
     await app.register(gsheetPlugin, {

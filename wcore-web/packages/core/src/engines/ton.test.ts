@@ -43,6 +43,22 @@ function makeFetch(
 }
 
 describe("getTonWalletAssets", () => {
+  it("never caches as empty a wallet whose balance reads timed out", async () => {
+    const cache = new MemoryCacheStore();
+    let balance: string | null = null;
+    const fetchImpl = (async (url: string | URL | Request) => {
+      if (new URL(String(url)).pathname.endsWith("/jettons")) return new Response(JSON.stringify({ balances: [] }), { status: 200 });
+      if (balance === null) throw new Error("The operation was aborted due to timeout");
+      return new Response(JSON.stringify({ balance }), { status: 200 });
+    }) as typeof fetch;
+    const address = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const read = () => getTonWalletAssets(address, "TON", { fetchImpl, fxRate: 0.92, cache });
+
+    assert.ok((await read()).errors.some((e) => e.startsWith("tonapi account:")), "the first read is incomplete");
+    balance = "0";
+    assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), "nothing proved the wallet empty yet");
+  });
+
   it("uses the separate TonAPI account and jetton response shapes", async () => {
     const { fetch: fetchImpl, calls } = makeFetch({ balance: "0" });
     const result = await getTonWalletAssets("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "TON", {

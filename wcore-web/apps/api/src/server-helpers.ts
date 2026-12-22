@@ -189,6 +189,7 @@ function getNativeLogoUrl(symbol: string): string | undefined {
  */
 const BENIGN_ERROR_PATTERNS: ReadonlyArray<RegExp> = [
   /^\[BAL_CACHE\]/, // cache balance < 1h — raccourci sans RPC, scan sain
+  /^\[CACHED_EMPTY\]/, // vide relu : la lecture complète d'avant n'avait aucune erreur (moteurs du core)
   /decimals_unknown/i, // denom IBC/factory sans décimales connues — info metadata
   /\bprice: NO_PRICE$/i, // gap pricing token isolé — non destructif
   /explorer API No tokens found/i, // réponse valide de l'explorer

@@ -213,6 +213,31 @@ test("getCosmosWalletAssets handles API failure gracefully", async () => {
 
 // ─── Cache tests ───
 
+test("getCosmosWalletAssets never caches as empty a wallet whose delegations could not be read", async () => {
+  const none = async () => null;
+  const sources: PricingSourceSet = {
+    defillama: { getTokenPriceUsd: none, getNativePriceUsd: async () => 5 },
+    dexscreener: { getTokenPriceUsd: none },
+    geckoterminal: { getTokenPriceUsd: none },
+    coingecko: { getNativePriceUsd: none, getTokenPriceUsd: none },
+    jupiter: { getTokenPriceUsd: none },
+    onchainV3: { getTokenPriceUsd: none },
+  };
+  const cache = new MemoryCacheStore();
+  const fetchImpl = async (url: string) => ({
+    ok: true,
+    json: async () => url.includes("/bank/") ? { balances: [] }
+      : url.includes("/unbonding_delegations") ? { unbonding_responses: [] }
+      : url.includes("/delegations/") ? { code: 13, message: "internal" }
+      : { total: [] },
+  }) as Response;
+  for (const read of ["first", "second"]) {
+    const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: fetchImpl as never, sources, fxRate: 1, cache });
+    assert.ok(result.errors.some((e) => e.startsWith("delegations error")), `${read} read reports the unread delegations`);
+    assert.ok(!result.errors.some((e) => e.includes("[CACHED_EMPTY]")), `${read} read is a live one`);
+  }
+});
+
 test("getCosmosWalletAssets negative cache returns [CACHED_EMPTY] on second empty scan", async () => {
   const sources: PricingSourceSet = {
     defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => 5 },

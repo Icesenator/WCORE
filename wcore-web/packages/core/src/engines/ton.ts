@@ -221,8 +221,7 @@ export async function getTonWalletAssets(
   const scanMs = Date.now() - startTime;
 
   // Persist negative cache when scan was clean and wallet truly empty.
-  if (opts.cache && emptyCacheKey && native.balance === 0 && tokens.length === 0 &&
-      !errors.some((e) => e.includes("[DEGRADED]") || e.includes("failed") || e.includes("HTTP"))) {
+  if (opts.cache && emptyCacheKey && native.balance === 0 && tokens.length === 0 && errors.length === 0) {
     await opts.cache.set(emptyCacheKey, {
       chain: tonChain.key.toLowerCase(),
       chainName: String(tonChain.CHAIN?.NAME ?? tonChain.key),

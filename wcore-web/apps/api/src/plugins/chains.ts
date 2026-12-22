@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { CircuitBreaker, CacheStore } from "@wcore/core";
+import type { CircuitBreaker, CacheStore, CoinGeckoSimplePrice } from "@wcore/core";
 import { NativePriceQuerySchema } from "../schemas.js";
 import { isAdminAuthorized } from "../admin-auth.js";
 
@@ -10,7 +10,7 @@ export interface ChainsPluginDeps {
 
 export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps) {
   const { circuitBreakers, cache } = deps;
-  const { chainList, getChain, getChainlistEntry, getExplorerUrl, getRpcEndpoints, metrics, getEurUsdRate, getFxMetadata, isChainDisabled } = await import("@wcore/core");
+  const { chainList, getChain, getChainlistEntry, getExplorerUrl, getRpcEndpoints, metrics, getEurUsdRate, getFxMetadata, isChainDisabled, freshCoinGeckoUsd } = await import("@wcore/core");
   const requireAdmin = (req: { headers: Record<string, string | string[] | undefined> }, reply: { code: (statusCode: number) => unknown }) => {
     if (isAdminAuthorized(req)) return true;
     reply.code(401);
@@ -88,9 +88,9 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
         return data.coins?.["coingecko:ethereum"]?.price;
       },
       async () => {
-        const res = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd");
-        const data = await res.json() as { ethereum?: { usd: number } };
-        return data.ethereum?.usd;
+        const res = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=usd&include_last_updated_at=true");
+        const data = await res.json() as { ethereum?: CoinGeckoSimplePrice };
+        return freshCoinGeckoUsd(data.ethereum);
       },
     ];
     for (const source of sources) {
@@ -130,10 +130,10 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
     return Object.fromEntries(Object.entries(data.coins ?? {}).map(([id, coin]) => [id, coin.price]));
   });
   const geckoPrice = batchPrices(async (ids) => {
-    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd`, { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_last_updated_at=true`, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json() as Record<string, { usd?: number }>;
-    return Object.fromEntries(Object.entries(data).map(([id, coin]) => [id, coin.usd]));
+    const data = await res.json() as Record<string, CoinGeckoSimplePrice>;
+    return Object.fromEntries(Object.entries(data).map(([id, coin]) => [id, freshCoinGeckoUsd(coin)]));
   });
 
   app.get("/api/price/native", async (req, reply) => {

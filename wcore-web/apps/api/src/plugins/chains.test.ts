@@ -57,7 +57,7 @@ const upstreamOk = async (url: string) => {
     return new Response(JSON.stringify({ coins: Object.fromEntries(ids.map((id) => [id, { price: 3000 }])) }));
   }
   const id = new URL(url).searchParams.get("ids") ?? "";
-  return new Response(JSON.stringify({ [id]: { usd: 3000 } }));
+  return new Response(JSON.stringify({ [id]: { usd: 3000, last_updated_at: Math.floor(Date.now() / 1000) } }));
 };
 const upstreamDown = async () => { throw new Error("down"); };
 
@@ -208,6 +208,29 @@ test("the registry keeps at most 100 unique native ids per provider", async () =
   }
 });
 
+test("/api/price/native refuses a CoinGecko price older than six hours", async () => {
+  // 22/12/2026: 13 ids of the registry had one, up to eight years old.
+  const { app } = await priceApp();
+  await withFetch(async (url) => {
+    if (url.includes("coins.llama.fi")) return new Response(JSON.stringify({ coins: {} }));
+    assert.match(url, /include_last_updated_at=true/);
+    const age = (hours: number) => Math.floor(Date.now() / 1000) - hours * 3600;
+    const ids = (new URL(url).searchParams.get("ids") ?? "").split(",");
+    return new Response(JSON.stringify(Object.fromEntries(ids.map((id) => [id, { usd: 5, last_updated_at: age(id === "ethereum" ? 5 : 7) }]))));
+  }, async () => {
+    const [eth, bsc] = await Promise.all([askPrice(app, "ethereum"), askPrice(app, "bsc")]);
+    assert.deepEqual(eth, { price: 5, source: "coingecko" });
+    assert.deepEqual(bsc, { price: null });
+  });
+  for (const [hours, expected] of [[5, 5], [7, null]] as const) {
+    await withFetch(async (url) => new Response(JSON.stringify(url.includes("coins.llama.fi") ? { coins: {} }
+      : { ethereum: { usd: 5, last_updated_at: Math.floor(Date.now() / 1000) - hours * 3600 } })), async () => {
+      assert.equal((await app.inject({ method: "GET", url: "/api/price/eth" })).json().price, expected);
+    });
+  }
+  await app.close();
+});
+
 test("/api/price/native asks CoinGecko once for every chain when the DefiLlama batch fails", async () => {
   // 22/12/2026: the DefiLlama batch timed out, then one CoinGecko call per chain left 81 chains without a price.
   const { getChain } = await import("@wcore/core");
@@ -216,7 +239,7 @@ test("/api/price/native asks CoinGecko once for every chain when the DefiLlama b
   await withFetch(async (url) => {
     if (url.includes("coins.llama.fi")) throw new Error("The operation was aborted due to timeout");
     const ids = (new URL(url).searchParams.get("ids") ?? "").split(",");
-    return new Response(JSON.stringify(Object.fromEntries(ids.map((id) => [id, { usd: priceOf(id) }]))));
+    return new Response(JSON.stringify(Object.fromEntries(ids.map((id) => [id, { usd: priceOf(id), last_updated_at: Math.floor(Date.now() / 1000) }]))));
   }, async (calls) => {
     const all = await Promise.all(chains.map((c) => askPrice(app, c)));
     assert.deepEqual(all.map((r) => r.price), chains.map((c) => priceOf(getChain(c.toUpperCase())!.CHAIN!.NATIVE_GECKO_ID!)));
@@ -266,7 +289,7 @@ test("/api/price/native falls back to the last known price when CoinGecko answer
     if (url.includes("coins.llama.fi")) throw new Error("down");
     // The body carries a price, so only the HTTP status can reject it.
     const id = new URL(url).searchParams.get("ids") ?? "";
-    return new Response(JSON.stringify({ [id]: { usd: 9 } }), { status: 429 });
+    return new Response(JSON.stringify({ [id]: { usd: 9, last_updated_at: Math.floor(Date.now() / 1000) } }), { status: 429 });
   }, async (calls) => {
     assert.deepEqual(await askPrice(app, "swan"), { price: 1234, source: "defillama-cached" });
     assert.equal(calls.filter((u) => u.includes("coingecko.com")).length, 1);

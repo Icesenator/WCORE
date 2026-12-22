@@ -163,6 +163,8 @@ export interface GsheetRequestedToken {
   contract: string;
   status: "held" | "zero" | "unknown";
   reason?: string;
+  /** Unreadable, but this response would not list it even with a balance: the sheet can drop its line. */
+  filteredBy?: "nft";
 }
 
 const REQUESTED_STATUSES = new Set(["held", "zero", "unknown"]);
@@ -185,11 +187,14 @@ export function buildGsheetRequestedTokens(
   const coreProvided = Array.isArray(coreStatuses);
   if (coreProvided) {
     for (const entry of coreStatuses as unknown[]) {
-      const e = entry as { contract?: unknown; status?: unknown; reason?: unknown } | null;
+      const e = entry as { contract?: unknown; status?: unknown; reason?: unknown; nonFungible?: unknown } | null;
       const contract = typeof e?.contract === "string" ? e.contract.trim().toLowerCase() : "";
       if (!contract) continue;
       const status = typeof e?.status === "string" && REQUESTED_STATUSES.has(e.status) ? e.status as GsheetRequestedToken["status"] : "unknown";
-      core.set(contract, { contract, status, ...(typeof e?.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}) });
+      core.set(contract, {
+        contract, status, ...(typeof e?.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}),
+        ...(status === "unknown" && e?.nonFungible === true ? { filteredBy: "nft" as const } : {}),
+      });
     }
   }
   const out: GsheetRequestedToken[] = [];
@@ -215,8 +220,8 @@ export function buildGsheetRequestedTokens(
 /** For the log: how many tokens per status, with the reason only when it is one of our own plain codes. */
 function countRequestedStatuses(tokens: GsheetRequestedToken[]): Record<string, number> {
   const counts: Record<string, number> = {};
-  for (const { status, reason } of tokens) {
-    const key = reason === undefined ? status : `${status}:${/^[a-z_]{1,40}$/.test(reason) ? reason : "other"}`;
+  for (const { status, reason, filteredBy } of tokens) {
+    const key = (reason === undefined ? status : `${status}:${/^[a-z_]{1,40}$/.test(reason) ? reason : "other"}`) + (filteredBy ? `:${filteredBy}` : "");
     counts[key] = (counts[key] ?? 0) + 1;
   }
   return counts;
@@ -542,6 +547,8 @@ function roundMoney(value: number): number {
 function isNonPortfolioGsheetToken(token: unknown, protectedContracts?: Set<string>): boolean {
   const id = gsheetTokenId(token).toLowerCase();
   if (id && protectedContracts?.has(id)) return false;
+  // Same mark, same outcome as an unreadable one: filteredBy promises that it would not be listed.
+  if ((token as { nonFungible?: unknown } | null)?.nonFungible === true) return true;
 
   const standard = ["type", "tokenType", "standard", "interface", "assetType"]
     .map((key) => tokenStringField(token, key).toLowerCase())
@@ -767,6 +774,7 @@ async function defaultChainbaseProvider(address: string): Promise<DefaultChainba
 async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain: string, customTokens: string[] = [], scamEnrichment?: GsheetScamEnrichment, heldContracts: string[] = []): Promise<GsheetScanResult> {
   const core = await import("@wcore/core");
   let nonFungibleFiltered = 0;
+  let pricedNonFungibleFiltered = 0;
   let noMarketFiltered = 0;
   const filteredSymbols = new Set<string>();
   const blockedContracts = new Set<string>();
@@ -822,6 +830,8 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     const id = gsheetTokenId(token).toLowerCase();
     if (isNonPortfolioGsheetToken(token)) {
       nonFungibleFiltered++;
+      const { nonFungible } = token as { nonFungible?: unknown };
+      if (nonFungible === true && ((tokenNumberField(token, "priceEur") ?? 0) > 0 || (tokenNumberField(token, "valueEur") ?? 0) > 0)) pricedNonFungibleFiltered++;
       const symbol = tokenStringField(token, "symbol");
       if (symbol) filteredSymbols.add(symbol);
       return false;
@@ -949,6 +959,7 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     ? { ...(result.cacheStats as Record<string, unknown>) }
     : {};
   if (nonFungibleFiltered > 0) cacheStats.nonFungibleFiltered = nonFungibleFiltered;
+  if (pricedNonFungibleFiltered > 0) cacheStats.pricedNonFungibleFiltered = pricedNonFungibleFiltered;
   if (noMarketFiltered > 0) {
     cacheStats.noMarketFiltered = noMarketFiltered;
     cacheStats.noMarketSymbols = noMarketSymbols;
@@ -1356,6 +1367,7 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
         sanitizeMs,
         ...(phases ? { nativeMs: phases.nativeMs, nativeReadMs: phases.nativeReadMs, nativePriceMs: phases.nativePriceMs, discoveryMs: phases.discoveryMs, balancesMs: phases.balancesMs, pricingMs: phases.pricingMs } : {}),
         ...(requestedTokens ? { requested: countRequestedStatuses(requestedTokens) } : {}),
+        pricedNonFungibleFiltered: (sanitized.cacheStats as Record<string, unknown> | undefined)?.pricedNonFungibleFiltered,
       }, "gsheet scan timing");
       // The sheet only shows the first error of a degraded scan; keep a closed-list summary here.
       const scanned = out as { degraded?: boolean; errors?: unknown[] };

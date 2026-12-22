@@ -126,7 +126,7 @@ export async function discoverTokensFromExplorer(
         name?: string;
         tokenDecimal?: string;
         decimals?: string;
-        tokenType?: string;
+        type?: string;
       }>;
     };
 
@@ -164,6 +164,7 @@ export async function discoverTokensFromExplorer(
         decimals,
         source: "indexer",
         logoUrl,
+        ...(decimals === 0 && (item.type === "ERC-721" || item.type === "ERC-1155") ? { nonFungible: true as const } : {}),
       };
       tokens.push(token);
 

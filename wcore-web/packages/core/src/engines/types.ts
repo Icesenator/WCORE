@@ -29,6 +29,8 @@ export interface RequestedTokenStatus {
   contract: string;
   status: RequestedTokenStatusValue;
   reason?: string;
+  /** Known as an NFT by the explorer, whatever its contract answers. */
+  nonFungible?: true;
 }
 
 /** Cache efficiency metrics returned per-chain in scan results. */

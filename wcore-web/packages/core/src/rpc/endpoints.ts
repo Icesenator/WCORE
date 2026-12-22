@@ -132,6 +132,34 @@ async function endpointMatchesChain(
   return check;
 }
 
+/**
+ * Retard toléré d'un nœud réservé à la recherche de jetons. Un nœud en retard peut répondre une liste vide,
+ * sans erreur, pour un bloc qu'il n'a pas encore : ces derniers blocs sont relus à la lecture suivante.
+ */
+export const LOG_HEAD_MARGIN_BLOCKS = 100;
+
+/**
+ * Nœuds d'une recherche de jetons (eth_getLogs sans adresse de contrat) : ceux réservés à cet usage
+ * (RPC.LOG_ENDPOINTS), s'ils sont à jour et de la bonne chaîne, puis ceux de la chaîne.
+ */
+export async function getLogScanEndpoints(
+  chainKey: string,
+  endpoints: string[],
+  toBlock: string,
+  options: { rpc: EvmRpc; signal?: AbortSignal },
+): Promise<string[]> {
+  const key = normalizeChainKey(chainKey);
+  const reserved = getChain(key)?.RPC?.LOG_ENDPOINTS as string[] | undefined;
+  const chainId = getChainId(key);
+  const minHead = parseInt(toBlock, 16) - LOG_HEAD_MARGIN_BLOCKS;
+  if (!reserved?.length || !chainId || !Number.isFinite(minHead)) return endpoints;
+  const ready = await Promise.all(reserved.map(async (endpoint) => {
+    const head = await options.rpc.blockNumber(endpoint, { timeoutMs: 2000, signal: options.signal }).catch(() => -1);
+    return head >= minHead && endpointMatchesChain(options.rpc, endpoint, chainId, options.signal);
+  }));
+  return dedupe([...reserved.filter((_, index) => ready[index]), ...endpoints]);
+}
+
 export function getPrimaryRpcEndpoint(chainKey: string): string | undefined {
   return getRpcEndpoints(chainKey, { limit: 1 })[0];
 }

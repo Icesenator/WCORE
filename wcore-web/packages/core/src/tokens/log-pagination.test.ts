@@ -11,6 +11,7 @@ import { discoverTokensByTransferLogs, topicForAddress } from "./log-discovery.j
 import { planLogChunks, nextDiscoveryCursor, resolveLogPagination, LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION } from "./log-pagination.js";
 import { chainList, getChain } from "../chains/index.js";
 import { effectiveLogScanWindow } from "../engines/evm-types.js";
+import { LOG_HEAD_MARGIN_BLOCKS } from "../rpc/endpoints.js";
 
 const OWNER = "0x00000000000000000000000000000000000000a1";
 const TOKEN_OLD = "0x1111111111111111111111111111111111111111";
@@ -295,8 +296,8 @@ test("curseur : chaîne non paginée, comportement inchangé (tête de fenêtre)
   assert.equal(nextDiscoveryCursor({ paginated: false, currentBlock: 0 }), undefined);
 });
 
-test("curseur : couverture complète, avance jusqu'à toBlock", () => {
-  assert.equal(nextDiscoveryCursor({ paginated: true, currentBlock: BASE + 4999, coverage: cov({}) }), BASE + 4999);
+test("curseur : couverture complète, avance jusqu'à la marge de tête (blocs relus à la lecture suivante)", () => {
+  assert.equal(nextDiscoveryCursor({ paginated: true, currentBlock: BASE + 4999, coverage: cov({}) }), BASE + 4999 - LOG_HEAD_MARGIN_BLOCKS);
 });
 
 test("curseur : couverture PARTIAL, avance seulement jusqu'au dernier bloc couvert sans trou", () => {
@@ -323,8 +324,8 @@ test("curseur : chaîne paginée sans parcours de logs (explorateur suffisant), 
 // Chaînes dont aucun nœud n'accepte plus de 1 000 blocs par appel.
 const PAGINATED = ["ASTAR", "B2", "CYBER", "MATCHAIN", "MERLIN", "OPENLEDGER", "STABLE", "ZKLINKNOVA"];
 
-test("seules les chaînes bornées à 1 000 blocs sont paginées, en segments de 1 000 blocs", () => {
-  assert.deepEqual(chainList.map((c) => c.key).filter((key) => resolveLogPagination(key).paginate).sort(), PAGINATED);
+test("hors nœuds réservés (log-endpoints.test.ts), seules les chaînes bornées à 1 000 blocs sont paginées, en segments de 1 000 blocs", () => {
+  assert.deepEqual(chainList.filter((c) => !c.RPC?.LOG_ENDPOINTS && resolveLogPagination(c.key).paginate).map((c) => c.key).sort(), PAGINATED);
   for (const key of PAGINATED) assert.deepEqual(resolveLogPagination(key), { paginate: true, chunkSize: 1000 }, key);
 });
 

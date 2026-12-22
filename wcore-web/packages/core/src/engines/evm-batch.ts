@@ -1,6 +1,6 @@
 ﻿import { getChain } from "../chains/index.js";
 import { EvmRpc, RpcDispatcher, multicall, type MulticallCall, type MulticallResult } from "../rpc/index.js";
-import { getRpcEndpoints, getVerifiedEvmRpcEndpoints } from "../rpc/endpoints.js";
+import { getLogScanEndpoints, getRpcEndpoints, getVerifiedEvmRpcEndpoints } from "../rpc/endpoints.js";
 import {
   decodeUint256,
   decodeUint256FirstWord,
@@ -17,7 +17,7 @@ import {
   LOG_CHUNK_SIZE,
 } from "../tokens/index.js";
 import type { DiscoveredToken, TokenDiscovery } from "../tokens/index.js";
-import { nextDiscoveryCursor, resolveLogPagination, type LogCoverage } from "../tokens/log-pagination.js";
+import { LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION, nextDiscoveryCursor, resolveLogPagination, type LogCoverage } from "../tokens/log-pagination.js";
 import { getCompoundV3Tokens } from "../defi/index.js";
 import {
   type IntraScanCache,
@@ -150,7 +150,7 @@ export async function getEvmWalletsAssets(
   const logPagination = resolveLogPagination(key);
   const logRangeErrors: string[] = [];
   const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, logRangeErrors, key,
-    logPagination.paginate ? undefined : chainMaxLogRange);
+    logPagination.paginate ? logPagination.chunkSize! * LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION : chainMaxLogRange);
   const currentBlock = parseInt(logRange.toBlock, 16) || 0;
   const pricingErrors: string[] = [];
   const walletErrors: Map<string, string[]> = new Map();
@@ -175,6 +175,7 @@ export async function getEvmWalletsAssets(
   // hundred, which free-tier RPCs answer with rate limits rather than data. Walking the
   // wallets in small groups keeps the burst bounded whatever the batch size.
   const DISCOVERY_WALLET_CONCURRENCY = 3;
+  let logEndpoints: Promise<string[]> | undefined;
   const discoverForAddress = (
     (async (addr: string) => {
       const wErrors: string[] = [];
@@ -247,7 +248,7 @@ export async function getEvmWalletsAssets(
               logDiscovery: async () => {
                 const logs = await discoverTokensByTransferLogs({
                   address: addr,
-                  endpoints: effectiveEndpoints,
+                  endpoints: await (logEndpoints ??= getLogScanEndpoints(key, effectiveEndpoints, logRange.toBlock, { rpc, signal: opts.signal })),
                   dispatcher,
                   rpc,
                   fromBlock,

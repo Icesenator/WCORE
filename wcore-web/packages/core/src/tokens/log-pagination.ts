@@ -1,4 +1,5 @@
 import { getChain } from "../chains/index.js";
+import { LOG_HEAD_MARGIN_BLOCKS } from "../rpc/endpoints.js";
 
 /**
  * Pagination bornée d'eth_getLogs (P2-CHAIN-LOG-RANGE-OPENLEDGER-ZKLINK, 2026-11-09).
@@ -40,10 +41,13 @@ export function planLogChunks(fromBlock: number, toBlock: number, size: number):
   return chunks;
 }
 
-/** Pagination activée uniquement par `RPC.PAGINATE_LOGS === true` avec un `RPC.MAX_LOG_RANGE` valide. */
+/**
+ * Pagination activée uniquement par `RPC.PAGINATE_LOGS === true` avec une plage valide : `RPC.MAX_LOG_RANGE`
+ * (limite des nœuds de la chaîne, lue aussi par le GM) ou, sinon, `RPC.LOG_CHUNK_BLOCKS` (cette recherche seule).
+ */
 export function resolveLogPagination(chainKey: string): { paginate: boolean; chunkSize?: number } {
   const chain = getChain(String(chainKey || "").trim().toUpperCase());
-  const range = chain?.RPC?.MAX_LOG_RANGE;
+  const range = chain?.RPC?.MAX_LOG_RANGE ?? chain?.RPC?.LOG_CHUNK_BLOCKS;
   if (chain?.RPC?.PAGINATE_LOGS !== true) return { paginate: false };
   if (typeof range !== "number" || !Number.isInteger(range) || range <= 0) return { paginate: false };
   return { paginate: true, chunkSize: range };
@@ -52,7 +56,8 @@ export function resolveLogPagination(chainKey: string): { paginate: boolean; chu
 /**
  * Prochaine valeur du curseur incrémental, ou undefined pour ne pas l'écrire (l'ancien reste).
  * - Chaîne non paginée, ou logs non parcourus : comportement historique (tête de fenêtre).
- * - Chaîne paginée : jamais au-delà du dernier bloc couvert sans trou, jamais en arrière.
+ * - Chaîne paginée : jamais au-delà du dernier bloc couvert sans trou, ni dans les derniers blocs de la
+ *   fenêtre (LOG_HEAD_MARGIN_BLOCKS), jamais en arrière.
  */
 export function nextDiscoveryCursor(params: {
   paginated: boolean;
@@ -62,8 +67,9 @@ export function nextDiscoveryCursor(params: {
 }): number | undefined {
   const { paginated, currentBlock, cachedLastBlock, coverage } = params;
   if (!paginated || !coverage) return currentBlock > 0 ? currentBlock : undefined;
-  const target = coverage.complete ? coverage.toBlock : coverage.completeThrough;
-  if (target == null || target <= 0) return undefined;
+  if (coverage.completeThrough == null) return undefined;
+  const target = Math.min(coverage.completeThrough, coverage.toBlock - LOG_HEAD_MARGIN_BLOCKS);
+  if (target <= 0) return undefined;
   if (cachedLastBlock != null && target <= cachedLastBlock) return undefined;
   return target;
 }

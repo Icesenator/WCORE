@@ -11,17 +11,38 @@
  * Valeurs relevées des erreurs runtime (2026-08-21) + configs historiques du
  * dépôt. Le dist @wcore/chains ne porte ce champ que pour BSC/DEGEN/MONAD/
  * SOMNIA/TAC/ZERO — toutes les autres chaînes listées ici en étaient dépourvues.
+ *
+ * LOG_ENDPOINTS (2026-12-22) = nœuds réservés à la recherche de jetons, interrogés avant ceux de la chaîne,
+ * qui la refusent tous (BSC, Avalanche, Ronin ; Robinhood depuis le serveur) ou tous sauf un (Celo, Linea,
+ * Scroll). Jamais dans ENDPOINTS : ils ne votent ni les soldes ni la tête de chaîne. Vérifiés sur des adresses
+ * actives : mêmes journaux que le nœud de référence. PAGINATE_LOGS y est obligatoire : plusieurs répondent
+ * « rien » pour un bloc qu'ils n'ont pas encore, seul le curseur paginé s'en protège.
+ * MIN_LOG_SCAN_BLOCKS couvre l'écart entre deux lectures du classeur (jusqu'à 60 min sur BSC, 140 ailleurs)
+ * là où 5 000 blocs n'y suffisent pas : 0,45 s par bloc sur BSC, 0,9 sur Avalanche, 0,11 sur Robinhood.
  */
 export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
-  RPC?: { ENDPOINTS?: string[]; MAX_LOG_RANGE?: number; PAGINATE_LOGS?: boolean };
+  RPC?: {
+    ENDPOINTS?: string[]; MAX_LOG_RANGE?: number; PAGINATE_LOGS?: boolean;
+    LOG_ENDPOINTS?: string[]; LOG_CHUNK_BLOCKS?: number; MIN_LOG_SCAN_BLOCKS?: number;
+  };
   CHAIN?: { NATIVE_LLAMA_ID: string; NATIVE_GECKO_ID: string };
 }>> = {
   // 2026-12-22, comme B2, CYBER, MATCHAIN et MERLIN : aucun nœud n'accepte plus de 1 000 blocs par appel.
   // La fenêtre de 5 000 blocs était refusée partout : aucun jeton découvert, lecture toujours dégradée.
   ASTAR: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
+  AVALANCHE: { RPC: {
+    LOG_ENDPOINTS: ["https://avalanche-mainnet.gateway.tenderly.co", "https://avax.api.pocket.network"],
+    PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000, MIN_LOG_SCAN_BLOCKS: 10_000,
+  } },
   B2: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   BASE: { RPC: { MAX_LOG_RANGE: 5000 } },
   BOTANIX: { RPC: { MAX_LOG_RANGE: 2000 } },
+  // fastnode ne garde que les 10 000 derniers blocs.
+  BSC: { RPC: {
+    LOG_ENDPOINTS: ["https://public-bsc-mainnet.fastnode.io", "https://bsc.api.pocket.network"],
+    PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 9_000,
+  } },
+  CELO: { RPC: { LOG_ENDPOINTS: ["https://celo.api.pocket.network"], PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000 } },
   CITREA: { RPC: { MAX_LOG_RANGE: 1000 } },
   // 2026-12-22, comme PULSECHAIN et SHIDO_NETWORK : l'identifiant CoinGecko du registre n'a plus de prix
   // vivant (dernier prix vieux de huit ans pour « creditcoin », 214 h pour « shido », 146 h pour « pulsechain »).
@@ -31,6 +52,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   FLARE: { RPC: { MAX_LOG_RANGE: 30 } }, // nœud Flare : "maximum is set to 30"
   GRAVITY: { RPC: { MAX_LOG_RANGE: 2000 } },
   HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 } },
+  LINEA: { RPC: { LOG_ENDPOINTS: ["https://linea.api.pocket.network"], PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000 } },
   MATCHAIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   MERLIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   MORPH: { RPC: { MAX_LOG_RANGE: 5000 } },
@@ -39,6 +61,15 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   // d'être plafonnée (pas de troncature silencieuse de la découverte).
   OPENLEDGER: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   PULSECHAIN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:wrapped-pulse-wpls", NATIVE_GECKO_ID: "wrapped-pulse-wpls" } },
+  ROBINHOOD_CHAIN: { RPC: {
+    LOG_ENDPOINTS: ["https://robinhood.api.pocket.network"],
+    PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000, MIN_LOG_SCAN_BLOCKS: 100_000,
+  } },
+  RONIN: { RPC: { LOG_ENDPOINTS: ["https://ronin.gateway.tenderly.co"], PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 5_000 } },
+  SCROLL: { RPC: {
+    LOG_ENDPOINTS: ["https://scroll-mainnet.gateway.tenderly.co", "https://scroll.api.pocket.network"],
+    PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 5_000,
+  } },
   SEI: { RPC: { MAX_LOG_RANGE: 2000 } },
   SHIDO_NETWORK: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:shido-2", NATIVE_GECKO_ID: "shido-2" } },
   // 2026-12-22 : seuls les deux hôtes de la fondation Solana acceptent encore la lecture des jetons

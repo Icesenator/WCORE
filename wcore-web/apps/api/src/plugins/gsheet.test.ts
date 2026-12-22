@@ -861,6 +861,35 @@ describe("gsheetPlugin", () => {
     await app.close();
   });
 
+  test("logs how many requested tokens got each status and reason, never the tokens nor the wallet", async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const app = Fastify({ logger: { level: "info", stream: { write: (line: string) => { lines.push(JSON.parse(line)); } } } });
+    const mints = ["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "So11111111111111111111111111111111111111112", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"];
+    const address = "C6VMzMZSCCm9kyq2v1AmAYd2qccDJevHPXr7CFH3NJSY";
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      chainbaseStakingProvider: noChainbaseStakingProvider,
+      scanRunner: async (input) => ({
+        ok: true, chain: input.chain, chainName: "Solana", vm: "SVM", timestamp: "2026-12-22T12:00:00.000Z",
+        native: { symbol: "SOL", balance: 0, priceEur: null, valueEur: null },
+        tokens: [], totalValueEur: 0, errors: [], degraded: false, fxRate: 0.93, scanMs: 10,
+        requestedTokens: [
+          { contract: mints[0]!, status: "zero" },
+          { contract: mints[1]!, status: "unknown", reason: "empty_uncorroborated" },
+          { contract: mints[2]!, status: "unknown", reason: "empty_uncorroborated" },
+          { contract: mints[3]!, status: "unknown", reason: `failed for ${address}` },
+        ],
+      }),
+    });
+    const res = await app.inject({ method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" }, payload: { address, chain: "solana", customTokens: mints } });
+    assert.equal(res.statusCode, 200);
+    const timing = lines.find((line) => line.msg === "gsheet scan timing");
+    assert.deepEqual(timing?.requested, { zero: 1, "unknown:empty_uncorroborated": 2, "unknown:other": 1 });
+    const written = JSON.stringify(timing).toLowerCase();
+    for (const secret of [address, ...mints]) assert.ok(!written.includes(secret.toLowerCase()));
+    await app.close();
+  });
+
   test("neutralizes absurd token prices without deleting real tokens", async () => {
     const app = Fastify();
     await app.register(gsheetPlugin, {

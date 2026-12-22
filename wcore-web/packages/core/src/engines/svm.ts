@@ -548,7 +548,8 @@ async function tryReadTokenAccounts(
 }
 
 const MAX_MINT_CHECKS = 20;
-const MINT_CHECK_ROUNDS = 2;
+// Measured on 2026-12-22: about half the reads are refused at random; 16 mints took 3 to 5 rounds, about one second.
+const MINT_CHECK_ROUNDS = 6;
 const MINT_CHECK_CONCURRENCY = 4;
 
 /**

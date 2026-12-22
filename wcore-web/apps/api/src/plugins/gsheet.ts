@@ -212,6 +212,16 @@ export function buildGsheetRequestedTokens(
   return out;
 }
 
+/** For the log: how many tokens per status, with the reason only when it is one of our own plain codes. */
+function countRequestedStatuses(tokens: GsheetRequestedToken[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { status, reason } of tokens) {
+    const key = reason === undefined ? status : `${status}:${/^[a-z_]{1,40}$/.test(reason) ? reason : "other"}`;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+}
+
 function presentScanContracts(result: { tokens?: unknown }): string[] {
   const tokens = Array.isArray(result.tokens) ? result.tokens : [];
   return tokens.map(gsheetTokenId).filter(Boolean);
@@ -1333,6 +1343,7 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
       // left without price and value is sent as unknown (null), never as 0: the sheet merges a
       // degraded scan into its cache, and a 0 there would overwrite the value it already knows.
       const out = priceRepairFailed ? withUnknownValueForUnpricedTokens(injected) : injected;
+      const requestedTokens = buildGsheetRequestedTokens(parsed.input.customTokens, result.requestedTokens, presentScanContracts(out as { tokens?: unknown }));
       // Phase timings: the GSheet custom function that consumes this route dies
       // at 30s, so a slow phase here freezes a whole chain tab (incident
       // 2026-09-03). Keep this observable in production.
@@ -1344,13 +1355,13 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
         repairMs,
         sanitizeMs,
         ...(phases ? { nativeMs: phases.nativeMs, nativeReadMs: phases.nativeReadMs, nativePriceMs: phases.nativePriceMs, discoveryMs: phases.discoveryMs, balancesMs: phases.balancesMs, pricingMs: phases.pricingMs } : {}),
+        ...(requestedTokens ? { requested: countRequestedStatuses(requestedTokens) } : {}),
       }, "gsheet scan timing");
       // The sheet only shows the first error of a degraded scan; keep a closed-list summary here.
       const scanned = out as { degraded?: boolean; errors?: unknown[] };
       if (scanned.degraded && scanned.errors?.length) {
         app.log.info({ chain: parsed.input.chain, errorCount: scanned.errors.length, errors: summarizeScanErrors(scanned.errors) }, "gsheet scan degraded");
       }
-      const requestedTokens = buildGsheetRequestedTokens(parsed.input.customTokens, result.requestedTokens, presentScanContracts(out as { tokens?: unknown }));
       return requestedTokens ? { ...out, requestedTokens } : out;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

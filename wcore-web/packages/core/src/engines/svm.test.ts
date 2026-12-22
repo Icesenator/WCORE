@@ -414,6 +414,22 @@ test("getSvmWalletAssets asks again at every read: an earlier confirmation prove
   assert.deepEqual(refused.result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "empty_uncorroborated" }]);
 });
 
+test("getSvmWalletAssets asks a refused mint again within the same read, so an emptied wallet is confirmed as a whole", async () => {
+  const mints = [USDC, HELD_MINT, SOLD_MINT];
+  const tries = new Map<string, number>();
+  const { result } = await readClosedWallet((mint, endpoint) => {
+    const n = (tries.get(endpoint + mint) ?? 0) + 1;
+    tries.set(endpoint + mint, n);
+    if (n < 5) throw new Error("RPC error -32010: refused");
+    return { value: [] };
+  }, mints);
+  assert.deepEqual(statusesOf(result), Object.fromEntries(mints.map((mint) => [mint, "zero"])));
+
+  const { asked } = await readClosedWallet(() => { throw new Error("RPC error -32010: refused"); }, mints);
+  const perOperator = asked.filter((a) => a.mint === USDC && a.host === asked[0]!.host).length;
+  assert.equal(perOperator, 6, "the number of tries is bounded");
+});
+
 test("getSvmWalletAssets says zero only for the mints confirmed in this read", async () => {
   const { result } = await readClosedWallet((mint) => { if (mint === SOLD_MINT) throw new Error("RPC error -32010: refused"); return { value: [] }; }, [USDC, SOLD_MINT]);
   assert.deepEqual(statusesOf(result), { [USDC]: "zero", [SOLD_MINT]: "unknown" });

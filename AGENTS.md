@@ -141,7 +141,7 @@ no API key, $0).
 ---
 ## Page X et community management
 
-Le community management de @WCORExyz relève de WCORE CM (`CM/AGENTS.md`), qui en porte les règles, dont le gate R-024. Depuis cette session : aucune publication, réponse ni autre action sur X, aucune connexion de wallet ni signature, aucune métrique inventée. Une demande qui concerne la page X se transmet à la session de WCORE CM.
+Le community management de @WCORExyz relève de WCORE CM (`CM/AGENTS.md`), qui en porte les règles, dont le gate R-024. Depuis cette session : aucune publication, réponse ni autre action qui écrit sur X (la lecture demandée par la garde de fraîcheur, en fin de fichier, reste permise), aucune connexion de wallet ni signature, aucune métrique inventée. Une demande qui concerne la page X se transmet à la session de WCORE CM.
 
 ## 9bis. Contexte de revue (obligatoire)
 

@@ -918,12 +918,40 @@ describe("gsheetPlugin", () => {
       { contract: coin, status: "unknown", reason: "no_votes" },
       { contract: read, status: "held", reason: "multicall" },
     ]);
-    // A value never leaves the total without a trace: a count, in the answer and in the log.
+    // A value never leaves the total without a trace: a count, in the answer and in the log, and the
+    // contracts in the answer only (the unpriced one is not listed).
     assert.equal(body.cacheStats.pricedNonFungibleFiltered, 1);
+    assert.deepEqual(body.cacheStats.pricedNonFungibleContracts, [read]);
     const timing = lines.find((line) => line.msg === "gsheet scan timing");
     assert.equal(timing?.pricedNonFungibleFiltered, 1);
-    assert.ok(!JSON.stringify(timing).includes(read));
+    assert.ok(!JSON.stringify(lines).includes(read));
     await app.close();
+  });
+
+  test("lists at most 20 priced NFTs in lower case, counts them all, and lists nothing when none was priced", async () => {
+    const nft = (i: number, priceEur: number | null) => ({
+      contract: "0xAB" + String(i).padStart(38, "0"), symbol: `NFT${i}`, name: `Nft ${i}`, balance: 1, decimals: 0, priceEur, valueEur: priceEur, nonFungible: true,
+    });
+    const scan = async (tokens: unknown[]) => {
+      const app = Fastify({ logger: false });
+      await app.register(gsheetPlugin, {
+        token: "secret",
+        scanRunner: async () => ({ ok: true, chain: "ZETACHAIN", vm: "EVM", native: { symbol: "ZETA", balance: 0 }, tokens, errors: [], degraded: false, fxRate: 0.9 }),
+      } as never);
+      const body = (await app.inject({
+        method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+        payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "ZETACHAIN" },
+      })).json();
+      await app.close();
+      return body.cacheStats;
+    };
+    const many = await scan(Array.from({ length: 25 }, (_, i) => nft(i, 2)));
+    assert.equal(many.pricedNonFungibleFiltered, 25);
+    assert.equal(many.pricedNonFungibleContracts.length, 20);
+    assert.equal(many.pricedNonFungibleContracts[0], "0xab" + "0".repeat(38));
+    const none = await scan([nft(1, null)]);
+    assert.equal(none.nonFungibleFiltered, 1);
+    assert.equal("pricedNonFungibleContracts" in none, false);
   });
 
   test("logs how many requested tokens got each status and reason, never the tokens nor the wallet", async () => {

@@ -777,6 +777,7 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
   const core = await import("@wcore/core");
   let nonFungibleFiltered = 0;
   let pricedNonFungibleFiltered = 0;
+  const pricedNonFungibleContracts: string[] = [];
   let noMarketFiltered = 0;
   const filteredSymbols = new Set<string>();
   const blockedContracts = new Set<string>();
@@ -833,7 +834,10 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     if (isNonPortfolioGsheetToken(token)) {
       nonFungibleFiltered++;
       const { nonFungible } = token as { nonFungible?: unknown };
-      if (nonFungible === true && ((tokenNumberField(token, "priceEur") ?? 0) > 0 || (tokenNumberField(token, "valueEur") ?? 0) > 0)) pricedNonFungibleFiltered++;
+      if (nonFungible === true && ((tokenNumberField(token, "priceEur") ?? 0) > 0 || (tokenNumberField(token, "valueEur") ?? 0) > 0)) {
+        pricedNonFungibleFiltered++;
+        if (id && pricedNonFungibleContracts.length < 20) pricedNonFungibleContracts.push(id);
+      }
       const symbol = tokenStringField(token, "symbol");
       if (symbol) filteredSymbols.add(symbol);
       return false;
@@ -962,6 +966,8 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     : {};
   if (nonFungibleFiltered > 0) cacheStats.nonFungibleFiltered = nonFungibleFiltered;
   if (pricedNonFungibleFiltered > 0) cacheStats.pricedNonFungibleFiltered = pricedNonFungibleFiltered;
+  // Answer only, never logged: the sheet names the token whose value left the total.
+  if (pricedNonFungibleContracts.length > 0) cacheStats.pricedNonFungibleContracts = pricedNonFungibleContracts;
   if (noMarketFiltered > 0) {
     cacheStats.noMarketFiltered = noMarketFiltered;
     cacheStats.noMarketSymbols = noMarketSymbols;

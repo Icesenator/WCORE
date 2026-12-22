@@ -3,6 +3,7 @@ import { isPositiveFinite } from "../types.js";
 
 /** Same limit as our own stale cache (cascade.ts) and as DefiLlama's default search window. */
 const MAX_PRICE_AGE_SECONDS = 6 * 60 * 60;
+const CLOCK_GAP_SECONDS = 10 * 60;
 
 /** One coin of a `simple/price` answer, asked with `include_last_updated_at=true`. */
 export interface CoinGeckoSimplePrice {
@@ -12,11 +13,12 @@ export interface CoinGeckoSimplePrice {
 
 /**
  * CoinGecko keeps serving the last price of a coin whose market is gone or moved to another id, for
- * years, with nothing but this date to tell. An old or undated price is no price.
+ * years, with nothing but this date to tell. An old, undated or future-dated price is no price.
  */
 export function freshCoinGeckoUsd(coin: CoinGeckoSimplePrice | undefined): number | undefined {
   const ageSeconds = Date.now() / 1000 - Number(coin?.last_updated_at);
-  return ageSeconds <= MAX_PRICE_AGE_SECONDS && isPositiveFinite(coin?.usd) ? coin?.usd : undefined;
+  const fresh = ageSeconds >= -CLOCK_GAP_SECONDS && ageSeconds <= MAX_PRICE_AGE_SECONDS;
+  return fresh && isPositiveFinite(coin?.usd) ? coin?.usd : undefined;
 }
 
 export class CoinGeckoPriceSource implements CoinGeckoSource {

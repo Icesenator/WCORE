@@ -170,7 +170,7 @@ const REQUESTED_STATUSES = new Set(["held", "zero", "unknown"]);
 /**
  * Contrat de reponse : une entree par jeton demande. Un jeton present dans la reponse finale
  * est "held" ; un statut du coeur absent ou invalide devient "unknown" (jamais "zero" par
- * defaut). Un moteur qui ne fournit aucun statut (non EVM) n'a d'entree que pour les jetons
+ * defaut). Un moteur qui ne fournit aucun statut (Cosmos, TON…) n'a d'entree que pour les jetons
  * presents : le classeur garde alors son comportement anterieur pour les autres.
  */
 export function buildGsheetRequestedTokens(
@@ -214,9 +214,7 @@ export function buildGsheetRequestedTokens(
 
 function presentScanContracts(result: { tokens?: unknown }): string[] {
   const tokens = Array.isArray(result.tokens) ? result.tokens : [];
-  return tokens
-    .map((t) => (t && typeof t === "object" && typeof (t as { contract?: unknown }).contract === "string") ? (t as { contract: string }).contract : "")
-    .filter(Boolean);
+  return tokens.map(gsheetTokenId).filter(Boolean);
 }
 
 export interface GsheetStockPortfolioRow {

@@ -8,12 +8,13 @@ import type { ScamEnrichment, GoPlusSignal } from "@wcore/shared";
 export type { GoPlusSignal };
 
 const VERDICT_TTL_MS = 30 * 24 * 3600 * 1000; // 30d per spec §2.3
-// Short TTL for "both providers had nothing" rows: retried daily so a token
-// that later lists on GT/GoPlus (or a provider outage ends) is re-enriched,
-// without re-querying every missing contract on every scan (quota exhaustion
-// loop — incident 2026-09-03).
+// Short TTL for a provider that does not know the token: asked again daily so a
+// token that later lists on GT/GoPlus is re-enriched, without re-querying every
+// missing contract on every scan (quota exhaustion loop — incident 2026-09-03).
 const MISS_TTL_MS = 24 * 3600 * 1000;
 const MAX_CONTRACTS_PER_SCAN = 200;
+// Past it, no other batch of bytecodes is read: the tokens left are read by the next scan.
+const BYTECODE_TIME_BUDGET_MS = 2_000;
 
 export type ScamEnrichmentLoader =
   (chainId: number, contracts: string[]) => Promise<Map<string, ScamEnrichment>>;
@@ -57,6 +58,29 @@ function normalizeCachedEnrichment(payload: unknown): ScamEnrichment | undefined
   // Legacy v26-v32 payload: flat GoPlus object.
   const goPlus = normalizePayload(payload);
   return goPlus ? { goPlus } : undefined;
+}
+
+/** What is known of a token: the providers' last opinions, and when each last answered, even « unknown ». */
+type TokenMemory = ScamEnrichment & { goPlusAt?: number | undefined; gtAt?: number | undefined };
+
+/**
+ * A row is dated of GoPlus's answer, GeckoTerminal's own date is in the payload. A row that holds no answer
+ * from GoPlus gives it no date: until 2026-12-22 a token it never looked at was stored like one it does not know.
+ */
+function readMemory(row: VerdictRow | undefined): TokenMemory {
+  if (!row) return {};
+  const rowAt = new Date(row.updatedAt).getTime();
+  const cached = normalizeCachedEnrichment(row.payload);
+  const { goPlusUnknown, gtAt } = (row.payload ?? {}) as { goPlusUnknown?: boolean; gtAt?: number };
+  return {
+    ...cached,
+    goPlusAt: cached?.goPlus || goPlusUnknown ? rowAt : undefined,
+    gtAt: gtAt ?? (cached?.gt ? rowAt : undefined),
+  };
+}
+
+function isDue(answeredAt: number | undefined, opinion: unknown, now: number): boolean {
+  return answeredAt === undefined || now - answeredAt >= (opinion ? VERDICT_TTL_MS : MISS_TTL_MS);
 }
 
 export function goPlusWeight(v: GoPlusSignal): number {
@@ -125,15 +149,51 @@ export function classifyMaliciousBytecode(ascii: string): GoPlusSignal | null {
     isInDex: false,
   };
 }
+
 export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrichmentLoader {
   const { prisma, warn, bytecodeFetcher } = deps;
+
+  // Tokens a provider was asked for in vain, the oldest first. They are asked last: at the head of
+  // the list, they would spend the pass at every scan and the tokens behind would never be asked.
+  const inVain = { goPlus: new Set<string>(), gt: new Set<string>() };
+  const inVainLast = (tokens: Set<string>, chainId: number, addresses: string[]): string[] => {
+    const rank = new Map([...tokens].map((key, i) => [key, i + 1]));
+    const of = (a: string): number => rank.get(`${chainId}:${a}`) ?? 0;
+    return [...addresses].sort((a, b) => of(a) - of(b));
+  };
+  const noteInVain = (tokens: Set<string>, chainId: number, failed: Set<string>): void => {
+    for (const a of failed) {
+      tokens.delete(`${chainId}:${a}`);
+      tokens.add(`${chainId}:${a}`);
+    }
+  };
+
+  // Tokens whose bytecode was read and found harmless: it does not change.
+  const harmless = new Set<string>();
+  /** What the bytecode tells of each token; one missing from the result was not read in time. */
+  const readBytecodes = async (chainId: number, addresses: string[]): Promise<Map<string, GoPlusSignal | null>> => {
+    const isHarmless = (a: string): boolean => harmless.has(`${chainId}:${a}`);
+    const read = new Map<string, GoPlusSignal | null>(addresses.filter(isHarmless).map((a) => [a, null]));
+    const toRead = addresses.filter((a) => !isHarmless(a));
+    const deadline = Date.now() + BYTECODE_TIME_BUDGET_MS;
+    for (let i = 0; i < toRead.length && Date.now() < deadline; i += 8) {
+      await Promise.all(toRead.slice(i, i + 8).map(async (a) => {
+        const ascii = await bytecodeFetcher?.(chainId, a).catch(() => null);
+        const malicious = ascii ? classifyMaliciousBytecode(ascii) : null;
+        if (ascii && !malicious) harmless.add(`${chainId}:${a}`);
+        read.set(a, malicious);
+      }));
+    }
+    return read;
+  };
+
   return async (chainId: number, contracts: string[]): Promise<Map<string, ScamEnrichment>> => {
     const out = new Map<string, ScamEnrichment>();
     try {
       if (!isScamEnrichmentEnabled() || !Number.isFinite(chainId) || chainId <= 0 || contracts.length === 0) {
         return out;
       }
-      const { gtNetworkForChain } = await import("@wcore/core");
+      const { fetchGoPlusVerdicts, fetchGtVerdicts, gtNetworkForChain } = await import("@wcore/core");
       const gtSupported = Boolean(gtNetworkForChain(chainId));
       const addrs = [...new Set(contracts.map((c) => c.toLowerCase()))]
         .filter(isEvmAddress)
@@ -150,128 +210,74 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
       const known = new Map(rows.map((r) => [r.address.toLowerCase(), r]));
 
       const now = Date.now();
-      const fresh = new Map<string, ScamEnrichment>();
-      const missingAll: string[] = [];
-      const missingGt: string[] = [];
+      const memory = new Map<string, TokenMemory>();
       for (const a of addrs) {
         const row = known.get(a);
-        if (!row) { missingAll.push(a); continue; }
         // Admin verdicts are deliberate: they never expire and are applied as-is.
-        if (row.source === "admin") {
-          fresh.set(a, row.verdict === "clean" ? {} : {});
-          continue;
-        }
-        if ((row.source === "miss" || row.source === "gt-miss") && now - new Date(row.updatedAt).getTime() < MISS_TTL_MS) {
-          // A total miss only proves GoPlus omitted the token; GT may have been
-          // rate-limited. Back off GoPlus, but retry GT on supported chains.
-          if (row.source === "miss" && !gtSupported) continue;
-          missingGt.push(a);
-          continue;
-        }
-        if (now - new Date(row.updatedAt).getTime() < VERDICT_TTL_MS) {
-          const cached = normalizeCachedEnrichment(row.payload);
-          if (cached) {
-            fresh.set(a, cached);
-            if (!cached.gt) missingGt.push(a);
-          } else {
-            missingAll.push(a);
-          }
-        } else {
-          missingAll.push(a);
-        }
+        if (row?.source === "admin") out.set(a, {});
+        else memory.set(a, readMemory(row));
       }
+      const dueGoPlus = [...memory].filter(([, m]) => isDue(m.goPlusAt, m.goPlus, now)).map(([a]) => a);
+      const dueGt = gtSupported ? [...memory].filter(([, m]) => isDue(m.gtAt, m.gt, now)).map(([a]) => a) : [];
 
-      if (missingGt.length > 0) {
-        const { fetchGtVerdicts } = await import("@wcore/core");
-        const gtVerdicts = await fetchGtVerdicts(chainId, missingGt);
-        for (const addr of missingGt) {
-          const current = fresh.get(addr) ?? {};
-          const gt = gtVerdicts.get(addr);
-          if (!gt?.available) continue;
-          const combined: ScamEnrichment = { ...current, gt };
-          fresh.set(addr, combined);
-          try {
-            await prisma.scamVerdict.upsert({
-              where: { chainId_address: { chainId, address: addr } },
-              update: { source: current.goPlus ? "goplus+gt" : "gt", payload: combined as object },
-              create: { chainId, address: addr, verdict: "clean", source: current.goPlus ? "goplus+gt" : "gt", payload: combined as object },
-            });
-          } catch (e) {
-            warn?.(`scam-verdict GT backfill failed (${addr}): ${(e as Error).message}`);
-          }
-        }
-      }
-
-      if (missingAll.length > 0) {
-        const { fetchGoPlusVerdicts, fetchGtVerdicts } = await import("@wcore/core");
-        const [verdicts, gtVerdicts] = await Promise.all([
-          fetchGoPlusVerdicts(chainId, missingAll),
-          fetchGtVerdicts(chainId, missingAll),
+      const askGoPlus = async () => {
+        const verdicts = await fetchGoPlusVerdicts(chainId, inVainLast(inVain.goPlus, chainId, dueGoPlus));
+        noteInVain(inVain.goPlus, chainId, verdicts.failed);
+        const noOpinion = dueGoPlus.filter((a) => !verdicts.get(a)?.available);
+        // First the tokens GoPlus answered for: this reading settles them.
+        const bytecodes = await readBytecodes(chainId, [
+          ...noOpinion.filter((a) => verdicts.answered.has(a)),
+          ...noOpinion.filter((a) => !verdicts.answered.has(a)),
         ]);
-        // Tombstone misses ONLY when GoPlus actually answered: a GoPlus outage
-        // must not open a 24h scam-detection blind spot (retry every scan).
-        const canTombstone = verdicts.anyBatchSucceeded === true;
-        const entries = [...verdicts.entries()];
-        const resolvedEntries: Array<[string, GoPlusSignal, boolean]> = [];
-        for (let i = 0; i < entries.length; i += 8) {
-          const batch = entries.slice(i, i + 8);
-          resolvedEntries.push(...await Promise.all(batch.map(async ([addr, v]) => {
-            if (v.available || !bytecodeFetcher) return [addr, v, v.available] as [string, GoPlusSignal, boolean];
-            try {
-              const ascii = await bytecodeFetcher(chainId, addr);
-              return [addr, ascii ? (classifyMaliciousBytecode(ascii) ?? v) : v, false] as [string, GoPlusSignal, boolean];
-            } catch {
-              return [addr, v, false] as [string, GoPlusSignal, boolean];
-            }
-          })));
-        }
-        for (const [addr, resolved, fromGoPlus] of resolvedEntries) {
-          const enrichment: ScamEnrichment = {};
-          if (resolved.available) enrichment.goPlus = resolved;
-          const gt = gtVerdicts.get(addr);
-          if (gt?.available) enrichment.gt = gt;
-          if (enrichment.goPlus || enrichment.gt) {
-            fresh.set(addr, enrichment);
-          }
-          if (enrichment.goPlus || enrichment.gt) {
-            try {
-              await prisma.scamVerdict.upsert({
-                where: { chainId_address: { chainId, address: addr } },
-                update: {
-                  verdict: resolved.available ? classifyGoPlus(resolved) : "clean",
-                  source: enrichment.goPlus && enrichment.gt ? "goplus+gt" : enrichment.goPlus ? (fromGoPlus ? "goplus" : "bytecode") : "gt",
-                  payload: enrichment as object,
-                },
-                create: {
-                  chainId,
-                  address: addr,
-                  verdict: resolved.available ? classifyGoPlus(resolved) : "clean",
-                  source: enrichment.goPlus && enrichment.gt ? "goplus+gt" : enrichment.goPlus ? (fromGoPlus ? "goplus" : "bytecode") : "gt",
-                  payload: enrichment as object,
-                },
-              });
-            } catch (e) {
-              warn?.(`scam-verdict write failed (${addr}): ${(e as Error).message}`);
-            }
-          } else if (canTombstone) {
-            // GoPlus omission is not proof that GT has no signal: GT may have
-            // timed out or hit its quota. Back off GoPlus, retry GT next scan.
-            // Fail-graceful: write errors ignored.
-            try {
-              const source = gtSupported ? "gt-miss" : "miss";
-              await prisma.scamVerdict.upsert({
-                where: { chainId_address: { chainId, address: addr } },
-                update: { verdict: "clean", source, payload: {} },
-                create: { chainId, address: addr, verdict: "clean", source, payload: {} },
-              });
-            } catch (e) {
-              warn?.(`scam-miss write failed (${addr}): ${(e as Error).message}`);
-            }
-          }
+        return { verdicts, bytecodes };
+      };
+      const [{ verdicts, bytecodes }, gtVerdicts] = await Promise.all([
+        askGoPlus(),
+        fetchGtVerdicts(chainId, inVainLast(inVain.gt, chainId, dueGt)),
+      ]);
+      noteInVain(inVain.gt, chainId, gtVerdicts.failed);
+
+      for (const [address, before] of memory) {
+        const verdict = verdicts.get(address);
+        const bytecode = bytecodes.get(address);
+        const goPlus = verdict?.available ? verdict : bytecode ?? undefined;
+        const goPlusSettled = Boolean(goPlus) || (verdicts.answered.has(address) && bytecode === null);
+        const gt = gtVerdicts.get(address);
+        const gtSettled = Boolean(gt?.available || gt?.unknown);
+        // An opinion past its time still counts until its provider answers again.
+        const after: TokenMemory = {
+          ...(goPlusSettled ? { goPlus, goPlusAt: now } : { goPlus: before.goPlus, goPlusAt: before.goPlusAt }),
+          ...(gtSettled ? { gt: gt?.available ? gt : undefined, gtAt: now } : { gt: before.gt, gtAt: before.gtAt }),
+        };
+        const enrichment: ScamEnrichment = { ...(after.goPlus ? { goPlus: after.goPlus } : {}), ...(after.gt ? { gt: after.gt } : {}) };
+        if (after.goPlus || after.gt) out.set(address, enrichment);
+
+        // Stored ONLY once GoPlus answered for this token (or its bytecode told): an
+        // outage or a spent quota must not open a scam-detection blind spot.
+        if (after.goPlusAt === undefined || !(goPlusSettled || gtSettled)) continue;
+        const fromBytecode = goPlusSettled ? !verdict?.available : known.get(address)?.source === "bytecode";
+        const row = {
+          verdict: after.goPlus ? classifyGoPlus(after.goPlus) : "clean",
+          source: after.goPlus
+            ? after.gt ? "goplus+gt" : fromBytecode ? "bytecode" : "goplus"
+            : after.gt ? "gt" : gtSupported && after.gtAt === undefined ? "gt-miss" : "miss",
+          payload: {
+            ...enrichment,
+            ...(after.goPlus ? {} : { goPlusUnknown: true }),
+            ...(after.gtAt === undefined ? {} : { gtAt: after.gtAt }),
+          } as object,
+          updatedAt: new Date(after.goPlusAt),
+        };
+        try {
+          await prisma.scamVerdict.upsert({
+            where: { chainId_address: { chainId, address } },
+            update: row,
+            create: { chainId, address, ...row },
+          });
+        } catch (e) {
+          warn?.(`scam-verdict write failed (${address}): ${(e as Error).message}`);
         }
       }
-
-      for (const [k, val] of fresh) out.set(k, val);
       return out;
     } catch (e) {
       warn?.(`scam-enrichment disabled this scan: ${(e as Error).message}`);

@@ -79,6 +79,20 @@ test("fetchGtVerdicts gives up after bounded retries and stays fail-graceful", a
   } finally { restore(); }
 }, { timeout: 20000 });
 
+test("fetchGtVerdicts stops at the first address still refused after its retries, and tells unknown from refused", async () => {
+  let calls = 0;
+  const addrs = ["1", "2", "3", "4"].map((n) => `0x${n.padStart(40, "0")}`);
+  const restore = withFetch((() => {
+    calls += 1;
+    return Promise.resolve(new Response("", { status: calls === 1 ? 404 : 429 }));
+  }) as typeof fetch);
+  try {
+    const m = await fetchGtVerdicts(8453, addrs, 200, { maxRetries: 2, backoffBaseMs: 5, backoffMaxMs: 5 });
+    assert.equal(calls, 3, "one 404, then two attempts on the refused address, then nothing");
+    assert.deepEqual(addrs.map((a) => m.get(a)), [{ available: false, unknown: true }, { available: false }, { available: false }, { available: false }]);
+  } finally { restore(); }
+});
+
 test("fetchGtVerdicts respects the cumulative time budget and leaves unprocessed addresses UNAVAILABLE", async () => {
   const served = new Set<string>();
   let index = 0;
@@ -108,3 +122,22 @@ test("fetchGtVerdicts respects the cumulative time budget and leaves unprocessed
     }
   } finally { restore(); }
 }, { timeout: 20000 });
+
+test("fetchGtVerdicts holds its time budget inside one address too: request, second try and wait", async () => {
+  const [a, b] = ["1", "2"].map((n) => `0x${n.padStart(40, "0")}`) as [string, string];
+  const timed = async (impl: typeof fetch) => {
+    const restore = withFetch(impl);
+    const t0 = Date.now();
+    try { return { m: await fetchGtVerdicts(8453, [a, b], 1_000, { timeBudgetMs: 200 }), ms: Date.now() - t0 }; } finally { restore(); }
+  };
+  const hanging = await timed(((_url, init) => new Promise((_resolve, reject) => {
+    init!.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+  })) as typeof fetch);
+  assert.ok(hanging.ms < 600, `${hanging.ms} ms`);
+  assert.deepEqual([...hanging.m.failed], [a], "asked and left without an answer");
+  let calls = 0;
+  const refused = await timed((() => { calls += 1; return Promise.resolve(new Response("", { status: 429 })); }) as typeof fetch);
+  assert.ok(refused.ms < 200, `${refused.ms} ms`);
+  assert.equal(calls, 1, "the next try would come after the budget");
+  assert.equal(refused.m.failed.size, 0, "a spent quota says nothing of the token");
+});

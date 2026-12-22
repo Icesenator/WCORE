@@ -69,6 +69,7 @@ test("onchain-v3 returns the USDC pool price", async () => {
       if (batchCalls.length === 1 && batchCalls[0]?.to === TOKEN) {
         return [`0x${word(18n)}`];
       }
+      if (batchCalls.length === 1 && batchCalls[0]?.to === spec.factories[0]?.quoter) return [`0x${word(49_900_000n)}`];
       throw new Error(`unexpected batch ${batchCalls.length}`);
     },
   };
@@ -118,6 +119,8 @@ test("onchain-v3 falls back to WETH pool using native USD price", async () => {
       if (batchCalls.length === 1 && batchCalls[0]?.to === TOKEN) {
         return [`0x${word(18n)}`];
       }
+      // 50 $ of a 30 $ token, for 0.0166 WETH
+      if (batchCalls.length === 1 && batchCalls[0]?.to === spec.factories[0]?.quoter) return [`0x${word(166n * 10n ** 14n)}`];
       throw new Error(`unexpected batch ${batchCalls.length}`);
     },
   };
@@ -158,6 +161,7 @@ test("onchain-v3 chooses the highest-liquidity priced pool", async () => {
       if (batchCalls.length === 1 && batchCalls[0]?.to === TOKEN) {
         return [`0x${word(18n)}`];
       }
+      if (batchCalls.length === 2 && batchCalls.every((call) => call.to === spec.factories[0]?.quoter)) return batchCalls.map(() => `0x${word(49_900_000n)}`);
       throw new Error(`unexpected batch ${batchCalls.length}`);
     },
   };
@@ -182,6 +186,8 @@ interface MockPool {
   liquidity: bigint;
   token0: string;
   quoteBalance: bigint;
+  /** What the exchange answers for a sale; by default its value at the pool's price, less the fee. */
+  received?: bigint;
 }
 
 // Per-call mock RPC: answers each call by (to, selector), independent of batch shape.
@@ -209,6 +215,13 @@ function poolRpc(tokenAddr: string, tokenDecimals: bigint, pools: MockPool[], ch
           return hit ? `0x${word(hit.quoteBalance)}` : zero;
         }
         if (to === tokenAddr && data === spec.selectors.decimals) return `0x${word(tokenDecimals)}`;
+        if (to === spec.factories[0]?.quoter && data.startsWith(spec.selectors.quoteExactInputSingle)) {
+          const [, quote, amount, fee] = data.slice(10).match(/.{64}/g)!.map((arg) => BigInt(`0x${arg}`));
+          const hit = pools.find((p) => BigInt(quoteAddr(p.quote)) === quote && BigInt(p.fee) === fee)!;
+          const ratio = (Number(hit.sqrtPriceX96) / 2 ** 96) ** 2;
+          const value = Number(amount) * (hit.token0 === tokenAddr ? ratio : 1 / ratio) * (1 - hit.fee / 1e6);
+          return `0x${word(hit.received ?? BigInt(Math.floor(value)))}`;
+        }
         const pool = pools.find((p) => p.addr === to);
         if (pool && data === spec.selectors.slot0) return `0x${word(pool.sqrtPriceX96)}`;
         if (pool && data === spec.selectors.liquidity) return `0x${word(pool.liquidity)}`;
@@ -360,6 +373,47 @@ test("onchain-v3: a pool bought empty has no price, whatever it still holds", as
   assert.equal(priceOf(await read({ ...drained, liquidity: 0n })), null);
   // Ethereum, ARB/USDC 1 %, same day: 109 $ held, 33 $ at the price, three times the market's.
   assert.equal(priceOf(await read({ liquidity: 2n * 10n ** 13n, quoteBalance: 109_000_000n })), null);
+});
+
+test("onchain-v3: a price counts only if a sale of 50 $ brings it back", async () => {
+  // Base, AVNT/USDC 0.3 %, 2026-12-23: 70 $ held, 123 $ at the pool's price, 95 % above the market's.
+  // The range ends right there: the exchange gives one millionth of a dollar for 50 $ of the token.
+  const narrow = { fee: 3000, sqrtPriceX96: 25446798576276087080808n, liquidity: 381845836629018n, quoteBalance: 70_155_955n, received: 1n };
+  const read = (pools: MockPool[], unanswered?: (call: { to: string; data: string }) => boolean, decimals = 18n) => {
+    const { rpc, seen } = watched(poolRpc(TOKEN, decimals, pools), unanswered);
+    return new OnchainV3PriceSource({ rpc }).getTokenPriceUsd(token()).then((result) => ({ price: priceOf(result), seen }));
+  };
+  assert.equal((await read([usdcPool(narrow)])).price, null);
+  // The next pool answers for the token, however smaller it looks.
+  const sound = usdcPool({ addr: WETH_POOL, liquidity: 10n ** 14n });
+  assert.equal(Math.round((await read([usdcPool(narrow), sound])).price! * 100) / 100, 2);
+  // 45 $ is the least; no answer is a no.
+  assert.ok((await read([usdcPool({ received: 45_000_100n })])).price);
+  assert.equal((await read([usdcPool({ received: 44_999_000n })])).price, null);
+  const { quoter } = onchainV3SpecForChain(baseChain)!.factories[0]!;
+  assert.equal((await read([usdcPool()], (call) => call.to === quoter)).price, null);
+  // Nothing is asked for a pool that the reserve floor rejects.
+  assert.ok(!(await read([usdcPool({ quoteBalance: 1n })])).seen.calls.some((call) => call.to === quoter));
+  // A token without decimals is sold by the unit, even when one unit is worth more than 50 $.
+  assert.equal(Math.round((await read([usdcPool({ sqrtPriceX96: encodeSqrtPriceX96ForPrice(200, 0, 6, true), liquidity: 10n ** 9n })], undefined, 0n)).price!), 200);
+});
+
+test("onchain-v3: the sale is asked in the form the exchange expects", async () => {
+  const { rpc, seen } = watched(poolRpc(TOKEN, 18n, [usdcPool({ sqrtPriceX96: 2n ** 96n / 10n ** 6n, liquidity: 10n ** 15n, fee: 3000 })]));
+  assert.equal(Math.round(priceOf(await new OnchainV3PriceSource({ rpc }).getTokenPriceUsd(token()))! * 1e6) / 1e6, 1);
+  const sale = seen.calls.at(-1)!;
+  assert.equal(sale.to, "0x3d4e44eb1374240ce5f1b871ab261cd16335b76a");
+  // The amount follows the pool's price; the rest is what viem encodes for QuoterV2.quoteExactInputSingle.
+  const amount = sale.data.slice(10 + 128, 10 + 192);
+  assert.ok(Math.abs(Number(BigInt(`0x${amount}`)) / 50e18 - 1) < 1e-9);
+  assert.equal(sale.data.replace(amount, "<amount>"), [
+    "0xc6a5026a",
+    "0000000000000000000000001111111111111111111111111111111111111111",
+    "000000000000000000000000833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+    "<amount>",
+    "0000000000000000000000000000000000000000000000000000000000000bb8",
+    "0000000000000000000000000000000000000000000000000000000000000000",
+  ].join(""));
 });
 
 test("onchain-v3: having found no USDC pool does not hide the WETH ones", async () => {

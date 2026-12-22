@@ -15,6 +15,8 @@ export interface OnchainV3Rpc {
 export interface OnchainV3Factory {
   name: string;
   address: string;
+  /** QuoterV2 of the same exchange, whose factory() is `address`: it says what a sale would bring back. */
+  quoter: string;
 }
 
 export interface OnchainV3Spec {
@@ -31,6 +33,7 @@ export interface OnchainV3Spec {
     token0: string;
     decimals: string;
     balanceOf: string;
+    quoteExactInputSingle: string;
   };
 }
 
@@ -47,10 +50,16 @@ interface PoolCandidate {
   quoteDecimals: number;
   quoteLabel: "USDC" | "WETH";
   factory: string;
-  liquidity?: bigint;
-  token0?: string;
-  priceUsd?: number;
-  quoteReserveUsd?: number;
+  quoter: string;
+}
+
+interface PricedPool extends PoolCandidate {
+  liquidity: bigint;
+  priceUsd: number;
+  quoteReserveUsd: number;
+  /** What to sell to know if the price is real, and the least it must bring back, in units of each token. */
+  saleAmount: bigint;
+  minReceived: number;
 }
 
 const SELECTORS = {
@@ -60,6 +69,7 @@ const SELECTORS = {
   token0: "0x0dfe1681",
   decimals: "0x313ce567",
   balanceOf: "0x70a08231",
+  quoteExactInputSingle: "0xc6a5026a",
 } as const;
 
 // Same parsing rules as envInt in geckoterminal.ts (kept local to avoid coupling).
@@ -71,6 +81,10 @@ function envInt(name: string, fallback: number): number {
 // liquidity stands for at that price. One alone is not enough: a pool bought empty still held 3,526 USDC on
 // Base, with no liquidity left at its price, 3.4e50 $ (2026-12-22).
 const ONCHAIN_V3_MIN_QUOTE_RESERVE_USD = envInt("ONCHAIN_V3_MIN_QUOTE_RESERVE_USD", 50);
+// Neither says how far that liquidity goes: a range a few ticks wide looks deep and buys almost nothing. So the
+// exchange is asked what a sale of that same amount would bring back: at least this share of its value, fee
+// (1 % at most) included. On Base a pool passed the reserve floor, bought nothing, and its price was 95 % off.
+const MIN_SALE_SHARE = 0.9;
 
 const SPEC_DEFAULTS = { usdcDecimals: 6, fees: [500, 3000, 10000] };
 
@@ -81,31 +95,31 @@ const ONCHAIN_V3_SPECS: Record<string, Omit<OnchainV3Spec, "selectors" | keyof t
     chainKey: "base",
     weth: "0x4200000000000000000000000000000000000006",
     usdc: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-    factories: [{ name: "uniswap-v3", address: "0x33128a8fc17869897dce68ed026d694621f6fdfd" }],
+    factories: [{ name: "uniswap-v3", address: "0x33128a8fc17869897dce68ed026d694621f6fdfd", quoter: "0x3d4e44eb1374240ce5f1b871ab261cd16335b76a" }],
   },
   "1": {
     chainKey: "ethereum",
     weth: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
     usdc: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
-    factories: [{ name: "uniswap-v3", address: "0x1f98431c8ad98523631ae4a59f267346ea31f984" }],
+    factories: [{ name: "uniswap-v3", address: "0x1f98431c8ad98523631ae4a59f267346ea31f984", quoter: "0x61ffe014ba17989e743c5f6cb21bf9697530b21e" }],
   },
   "42161": {
     chainKey: "arbitrum",
     weth: "0x82af49447d8a07e3bd95bd0d56f35241523fbab1",
     usdc: "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
-    factories: [{ name: "uniswap-v3", address: "0x1f98431c8ad98523631ae4a59f267346ea31f984" }],
+    factories: [{ name: "uniswap-v3", address: "0x1f98431c8ad98523631ae4a59f267346ea31f984", quoter: "0x61ffe014ba17989e743c5f6cb21bf9697530b21e" }],
   },
   "10": {
     chainKey: "optimism",
     weth: "0x4200000000000000000000000000000000000006",
     usdc: "0x0b2c639c533813f4aa9d7837caf62653d097ff85",
-    factories: [{ name: "uniswap-v3", address: "0x1f98431c8ad98523631ae4a59f267346ea31f984" }],
+    factories: [{ name: "uniswap-v3", address: "0x1f98431c8ad98523631ae4a59f267346ea31f984", quoter: "0x61ffe014ba17989e743c5f6cb21bf9697530b21e" }],
   },
   "137": {
     chainKey: "polygon",
     weth: "0x7ceb23fd6bc0add59e62ac25578270cff1b9f619",
     usdc: "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
-    factories: [{ name: "uniswap-v3", address: "0x1f98431c8ad98523631ae4a59f267346ea31f984" }],
+    factories: [{ name: "uniswap-v3", address: "0x1f98431c8ad98523631ae4a59f267346ea31f984", quoter: "0x61ffe014ba17989e743c5f6cb21bf9697530b21e" }],
   },
   "56": {
     chainKey: "bsc",
@@ -113,7 +127,7 @@ const ONCHAIN_V3_SPECS: Record<string, Omit<OnchainV3Spec, "selectors" | keyof t
     usdc: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
     usdcDecimals: 18,
     fees: [500, 2500, 10000],
-    factories: [{ name: "pancakeswap-v3", address: "0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865" }],
+    factories: [{ name: "pancakeswap-v3", address: "0x0bfbcf9fa4f9c56b0f40a671ad40e0805a091865", quoter: "0xb048bbc1ee6b733fffcfb9e9cef7375518e25997" }],
   },
 };
 
@@ -188,14 +202,11 @@ export class OnchainV3PriceSource implements TokenPriceSource {
       return null;
     }
 
-    const priced = await this.pricePools(contract, spec, pools);
-    const best = priced
-      .filter((pool) => isPositiveFinite(pool.priceUsd))
-      // Reject near-empty pools (unknown reserve counts as empty).
-      .filter((pool) => isPositiveFinite(pool.quoteReserveUsd) && pool.quoteReserveUsd >= ONCHAIN_V3_MIN_QUOTE_RESERVE_USD)
-      .sort((a, b) => Number(b.liquidity ?? 0n) - Number(a.liquidity ?? 0n))[0];
-
-    if (!best || !isPositiveFinite(best.priceUsd)) return null;
+    const funded = (await this.pricePools(contract, spec, pools))
+      .filter((pool) => pool.quoteReserveUsd >= ONCHAIN_V3_MIN_QUOTE_RESERVE_USD)
+      .sort((a, b) => Number(b.liquidity) - Number(a.liquidity));
+    const best = await this.firstThatSells(contract, spec, funded);
+    if (!best) return null;
     return {
       priceUsd: best.priceUsd,
       source: "onchain-v3",
@@ -219,7 +230,7 @@ export class OnchainV3PriceSource implements TokenPriceSource {
           to: factory.address,
           data: `${spec.selectors.getPool}${padAddress(contract)}${padAddress(quote.quote)}${padUint(fee)}`,
         });
-        lookup.push({ fee, quote: quote.quote, quoteDecimals: quote.quoteDecimals, quoteLabel: quote.quoteLabel, factory: factory.name });
+        lookup.push({ fee, quote: quote.quote, quoteDecimals: quote.quoteDecimals, quoteLabel: quote.quoteLabel, factory: factory.name, quoter: factory.quoter });
       }
     }
     const rows = await this.rpc.batch(calls);
@@ -233,7 +244,8 @@ export class OnchainV3PriceSource implements TokenPriceSource {
     return { pools, answered: calls.every((_, i) => hexWord(rows[i]) != null) };
   }
 
-  private async pricePools(contract: string, spec: OnchainV3Spec, pools: PoolCandidate[]): Promise<PoolCandidate[]> {
+  /** Leaves out the pools that something is missing for. */
+  private async pricePools(contract: string, spec: OnchainV3Spec, pools: PoolCandidate[]): Promise<PricedPool[]> {
     if (!this.rpc) return [];
     const detailCalls: OnchainV3RpcCall[] = [];
     for (const pool of pools) {
@@ -248,32 +260,41 @@ export class OnchainV3PriceSource implements TokenPriceSource {
     if (decimals == null) return [];
     const nativeUsd = this.nativePriceUsd ? await this.nativePriceUsd() : null;
 
-    return pools.map((pool, index) => {
+    return pools.flatMap((pool, index) => {
       const slot0 = hexWordToBigInt(detailRows[index * 4]);
       const liquidity = hexWordToBigInt(detailRows[index * 4 + 1]);
       const token0 = normalizeEvmAddress(wordToAddress(detailRows[index * 4 + 2]));
       const quoteBalance = hexWordToBigInt(detailRows[index * 4 + 3]);
-      if (slot0 == null || liquidity == null || !token0) return pool;
+      const quoteUsd = pool.quoteLabel === "WETH" ? nativeUsd : 1;
+      if (slot0 == null || liquidity == null || !token0 || quoteBalance == null || !isPositiveFinite(quoteUsd)) return [];
       const priceQuote = sqrtRatioX96ToPrice(slot0, decimals, pool.quoteDecimals, token0 === contract);
-      if (!isPositiveFinite(priceQuote)) return pool;
-      const priceUsd = pool.quoteLabel === "WETH" ? (isPositiveFinite(nativeUsd) ? priceQuote * nativeUsd : null) : priceQuote;
+      if (!isPositiveFinite(priceQuote)) return [];
+      const priceUsd = priceQuote * quoteUsd;
       const sqrtRatio = Number(slot0) / 2 ** 96;
       const activeQuote = token0 === contract ? Number(liquidity) * sqrtRatio : Number(liquidity) / sqrtRatio;
-      const quoteAmount = quoteBalance == null ? null : Math.min(Number(quoteBalance), activeQuote) / 10 ** pool.quoteDecimals;
-      const quoteReserveUsd =
-        quoteAmount == null
-          ? null
-          : pool.quoteLabel === "WETH"
-            ? (isPositiveFinite(nativeUsd) ? quoteAmount * nativeUsd : null)
-            : quoteAmount;
-      return {
+      // At least one unit: a token without decimals can be worth more than the floor.
+      const sold = Math.ceil((ONCHAIN_V3_MIN_QUOTE_RESERVE_USD / priceUsd) * 10 ** decimals);
+      if (!(sold < 2 ** 255)) return [];
+      return [{
         ...pool,
         liquidity,
-        token0,
-        priceUsd: isPositiveFinite(priceUsd) ? priceUsd : undefined,
-        quoteReserveUsd: quoteReserveUsd != null && Number.isFinite(quoteReserveUsd) ? quoteReserveUsd : undefined,
-      };
+        priceUsd,
+        quoteReserveUsd: (Math.min(Number(quoteBalance), activeQuote) / 10 ** pool.quoteDecimals) * quoteUsd,
+        saleAmount: BigInt(sold),
+        minReceived: (sold / 10 ** decimals) * priceQuote * 10 ** pool.quoteDecimals * MIN_SALE_SHARE,
+      }];
     });
+  }
+
+  /** The first pool where the sale brings back what its price promises. No answer counts as a refusal. */
+  private async firstThatSells(contract: string, spec: OnchainV3Spec, pools: PricedPool[]): Promise<PricedPool | undefined> {
+    if (!this.rpc || !pools.length) return undefined;
+    const rows = await this.rpc.batch(pools.map((pool) => ({
+      to: pool.quoter,
+      // (tokenIn, tokenOut, amountIn, fee, sqrtPriceLimitX96), no price limit
+      data: `${spec.selectors.quoteExactInputSingle}${padAddress(contract)}${padAddress(pool.quote)}${padUint(pool.saleAmount)}${padUint(pool.fee)}${padUint(0)}`,
+    })));
+    return pools.find((pool, i) => Number(hexWordToBigInt(rows[i]) ?? 0n) >= pool.minReceived);
   }
 
   private async getTokenDecimals(contract: string, spec: OnchainV3Spec): Promise<number | null> {
@@ -294,8 +315,8 @@ function padAddress(address: string): string {
   return normalizePriceKey(address).replace(/^0x/, "").padStart(64, "0");
 }
 
-function padUint(value: number): string {
-  return Math.trunc(value).toString(16).padStart(64, "0");
+function padUint(value: number | bigint): string {
+  return BigInt(value).toString(16).padStart(64, "0");
 }
 
 function wordToAddress(value: string | null | undefined): string | null {

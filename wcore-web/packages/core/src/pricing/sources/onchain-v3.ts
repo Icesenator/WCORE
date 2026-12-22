@@ -67,8 +67,9 @@ function envInt(name: string, fallback: number): number {
   const raw = Number(process.env[name]);
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : fallback;
 }
-// Minimum quote-token reserve ($) held by a pool before its slot0 price is trusted.
-// V3 liquidity() alone cannot tell a funded pool from an out-of-range, near-empty one.
+// Minimum quote-token reserve ($) of a pool before its slot0 price is trusted: what it holds, and what its
+// liquidity stands for at that price. One alone is not enough: a pool bought empty still held 3,526 USDC on
+// Base, with no liquidity left at its price, 3.4e50 $ (2026-12-22).
 const ONCHAIN_V3_MIN_QUOTE_RESERVE_USD = envInt("ONCHAIN_V3_MIN_QUOTE_RESERVE_USD", 50);
 
 const SPEC_DEFAULTS = { usdcDecimals: 6, fees: [500, 3000, 10000] };
@@ -132,8 +133,8 @@ export function sqrtRatioX96ToPrice(
 ): number | null {
   const ratio = Number(sqrtPriceX96) / 2 ** 96;
   if (!Number.isFinite(ratio) || ratio <= 0) return null;
-  const rawPrice = ratio * ratio * 10 ** (tokenDecimals - quoteDecimals);
-  const price = tokenIsToken0 ? rawPrice : 1 / rawPrice;
+  const rawPrice = tokenIsToken0 ? ratio * ratio : 1 / (ratio * ratio);
+  const price = rawPrice * 10 ** (tokenDecimals - quoteDecimals);
   return isPositiveFinite(price) ? price : null;
 }
 
@@ -143,8 +144,8 @@ export function encodeSqrtPriceX96ForPrice(
   quoteDecimals: number,
   tokenIsToken0: boolean,
 ): bigint {
-  const rawPrice = tokenIsToken0 ? price : 1 / price;
-  const sqrt = Math.sqrt(rawPrice / 10 ** (tokenDecimals - quoteDecimals));
+  const rawPrice = price / 10 ** (tokenDecimals - quoteDecimals);
+  const sqrt = Math.sqrt(tokenIsToken0 ? rawPrice : 1 / rawPrice);
   return BigInt(Math.round(sqrt * 2 ** 96));
 }
 
@@ -172,7 +173,7 @@ export class OnchainV3PriceSource implements TokenPriceSource {
     if (!this.rpc) return null;
 
     // Pools seldom appear: once every factory has answered "none", they are left alone for a while.
-    const marker = noPoolMarkerKey(token);
+    const marker = noPoolMarkerKey(token, this.nativePriceUsd ? "usdc+weth" : "usdc");
     if ((await this.cache?.getMarker(marker)) === NO_POOL) return null;
 
     const pools: PoolCandidate[] = [];
@@ -239,7 +240,7 @@ export class OnchainV3PriceSource implements TokenPriceSource {
       detailCalls.push({ to: pool.addr, data: spec.selectors.slot0 });
       detailCalls.push({ to: pool.addr, data: spec.selectors.liquidity });
       detailCalls.push({ to: pool.addr, data: spec.selectors.token0 });
-      // Quote-token balance held by the pool, used as a USD reserve floor.
+      // Quote-token balance held by the pool, for the USD reserve floor.
       detailCalls.push({ to: pool.quote, data: `${spec.selectors.balanceOf}${padAddress(pool.addr)}` });
     }
     const detailRows = await this.rpc.batch(detailCalls);
@@ -256,7 +257,9 @@ export class OnchainV3PriceSource implements TokenPriceSource {
       const priceQuote = sqrtRatioX96ToPrice(slot0, decimals, pool.quoteDecimals, token0 === contract);
       if (!isPositiveFinite(priceQuote)) return pool;
       const priceUsd = pool.quoteLabel === "WETH" ? (isPositiveFinite(nativeUsd) ? priceQuote * nativeUsd : null) : priceQuote;
-      const quoteAmount = quoteBalance == null ? null : Number(quoteBalance) / 10 ** pool.quoteDecimals;
+      const sqrtRatio = Number(slot0) / 2 ** 96;
+      const activeQuote = token0 === contract ? Number(liquidity) * sqrtRatio : Number(liquidity) / sqrtRatio;
+      const quoteAmount = quoteBalance == null ? null : Math.min(Number(quoteBalance), activeQuote) / 10 ** pool.quoteDecimals;
       const quoteReserveUsd =
         quoteAmount == null
           ? null

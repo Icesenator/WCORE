@@ -5,6 +5,7 @@ import {
   OnchainV3PriceSource,
   encodeSqrtPriceX96ForPrice,
   onchainV3SpecForChain,
+  sqrtRatioX96ToPrice,
 } from "./onchain-v3.js";
 import { priceTokenCascade } from "../cascade.js";
 import { MemoryPricingCache } from "../types.js";
@@ -60,7 +61,7 @@ test("onchain-v3 returns the USDC pool price", async () => {
       if (batchCalls.length === 4 && batchCalls[0]?.to === POOL) {
         return [
           `0x${word(sqrtPriceX96)}`,
-          `0x${word(10_000n)}`,
+          `0x${word(10n ** 15n)}`,
           encodedAddress(TOKEN),
           `0x${word(1_000n * 10n ** 6n)}`, // pool holds 1000 USDC
         ];
@@ -112,7 +113,7 @@ test("onchain-v3 falls back to WETH pool using native USD price", async () => {
       if (batchCalls.length === 6) return batchCalls.map(() => `0x${word(0n)}`);
       if (batchCalls.length === 4 && batchCalls[0]?.to === WETH_POOL) {
         // pool holds 1 WETH (x 3000 $ native price)
-        return [`0x${word(sqrtPriceX96)}`, `0x${word(80_000n)}`, encodedAddress(TOKEN), `0x${word(10n ** 18n)}`];
+        return [`0x${word(sqrtPriceX96)}`, `0x${word(10n ** 19n)}`, encodedAddress(TOKEN), `0x${word(10n ** 18n)}`];
       }
       if (batchCalls.length === 1 && batchCalls[0]?.to === TOKEN) {
         return [`0x${word(18n)}`];
@@ -145,11 +146,11 @@ test("onchain-v3 chooses the highest-liquidity priced pool", async () => {
       if (batchCalls.length === 8 && batchCalls[0]?.to === lowPool && batchCalls[4]?.to === highPool) {
         return [
           `0x${word(lowPrice)}`,
-          `0x${word(1_000n)}`,
+          `0x${word(10n ** 15n)}`,
           encodedAddress(TOKEN),
           `0x${word(1_000n * 10n ** 6n)}`,
           `0x${word(highLiquidityPrice)}`,
-          `0x${word(100_000n)}`,
+          `0x${word(10n ** 17n)}`,
           encodedAddress(TOKEN),
           `0x${word(1_000n * 10n ** 6n)}`,
         ];
@@ -256,7 +257,7 @@ test("onchain-v3 rejects near-empty RBF/USDC 1% V3 pool (reserve ~0.0011 $)", as
       quote: "USDC",
       fee: 10000,
       sqrtPriceX96: encodeSqrtPriceX96ForPrice(0.0006776, 18, 6, true),
-      liquidity: 10n ** 15n,
+      liquidity: 10n ** 16n,
       token0: RBF,
       quoteBalance: 1_100n, // 0.0011 USDC
     },
@@ -272,7 +273,7 @@ test("onchain-v3 rejects near-empty WETH pool (WETH balance x native price < 50 
       quote: "WETH",
       fee: 3000,
       sqrtPriceX96: encodeSqrtPriceX96ForPrice(0.01, 18, 18, true),
-      liquidity: 10n ** 15n,
+      liquidity: 10n ** 19n,
       token0: TOKEN,
       quoteBalance: 10n ** 15n, // 0.001 WETH x 3000 $ = 3 $
     },
@@ -297,7 +298,7 @@ test("onchain-v3 prefers a funded pool over an empty pool with higher V3 liquidi
       quote: "USDC",
       fee: 3000,
       sqrtPriceX96: encodeSqrtPriceX96ForPrice(0.00175, 18, 6, true),
-      liquidity: 1_000n,
+      liquidity: 10n ** 17n,
       token0: BONSAI,
       quoteBalance: 5_000n * 10n ** 6n, // 5000 USDC
     },
@@ -335,10 +336,39 @@ function watched(rpc: ReturnType<typeof poolRpc>, unanswered: (call: { to: strin
 
 test("onchain-v3 on BSC: USDC has 18 decimals there, and PancakeSwap a 0.25 % tier", async () => {
   // 2026-12-22: read with 6 decimals, BSC-USD was worth 998 billion dollars, and any dust passed the reserve floor.
-  const pool = (usdc: bigint) => usdcPool({ fee: 2500, sqrtPriceX96: encodeSqrtPriceX96ForPrice(2, 18, 18, true), quoteBalance: usdc * 10n ** 18n });
+  const pool = (usdc: bigint) => usdcPool({ fee: 2500, sqrtPriceX96: encodeSqrtPriceX96ForPrice(2, 18, 18, true), liquidity: 10n ** 21n, quoteBalance: usdc * 10n ** 18n });
   const read = (usdc: bigint) => new OnchainV3PriceSource({ rpc: poolRpc(TOKEN, 18n, [pool(usdc)], bscChain) }).getTokenPriceUsd({ ...token(), chain: bscChain });
   assert.equal(Math.round((priceOf(await read(1_000n)) ?? 0) * 100) / 100, 2);
   assert.equal(priceOf(await read(1n)), null, "one dollar in the pool");
+});
+
+test("onchain-v3: a token that comes second in its pool has the right price too", async () => {
+  // slot0 read on Ethereum on 2026-12-22, USDC/WETH 0.05 %, ETH at 1,562.26 $ on DefiLlama.
+  const eth = sqrtRatioX96ToPrice(2003943477783865617076051537561052n, 18, 6, false) ?? 0;
+  assert.ok(Math.abs(eth / 1562.26 - 1) < 0.005, `${eth} $`);
+  const second = "0xf222222222222222222222222222222222222222";
+  const pool = usdcPool({ sqrtPriceX96: 2003943477783865617076051537561052n, liquidity: 1476667964823655836n, token0: onchainV3SpecForChain(baseChain)!.usdc });
+  const price = priceOf(await new OnchainV3PriceSource({ rpc: poolRpc(second, 18n, [pool]) }).getTokenPriceUsd(baseToken(second, "WETH")));
+  assert.equal(price, eth);
+  for (const first of [true, false]) assert.equal(Math.round(sqrtRatioX96ToPrice(encodeSqrtPriceX96ForPrice(2, 8, 6, first), 8, 6, first)! * 1e6) / 1e6, 2);
+});
+
+test("onchain-v3: a pool bought empty has no price, whatever it still holds", async () => {
+  // Base, sUSDS/USDC 1 %, 2026-12-22: last possible price (3.4e50 $), no liquidity there, 3,526 USDC in the pool.
+  const drained = { sqrtPriceX96: 1461446703485210103287273052203988822378723970341n, quoteBalance: 3_525_978_991n };
+  const read = (over: Partial<MockPool>) => new OnchainV3PriceSource({ rpc: poolRpc(TOKEN, 18n, [usdcPool(over)]) }).getTokenPriceUsd(token());
+  assert.equal(priceOf(await read({ ...drained, liquidity: 0n })), null);
+  // Ethereum, ARB/USDC 1 %, same day: 109 $ held, 33 $ at the price, three times the market's.
+  assert.equal(priceOf(await read({ liquidity: 2n * 10n ** 13n, quoteBalance: 109_000_000n })), null);
+});
+
+test("onchain-v3: having found no USDC pool does not hide the WETH ones", async () => {
+  const cache = new MemoryPricingCache();
+  const pool: MockPool = { addr: WETH_POOL, quote: "WETH", fee: 500, sqrtPriceX96: encodeSqrtPriceX96ForPrice(0.01, 18, 18, true), liquidity: 10n ** 19n, token0: TOKEN, quoteBalance: 10n ** 18n };
+  const rpc = poolRpc(TOKEN, 18n, [pool]);
+  assert.equal(priceOf(await new OnchainV3PriceSource({ cache, rpc }).getTokenPriceUsd(token())), null);
+  const price = priceOf(await new OnchainV3PriceSource({ cache, rpc, nativePriceUsd: () => 3000 }).getTokenPriceUsd(token()));
+  assert.equal(Math.round(price ?? 0), 30);
 });
 
 test("onchain-v3: an answer that is missing is not a zero", async () => {

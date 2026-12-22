@@ -19,8 +19,9 @@ export function gtConfirmMarkerKey(network: string, contract: string): string {
   return `${GT_OK}:${String(network || "").toLowerCase()}:${normalizePriceKey(contract)}`;
 }
 
-export function noPoolMarkerKey(token: PricingToken): string {
-  return `${NO_POOL}:${gtNetwork(token.chain)}:${normalizePriceKey(token.contract ?? token.key)}`;
+/** `quotes`: the pools that were looked up. Finding no USDC pool says nothing of the WETH ones. */
+export function noPoolMarkerKey(token: PricingToken, quotes: "usdc" | "usdc+weth"): string {
+  return `${NO_POOL}:${quotes}:${gtNetwork(token.chain)}:${normalizePriceKey(token.contract ?? token.key)}`;
 }
 
 export function gtNetwork(chain: ChainConfig): string {

@@ -69,7 +69,7 @@ async function priceApp(cache = memoryCache()) {
 
 test("/api/price/native serves a fresh cached price without calling the providers", async () => {
   const { app, cache } = await priceApp();
-  cache.store.set("native_price:swan", { price: 1234, source: "defillama", at: Date.now() });
+  cache.store.set("native_price:v2:swan", { price: 1234, source: "defillama", at: Date.now() });
   await withFetch(upstreamOk, async (calls) => {
     const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
     assert.deepEqual(res.json(), { price: 1234, source: "defillama" });
@@ -80,19 +80,19 @@ test("/api/price/native serves a fresh cached price without calling the provider
 
 test("/api/price/native refreshes a stale or undated cached price", async () => {
   const { app, cache } = await priceApp();
-  cache.store.set("native_price:swan", { price: 1234, source: "defillama" });
+  cache.store.set("native_price:v2:swan", { price: 1234, source: "defillama" });
   await withFetch(upstreamOk, async (calls) => {
     const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
     assert.equal(res.json().price, 3000);
     assert.equal(calls.length, 1);
   });
-  assert.equal(typeof (cache.store.get("native_price:swan") as { at?: number }).at, "number");
+  assert.equal(typeof (cache.store.get("native_price:v2:swan") as { at?: number }).at, "number");
   await app.close();
 });
 
 test("/api/price/native refreshes a dated entry older than 60 s", async () => {
   const { app, cache } = await priceApp();
-  cache.store.set("native_price:swan", { price: 1234, source: "defillama", at: Date.now() - 61_000 });
+  cache.store.set("native_price:v2:swan", { price: 1234, source: "defillama", at: Date.now() - 61_000 });
   await withFetch(upstreamOk, async (calls) => {
     const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
     assert.equal(res.json().price, 3000);
@@ -103,9 +103,9 @@ test("/api/price/native refreshes a dated entry older than 60 s", async () => {
 
 test("/api/price/native serves a price stored by another request while the providers were failing", async () => {
   const { app, cache } = await priceApp();
-  cache.store.set("native_price:swan", { price: 1234, source: "defillama", at: Date.now() - 120_000 });
+  cache.store.set("native_price:v2:swan", { price: 1234, source: "defillama", at: Date.now() - 120_000 });
   await withFetch(async () => {
-    cache.store.set("native_price:swan", { price: 2500, source: "coingecko", at: Date.now() });
+    cache.store.set("native_price:v2:swan", { price: 2500, source: "coingecko", at: Date.now() });
     throw new Error("down");
   }, async () => {
     const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
@@ -131,7 +131,7 @@ test("/api/price/native never calls the providers for a chain outside the regist
     assert.deepEqual(res.json(), { price: null });
     assert.equal(calls.length, 0);
   });
-  cache.store.set("native_price:not-a-chain", { price: 7, source: "coingecko" });
+  cache.store.set("native_price:v2:not-a-chain", { price: 7, source: "coingecko", at: Date.now() - 120_000 });
   await withFetch(upstreamOk, async (calls) => {
     const res = await app.inject({ method: "GET", url: "/api/price/native?chain=not-a-chain" });
     assert.deepEqual(res.json(), { price: 7, source: "coingecko-cached" });
@@ -140,13 +140,21 @@ test("/api/price/native never calls the providers for a chain outside the regist
   await app.close();
 });
 
-test("/api/price/native falls back to the last known price (undated entries included) when the providers fail", async () => {
+test("/api/price/native serves the last known price for a day when a provider does not answer, for six hours when both do", async () => {
   const { app, cache } = await priceApp();
-  cache.store.set("native_price:swan", { price: 1234, source: "defillama" });
-  await withFetch(upstreamDown, async () => {
-    const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
-    assert.deepEqual(res.json(), { price: 1234, source: "defillama-cached" });
-  });
+  const llamaDown = async (url: string) => { if (url.includes("coins.llama.fi")) throw new Error("down"); return noFreshPrice(url); };
+  // An error page may well be valid JSON: without its status it would read as « no such coin ».
+  const llamaError = async (url: string) => url.includes("coins.llama.fi") ? new Response("{}", { status: 503 }) : noFreshPrice(url);
+  const lastKnown = { price: 1234, source: "defillama-cached" };
+  const cases = [
+    [upstreamDown, 23, lastKnown], [llamaDown, 23, lastKnown], [llamaError, 23, lastKnown], [upstreamDown, 25, { price: null }],
+    [noFreshPrice, 5, lastKnown], [noFreshPrice, 7, { price: null }],
+    [upstreamDown, undefined, { price: null }],
+  ] as const;
+  for (const [upstream, hours, expected] of cases) {
+    cache.store.set("native_price:v2:ethereum", { price: 1234, source: "defillama", at: hours && Date.now() - hours * 3600_000 });
+    await withFetch(upstream, async () => assert.deepEqual(await askPrice(app, "ethereum"), expected, `${upstream.name}, ${hours} h`));
+  }
   await app.close();
 });
 
@@ -231,6 +239,18 @@ test("/api/price/native refuses a CoinGecko price older than six hours", async (
   await app.close();
 });
 
+// Both providers answer: DefiLlama without the coin, CoinGecko with a price it no longer updates.
+const noFreshPrice = async (url: string) => new Response(JSON.stringify(url.includes("coins.llama.fi") ? { coins: {} }
+  : { ethereum: { usd: 5, last_updated_at: Math.floor(Date.now() / 1000) - 7 * 3600 } }));
+
+test("/api/price/native never serves again a stale price stored before its date was read", async () => {
+  // Until 22/12/2026 every refresh stored CoinGecko's old price again, dated of the refresh.
+  const { app, cache } = await priceApp();
+  cache.store.set("native_price:ethereum", { price: 999, source: "coingecko", at: Date.now() - 61_000 });
+  await withFetch(noFreshPrice, async () => assert.deepEqual(await askPrice(app, "ethereum"), { price: null }));
+  await app.close();
+});
+
 test("/api/price/native asks CoinGecko once for every chain when the DefiLlama batch fails", async () => {
   // 22/12/2026: the DefiLlama batch timed out, then one CoinGecko call per chain left 81 chains without a price.
   const { getChain } = await import("@wcore/core");
@@ -272,7 +292,7 @@ test("/api/price/native never guesses a CoinGecko id from the chain name", async
     assert.deepEqual(await askPrice(app, "skale"), { price: null });
     // A wrong price stored before the fix (24 h TTL) must not be served either, fresh or old.
     for (const age of [0, 120_000]) {
-      cache.store.set("native_price:skale", { price: 0.0023, source: "coingecko", at: Date.now() - age });
+      cache.store.set("native_price:v2:skale", { price: 0.0023, source: "coingecko", at: Date.now() - age });
       const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SKALE" });
       assert.deepEqual(res.json(), { price: null });
       assert.equal(res.headers["cache-control"], "no-store");
@@ -284,7 +304,7 @@ test("/api/price/native never guesses a CoinGecko id from the chain name", async
 
 test("/api/price/native falls back to the last known price when CoinGecko answers 429", async () => {
   const { app, cache } = await priceApp();
-  cache.store.set("native_price:swan", { price: 1234, source: "defillama", at: Date.now() - 120_000 });
+  cache.store.set("native_price:v2:swan", { price: 1234, source: "defillama", at: Date.now() - 120_000 });
   await withFetch(async (url) => {
     if (url.includes("coins.llama.fi")) throw new Error("down");
     // The body carries a price, so only the HTTP status can reject it.

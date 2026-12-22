@@ -42,8 +42,8 @@ status: active
 ## 💰 GM / Pricing
 
 ### `Native price zero for <chain>` au déploiement GM
-**Cause** : cache `native_price:{chainKey}` non warmé ou DefiLlama + CoinGecko tous deux down.  
-**Fix** : warmer le cache après deploy en hittant `/api/price/native?chain=<chainKey>` pour chaque chaîne GM. Le cache Redis `native_price:{chainKey}` (TTL 24h) sert en fallback si les 2 upstreams échouent au moment du clic.
+**Cause** : cache `native_price:v2:{chainKey}` non warmé ou DefiLlama + CoinGecko tous deux down.  
+**Fix** : warmer le cache après deploy en hittant `/api/price/native?chain=<chainKey>` pour chaque chaîne GM. Le cache Redis `native_price:v2:{chainKey}` (TTL 24h) sert en fallback au moment du clic : 24 h si un upstream ne répond pas, 6 h si tous répondent sans prix frais.
 
 ### `0 PUSH0` mais chaîne pas dans `PARIS_BUILD_CHAINS`
 **Cause** : chaîne pre-Shanghai oubliée.  

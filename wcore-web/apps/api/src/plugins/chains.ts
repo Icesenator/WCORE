@@ -104,8 +104,14 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
 
   // --- Pricing: Native ---
 
+  // The last price stands in for a provider that does not answer, for as long as it is stored. When every
+  // provider answers and none has a fresh price, the coin has none any more: six hours, as everywhere else.
+  const LAST_PRICE_TTL_MS = 24 * 60 * 60 * 1000;
+  const LAST_PRICE_WITHOUT_MARKET_MS = 6 * 60 * 60 * 1000;
+
   // One upstream refresh per chain at a time: the GM page asks for ~130 prices at once.
-  const nativePriceInFlight = new Map<string, Promise<{ price: number; source: string } | null>>();
+  type RefreshedPrice = { price: number; source: string } | { price: null; unanswered: boolean };
+  const nativePriceInFlight = new Map<string, Promise<RefreshedPrice>>();
 
   // The GM page asks for every chain at once: one provider call per chain timed out and left
   // chains without a price. Both providers take a list, so requests arriving together share one call.
@@ -126,6 +132,7 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
   };
   const llamaPrice = batchPrices(async (ids) => {
     const res = await fetch(`https://coins.llama.fi/prices/current/${ids}?searchWidth=4h`, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json() as { coins?: Record<string, { price: number }> };
     return Object.fromEntries(Object.entries(data.coins ?? {}).map(([id, coin]) => [id, coin.price]));
   });
@@ -150,13 +157,14 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
       return { price: null };
     }
 
-    const cacheKey = `native_price:${chainKey}`;
+    // v2: under the first key, CoinGecko's stale prices were stored again at every refresh, dated of that refresh.
+    const cacheKey = `native_price:v2:${chainKey}`;
     type CachedPrice = { price: number; source: string; at?: number };
     const readCache = () => cache.get<CachedPrice>(cacheKey).catch(() => undefined);
     const persist = (price: number, source: string) => {
       // 24h TTL: long enough to survive prolonged upstream outages, the GM tip
       // only needs an approximate native price.
-      cache.set(cacheKey, { price, source, at: Date.now() }, 24 * 60 * 60 * 1000).catch(() => { /* best-effort */ });
+      cache.set(cacheKey, { price, source, at: Date.now() }, LAST_PRICE_TTL_MS).catch(() => { /* best-effort */ });
       return { price, source };
     };
 
@@ -168,7 +176,8 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
 
     // Upstreams only for a chain of the registry (every GM chain is one): an unknown
     // key can be read from the cache but never triggers a provider call.
-    const refresh = async (): Promise<{ price: number; source: string } | null> => {
+    const refresh = async (): Promise<RefreshedPrice> => {
+      let unanswered = false;
       // Both sources can hiccup transiently. Use explicit timeouts so a hung
       // request fails fast and the next source is tried, instead of returning a
       // null price that hard-breaks the GM tip flow ("Native price zero for X").
@@ -176,16 +185,17 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
         try {
           const price = await llamaPrice(llamaId);
           if (price) return persist(price, "defillama");
-        } catch (e) { console.error("native price defillama error:", (e as Error).message); }
+        } catch (e) { unanswered = true; console.error("native price defillama error:", (e as Error).message); }
       }
       if (geckoId) {
         try {
           const price = await geckoPrice(geckoId);
           if (price) return persist(price, "coingecko");
-        } catch (e) { console.error("native price coingecko error:", (e as Error).message); }
+        } catch (e) { unanswered = true; console.error("native price coingecko error:", (e as Error).message); }
       }
-      return null;
+      return { price: null, unanswered };
     };
+    let lastPriceMaxAge = LAST_PRICE_TTL_MS;
     if (cfg) {
       let pending = nativePriceInFlight.get(chainKey);
       if (!pending) {
@@ -193,14 +203,15 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
         nativePriceInFlight.set(chainKey, pending);
       }
       const fresh = await pending;
-      if (fresh) return fresh;
+      if (fresh.price !== null) return fresh;
+      if (!fresh.unanswered) lastPriceMaxAge = LAST_PRICE_WITHOUT_MARKET_MS;
     }
 
     // Both upstreams failed (or returned no price). Serve the last-known-good
     // price (read again: another request may have stored one meanwhile) so a
     // transient outage doesn't break the GM tip flow.
     const lastKnown = (await readCache()) ?? cached;
-    if (lastKnown?.price) return { price: lastKnown.price, source: `${lastKnown.source}-cached` };
+    if (lastKnown?.price && Date.now() - (lastKnown.at ?? 0) <= lastPriceMaxAge) return { price: lastKnown.price, source: `${lastKnown.source}-cached` };
     // An empty answer must not be cached: the GM button's retries would read it again for 60 s.
     reply.header("Cache-Control", "no-store");
     return { price: null };

@@ -405,24 +405,18 @@ test("getSvmWalletAssets reports a disagreement when another operator still sees
   assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] token accounts:")), "the read is degraded");
 });
 
-test("getSvmWalletAssets keeps each confirmation for the next reads, and asks again only for the refused mints", async () => {
+test("getSvmWalletAssets asks again at every read: an earlier confirmation proves nothing about a token received since", async () => {
   const cache = new MemoryCacheStore();
-  const refuse = (mint: string) => { if (mint === SOLD_MINT) throw new Error("RPC error -32010: refused"); return { value: [] }; };
-  const first = await readClosedWallet(refuse, [USDC, SOLD_MINT], cache);
-  assert.deepEqual(statusesOf(first.result), { [USDC]: "zero", [SOLD_MINT]: "unknown" });
-  const second = await readClosedWallet(() => ({ value: [] }), [USDC, SOLD_MINT], cache);
-  assert.deepEqual(statusesOf(second.result), { [USDC]: "zero", [SOLD_MINT]: "zero" });
-  assert.deepEqual(second.asked.map((a) => a.mint), [SOLD_MINT]);
+  assert.deepEqual(statusesOf((await readClosedWallet(() => ({ value: [] }), [USDC], cache)).result), { [USDC]: "zero" });
+  const received = await readClosedWallet(() => ({ value: [accountOf(USDC, "5000000")] }), [USDC], cache);
+  assert.deepEqual(received.result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "sources_disagree" }]);
+  const refused = await readClosedWallet(() => { throw new Error("RPC error -32010: refused"); }, [USDC], cache);
+  assert.deepEqual(refused.result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "empty_uncorroborated" }]);
 });
 
-test("getSvmWalletAssets never lets an old confirmation override a token seen since", async () => {
-  const cache = new MemoryCacheStore();
-  await readClosedWallet(() => ({ value: [] }), [HELD_MINT], cache);
-  const held = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: heldAccounts });
-  await getSvmWalletAssets(OWNER, "solana", { rpc: held as never, sources: nullSources, fxRate: 1, customTokens: [HELD_MINT], cache });
-  const { result } = await readClosedWallet(() => { throw new Error("HTTP 429"); }, [HELD_MINT], cache);
-  assert.deepEqual(statusesOf(result), { [HELD_MINT]: "held" });
-  assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] token accounts:")));
+test("getSvmWalletAssets says zero only for the mints confirmed in this read", async () => {
+  const { result } = await readClosedWallet((mint) => { if (mint === SOLD_MINT) throw new Error("RPC error -32010: refused"); return { value: [] }; }, [USDC, SOLD_MINT]);
+  assert.deepEqual(statusesOf(result), { [USDC]: "zero", [SOLD_MINT]: "unknown" });
 });
 
 test("getSvmWalletAssets keeps the empty cache for requests that hold no Solana mint", async () => {

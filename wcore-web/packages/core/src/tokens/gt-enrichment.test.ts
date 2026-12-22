@@ -79,6 +79,20 @@ test("fetchGtVerdicts gives up after bounded retries and stays fail-graceful", a
   } finally { restore(); }
 }, { timeout: 20000 });
 
+test("fetchGtVerdicts stops at the first address still refused after its retries, and tells unknown from refused", async () => {
+  let calls = 0;
+  const addrs = ["1", "2", "3", "4"].map((n) => `0x${n.padStart(40, "0")}`);
+  const restore = withFetch((() => {
+    calls += 1;
+    return Promise.resolve(new Response("", { status: calls === 1 ? 404 : 429 }));
+  }) as typeof fetch);
+  try {
+    const m = await fetchGtVerdicts(8453, addrs, 200, { maxRetries: 2, backoffBaseMs: 5, backoffMaxMs: 5 });
+    assert.equal(calls, 3, "one 404, then two attempts on the refused address, then nothing");
+    assert.deepEqual(addrs.map((a) => m.get(a)), [{ available: false, unknown: true }, { available: false }, { available: false }, { available: false }]);
+  } finally { restore(); }
+});
+
 test("fetchGtVerdicts respects the cumulative time budget and leaves unprocessed addresses UNAVAILABLE", async () => {
   const served = new Set<string>();
   let index = 0;

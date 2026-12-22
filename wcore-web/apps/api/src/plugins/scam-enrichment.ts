@@ -163,8 +163,10 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
         }
         if ((row.source === "miss" || row.source === "gt-miss") && now - new Date(row.updatedAt).getTime() < MISS_TTL_MS) {
           // A total miss only proves GoPlus omitted the token; GT may have been
-          // rate-limited. Back off GoPlus, but retry GT on supported chains.
-          if (row.source === "miss" && !gtSupported) continue;
+          // rate-limited. Back off GoPlus, but retry GT on supported chains,
+          // unless GT itself answered that it does not know the token.
+          const gtUnknown = (row.payload as { gtUnknown?: boolean } | null)?.gtUnknown === true;
+          if (row.source === "miss" && (!gtSupported || gtUnknown)) continue;
           missingGt.push(a);
           continue;
         }
@@ -181,12 +183,26 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
         }
       }
 
+      const storeMiss = async (address: string, gtUnknown: boolean): Promise<void> => {
+        const miss = { verdict: "clean", source: gtSupported && !gtUnknown ? "gt-miss" : "miss", payload: gtUnknown ? { gtUnknown } : {} };
+        try {
+          await prisma.scamVerdict.upsert({
+            where: { chainId_address: { chainId, address } },
+            update: miss,
+            create: { chainId, address, ...miss },
+          });
+        } catch (e) {
+          warn?.(`scam-miss write failed (${address}): ${(e as Error).message}`);
+        }
+      };
+
       if (missingGt.length > 0) {
         const { fetchGtVerdicts } = await import("@wcore/core");
         const gtVerdicts = await fetchGtVerdicts(chainId, missingGt);
         for (const addr of missingGt) {
           const current = fresh.get(addr) ?? {};
           const gt = gtVerdicts.get(addr);
+          if (gt?.unknown && !fresh.has(addr)) await storeMiss(addr, true);
           if (!gt?.available) continue;
           const combined: ScamEnrichment = { ...current, gt };
           fresh.set(addr, combined);
@@ -208,9 +224,6 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
           fetchGoPlusVerdicts(chainId, missingAll),
           fetchGtVerdicts(chainId, missingAll),
         ]);
-        // Tombstone misses ONLY when GoPlus actually answered: a GoPlus outage
-        // must not open a 24h scam-detection blind spot (retry every scan).
-        const canTombstone = verdicts.anyBatchSucceeded === true;
         const entries = [...verdicts.entries()];
         const resolvedEntries: Array<[string, GoPlusSignal, boolean]> = [];
         for (let i = 0; i < entries.length; i += 8) {
@@ -233,6 +246,9 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
           if (enrichment.goPlus || enrichment.gt) {
             fresh.set(addr, enrichment);
           }
+          // Stored ONLY when GoPlus answered for this token (or its bytecode told): an
+          // outage or a spent quota must not open a scam-detection blind spot.
+          if (!resolved.available && !verdicts.answered.has(addr)) continue;
           if (enrichment.goPlus || enrichment.gt) {
             try {
               await prisma.scamVerdict.upsert({
@@ -253,20 +269,10 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
             } catch (e) {
               warn?.(`scam-verdict write failed (${addr}): ${(e as Error).message}`);
             }
-          } else if (canTombstone) {
+          } else {
             // GoPlus omission is not proof that GT has no signal: GT may have
             // timed out or hit its quota. Back off GoPlus, retry GT next scan.
-            // Fail-graceful: write errors ignored.
-            try {
-              const source = gtSupported ? "gt-miss" : "miss";
-              await prisma.scamVerdict.upsert({
-                where: { chainId_address: { chainId, address: addr } },
-                update: { verdict: "clean", source, payload: {} },
-                create: { chainId, address: addr, verdict: "clean", source, payload: {} },
-              });
-            } catch (e) {
-              warn?.(`scam-miss write failed (${addr}): ${(e as Error).message}`);
-            }
+            await storeMiss(addr, gt?.unknown === true);
           }
         }
       }

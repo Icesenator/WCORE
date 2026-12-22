@@ -117,6 +117,51 @@ test("missing verdict -> GoPlus fetched + persisted once", async () => {
   } finally { globalThis.fetch = original; }
 });
 
+test("a token GoPlus did not answer for is not stored, neither clean nor with GT's opinion alone", async () => {
+  // 2026-12-22: 129 tokens stored « miss » in two days, most of them never looked at.
+  setFlag(true);
+  const other = "0xaaa0000000000000000000000000000000000002";
+  const original = globalThis.fetch;
+  try {
+    for (const [chainId, gtScore] of [[534352, null], [8453, 80]] as const) {
+      const { prisma, upserts } = makePrisma([]);
+      let goPlusCalls = 0;
+      globalThis.fetch = (async (url: string | URL) => {
+        if (String(url).includes("geckoterminal")) return new Response(JSON.stringify({ data: { attributes: { gt_score: gtScore } } }), { status: 200 });
+        goPlusCalls += 1;
+        return new Response(JSON.stringify(goPlusCalls === 1 ? { code: 1, message: "OK", result: {} } : { code: 4029, message: "too many requests" }), { status: 200 });
+      }) as typeof fetch;
+      const m = await createScamEnrichmentLoader({ prisma })(chainId, [ADDR, other]);
+      assert.deepEqual(upserts.map((u) => (u as any).create.address), [ADDR]);
+      assert.equal(m.get(other)?.gt?.gtScore, gtScore ?? undefined, "GT's opinion still serves this scan");
+    }
+  } finally { globalThis.fetch = original; }
+});
+
+test("a token both providers know nothing about is left alone for a day on a GT chain too", async () => {
+  setFlag(true);
+  const original = globalThis.fetch;
+  try {
+    const { prisma, upserts } = makePrisma([]);
+    globalThis.fetch = (async (url: string | URL) => String(url).includes("geckoterminal")
+      ? new Response("", { status: 404 })
+      : new Response(JSON.stringify({ code: 1, message: "OK", result: {} }), { status: 200 })) as typeof fetch;
+    await createScamEnrichmentLoader({ prisma })(8453, [ADDR]);
+    const stored = (upserts[0] as any).create as Row;
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string | URL) => { calls.push(String(url)); return new Response("", { status: 404 }); }) as typeof fetch;
+    const at = (hours: number) => ({ ...stored, updatedAt: new Date(Date.now() - hours * 3600_000) });
+    await createScamEnrichmentLoader({ prisma: makePrisma([at(23)]).prisma })(8453, [ADDR]);
+    assert.equal(calls.length, 0);
+    await createScamEnrichmentLoader({ prisma: makePrisma([at(25)]).prisma })(8453, [ADDR]);
+    assert.ok(calls.some((u) => u.includes("gopluslabs")) && calls.some((u) => u.includes("geckoterminal")));
+    // A « gt-miss » (GT had refused) becomes a settled miss once GT answers that it does not know the token.
+    const refused = makePrisma([{ ...at(1), source: "gt-miss", payload: {} }]);
+    await createScamEnrichmentLoader({ prisma: refused.prisma })(8453, [ADDR]);
+    assert.deepEqual((refused.upserts[0] as any).update, { verdict: "clean", source: "miss", payload: { gtUnknown: true } });
+  } finally { globalThis.fetch = original; }
+});
+
 test("classifyMaliciousBytecode handles Solidity string split by opcode padding", async () => {
   const split = "Blacklisted address canno_\u0000\u0012t sell tokens ... Invalid phantom amount";
   const { classifyMaliciousBytecode } = await import("./scam-enrichment.js");

@@ -89,13 +89,14 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(a.deadlineApproximate).toBe(true);
     expect(a.officialSourceUrls).toEqual(["https://blog.iota.org/iota-evm-sunset/"]);
   });
-  it("Harmony : reseau arrete, ONE envoye sur Ethereum sans reclamation => P0 RECOVERY_PLANNED, source officielle", () => {
+  it("Harmony : reseau arrete sans date officielle, envoi du ONE partiel => P0 sans echeance ni recuperation promise", () => {
     const r = get("harmony");
     expect(r.chainId).toBe(1666600000);
+    expect(r.deadlines).toEqual([]);
     const a = evaluateChain(r, pos("ONE"), Date.parse("2026-12-22T17:30:00Z"))!;
-    expect(a.code).toBe("RECOVERY_PLANNED");
+    expect(a.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
     expect(a.severity).toBe("P0");
-    expect(a.deadlineApproximate).toBe(true);
+    expect(a.actionByMs).toBeNull();
     expect(a.officialSourceUrls).toEqual(["https://github.com/harmony-one/erc20"]);
   });
   it("fermeture sans date : seule une fiche WINDING_DOWN sans echeance garde la sortie ouverte (RETIRED sans echeance = fonds bloques)", () => {

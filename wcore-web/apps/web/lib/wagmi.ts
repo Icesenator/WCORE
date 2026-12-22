@@ -447,7 +447,7 @@ const hyperevm: Chain = {
   id: 999,
   name: "HyperEVM",
   nativeCurrency: { name: "Hyperliquid", symbol: "HYPE", decimals: 18 },
-  rpcUrls: { default: { http: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org"] }, public: { http: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org"] } },
+  rpcUrls: { default: { http: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org", "https://rpc.hypurrscan.io"] }, public: { http: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org", "https://rpc.hypurrscan.io"] } },
   blockExplorers: { default: { name: "HyperEVM Scan", url: "https://hyperevmscan.io" } },
 };
 

@@ -2,6 +2,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { getPrimaryRpcEndpoint, getRpcEndpoints, getVerifiedEvmRpcEndpoints } from "./endpoints.js";
 import { chainList } from "../chains/index.js";
+import { WEB_RPC_REPLACEMENTS } from "../chains/web-overrides.js";
 import { RpcDispatcher } from "./dispatcher.js";
 
 describe("centralized RPC endpoints", () => {
@@ -15,7 +16,10 @@ describe("centralized RPC endpoints", () => {
     const of = (chain: string) => getRpcEndpoints(chain, { includeDynamic: false, useHealth: false });
     assert.deepEqual(of("ARBITRUM_ONE"), ["https://arb1.arbitrum.io/rpc", "https://arbitrum.gateway.tenderly.co", "https://arbitrum.drpc.org"]);
     assert.deepEqual(of("BASE"), ["https://mainnet.base.org", "https://base.drpc.org", "https://base-rpc.publicnode.com"]);
-    // Lisk has no node left at all and waits for its removal.
+    for (const replacement of Object.values(WEB_RPC_REPLACEMENTS)) {
+      if (replacement) assert.equal(chainList.filter((chain) => chain.RPC?.ENDPOINTS?.includes(replacement)).length, 1, replacement);
+    }
+    // Lisk is left out: none of its nine nodes answers (2026-12-22), it waits for its removal.
     assert.deepEqual(chainList.filter((chain) => chain.key !== "LISK" && chain.RPC?.ENDPOINTS?.some((url) => url.includes("1rpc.io"))), []);
   });
 

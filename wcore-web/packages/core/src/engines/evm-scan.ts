@@ -46,6 +46,7 @@ import {
 } from "./evm-types.js";
 import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
+import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
 
@@ -303,6 +304,7 @@ export async function getEvmWalletAssets(
   // vérifiable ; sans elle, plafond historique MAX_LOG_RANGE inchangé.
   const logPagination = resolveLogPagination(key);
   let logCoverage: LogCoverage | undefined;
+  let logSearchFailed = false;
   const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number }> = (async () => {
     let discoveredTokens: DiscoveredToken[];
     let usedIncremental = false;
@@ -342,6 +344,7 @@ export async function getEvmWalletAssets(
             ...(logPagination.paginate ? { maxBlockRange: logPagination.chunkSize } : {}),
           });
           logCoverage = logs.coverage;
+          logSearchFailed = logs.errors.length > 0;
           return logs;
         },
         explorerDiscovery: () => discoverTokensFromExplorer(normalizedAddress, key, undefined, cache),
@@ -389,7 +392,8 @@ export async function getEvmWalletAssets(
   if (cache && discoveryKey && !opts.tokenDiscovery) {
     cache.set(discoveryKey, discoveredTokens, DISCOVERY_CACHE_TTL_MS).catch(() => { /* discovery cache write failed */ });
     // Chaîne paginée : le curseur ne dépasse jamais le dernier bloc couvert sans trou.
-    const nextCursor = nextDiscoveryCursor({
+    // Otherwise a search that every node refused leaves it in place: the next reading searches those blocks again.
+    const nextCursor = logSearchFailed && !logPagination.paginate ? undefined : nextDiscoveryCursor({
       paginated: logPagination.paginate, currentBlock, cachedLastBlock, coverage: logCoverage,
     });
     if (nextCursor !== undefined) {
@@ -543,7 +547,8 @@ export async function getEvmWalletAssets(
           chainName: String(chain.CHAIN?.NAME ?? key),
           native: { symbol: native.symbol, logoUrl: native.logoUrl, balance: nb, priceEur: cachedBal.nativePriceEur, valueEur: cachedBal.nativePriceEur != null ? roundMoney(nb * cachedBal.nativePriceEur) : null },
           tokens: tokenResults,
-          errors: ["[BAL_CACHE] No activity since last scan"],
+          // "No new token" comes from this reading's search: what it could not cover still stands.
+          errors: [...errors, "[BAL_CACHE] No activity since last scan"],
           totalValueEur: roundMoney(totalValueEur),
           scanMs,
           phases: { nativeMs: 0, discoveryMs: 0, balancesMs: 0, pricingMs: 0 },
@@ -735,13 +740,11 @@ export async function getEvmWalletAssets(
   applyBulkPrices(await confirmGtBatchPrices(gtNetwork, gtBatch, llamaBatch, priceCache), "gt-batch");
 
   const PRICE_CONCURRENCY = 10;
-  for (let i = 0; i < withBalances.length; i += PRICE_CONCURRENCY) {
-    const group = withBalances.slice(i, i + PRICE_CONCURRENCY);
-    const priced = await Promise.all(group.map(({ known, balance }) =>
-      priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase())),
-    ));
-    tokens.push(...priced.map((token, j) => ({ ...token, ...group[j]!.stale, ...(group[j]!.known.nonFungible ? { nonFungible: true } : {}) })));
-  }
+  tokens.push(...await mapWithConcurrencyLimit(withBalances, PRICE_CONCURRENCY, async ({ known, balance, stale }) => ({
+    ...await priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase())),
+    ...stale,
+    ...(known.nonFungible ? { nonFungible: true } : {}),
+  })));
   const pricingMs = Date.now() - pricingStart;
 
   const totalValueEur = roundMoney(

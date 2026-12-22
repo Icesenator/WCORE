@@ -5,7 +5,8 @@ import { priceTokenCascade } from "./cascade.js";
 import { MemoryPricingCache } from "./types.js";
 import { getStablecoinType } from "./stablecoins.js";
 import { NEED_TRY3 } from "./markers.js";
-import type { PricingSourceSet, PricingToken } from "./types.js";
+import { GeckoTerminalPriceSource } from "./sources/geckoterminal.js";
+import type { PricingMarker, PricingSourceSet, PricingToken } from "./types.js";
 import type { ChainConfig } from "../types.js";
 
 const fxRate = 0.92;
@@ -534,6 +535,54 @@ test("keeps NEED_TRY3 marker when GeckoTerminal reports Try3-only path", async (
 
   assert.equal(result.priceEur, null);
   assert.equal(await cache.getMarker(markerKey), NEED_TRY3);
+});
+
+test("GeckoTerminal is asked again after an outage, and six hours after it refused to price a token", async () => {
+  const HOUR = 60 * 60 * 1000;
+  let now = 0;
+  // Markers expire, as in Redis.
+  const markers = new Map<string, { marker: PricingMarker; until: number }>();
+  const cache = new MemoryPricingCache();
+  cache.getMarker = (key) => { const m = markers.get(key); return m && m.until > now ? m.marker : null; };
+  cache.setMarker = (key: string, marker: PricingMarker, ttlMs = 24 * HOUR) => { markers.set(key, { marker, until: now + ttlMs }); };
+  // A price, null (none for this token) or the status of a refused call. Its only pool, $1, is never traded.
+  let quote: string | null | number = 429;
+  let pools = 429;
+  let calls: string[] = [];
+  const sources = sourceSet({});
+  sources.geckoterminal = new GeckoTerminalPriceSource(cache, async (input) => {
+    const url = String(input);
+    const contract = token().contract!;
+    const answer = (status: unknown, body: unknown) =>
+      typeof status === "number" && status !== 200 ? new Response("", { status }) : new Response(JSON.stringify(body), { status: 200 });
+    if (url.includes("/pools")) {
+      calls.push("pools");
+      return answer(pools, { data: [{ attributes: { base_token_price_usd: "1", reserve_in_usd: "9000", volume_usd: { h24: "0.0" } }, relationships: { base_token: { data: { id: `base_${contract}` } } } }] });
+    }
+    calls.push(url.includes("/simple/") ? "simple" : "tokens");
+    if (url.includes("/simple/")) return answer(quote, { data: { attributes: { token_prices: quote === null ? {} : { [contract]: quote } } } });
+    return answer(quote, { data: { attributes: { price_usd: quote, volume_usd: { h24: "0.0" } } } });
+  });
+  const read = async () => {
+    calls = [];
+    const result = await priceTokenCascade({ token: token(), fxRate, cache, sources, skipCache: true });
+    return [result.priceUsd, calls.join(" ")];
+  };
+
+  assert.deepEqual(await read(), [null, "simple tokens pools"], "GeckoTerminal answers nothing");
+  quote = "0.5"; pools = 200;
+  assert.deepEqual(await read(), [0.5, "simple tokens pools"], "the price is back as soon as it answers");
+
+  quote = null;
+  assert.deepEqual(await read(), [null, "simple tokens pools"], "it has no price: the untraded pool gives none");
+  for (const hours of [2, 2]) {
+    now += hours * HOUR;
+    assert.deepEqual(await read(), [null, "pools"], "not asked again for six hours");
+  }
+  now += 3 * HOUR; quote = 429;
+  assert.deepEqual(await read(), [null, "simple tokens pools"], "asked again; it is silent, so its last answer holds");
+  quote = "0.5";
+  assert.deepEqual(await read(), [0.5, "simple tokens pools"], "it prices the token again");
 });
 
 test("cascade order matches WCORE token fallback order", async () => {

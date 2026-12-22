@@ -14,6 +14,7 @@ import {
   getDiscoveryCacheKey,
   getKnownTokensForChain,
   hasExplorerDiscovery,
+  LOG_CHUNK_SIZE,
 } from "../tokens/index.js";
 import type { DiscoveredToken, TokenDiscovery } from "../tokens/index.js";
 import { nextDiscoveryCursor, resolveLogPagination, type LogCoverage } from "../tokens/log-pagination.js";
@@ -43,6 +44,7 @@ import {
 import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
+import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 
 // ÔöÇÔöÇÔöÇ Multi-Wallet Batch Scan ÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇÔöÇ
@@ -208,8 +210,8 @@ export async function getEvmWalletsAssets(
       // Narrow log range to the unseen delta when a valid cursor exists
       let fromBlock = logRange.fromBlock;
       if (cachedBlock != null && hasCachedDiscovery && currentBlock > cachedBlock) {
-        if (logPagination.paginate) {
-          // Chaîne paginée : le curseur ne peut que resserrer la fenêtre, jamais l'élargir.
+        if (logPagination.paginate || chainMaxLogRange !== undefined) {
+          // Les nœuds bornent la plage : le curseur ne peut que resserrer la fenêtre, jamais l'élargir.
           const windowFrom = parseInt(logRange.fromBlock, 16);
           if (Number.isFinite(windowFrom) && cachedBlock + 1 > windowFrom) fromBlock = `0x${(cachedBlock + 1).toString(16)}`;
         } else {
@@ -217,14 +219,16 @@ export async function getEvmWalletsAssets(
         }
       }
       let logCoverage: LogCoverage | undefined;
+      let logSearchFailed = false;
 
       // Fire-and-forget: write discovery cache + cursor in background.
       // Only when NOT using tokenDiscovery (aligned with single-wallet path guard).
       const writeDiscoveryCache = (finalTokens: DiscoveredToken[], discoveryFailed = false) => {
         if (opts.cache && discoveryCacheKey && !opts.tokenDiscovery) {
           opts.cache.set(discoveryCacheKey, finalTokens, DISCOVERY_CACHE_TTL_MS).catch(() => {});
-          // Chaîne paginée : jamais au-delà du dernier bloc couvert sans trou, rien après un échec.
-          const nextCursor = logPagination.paginate && discoveryFailed
+          // Chaîne paginée : jamais au-delà du dernier bloc couvert sans trou. Sur toute chaîne, rien après un
+          // échec : la lecture suivante reprend les blocs que personne n'a parcourus.
+          const nextCursor = discoveryFailed || (logSearchFailed && !logPagination.paginate)
             ? undefined
             : nextDiscoveryCursor({ paginated: logPagination.paginate, currentBlock, cachedLastBlock: cachedBlock, coverage: logCoverage });
           if (nextCursor !== undefined) {
@@ -248,10 +252,13 @@ export async function getEvmWalletsAssets(
                   rpc,
                   fromBlock,
                   toBlock: logRange.toBlock,
-                  chunkBlocks: chain.RPC?.LOG_CHUNK_BLOCKS as number | undefined,
+                  // An old cursor widens the range: read it in pieces of the usual window, which the nodes
+                  // accept. Several refuse 10,000 blocks, and a failed search now leaves the cursor behind.
+                  chunkBlocks: (chain.RPC?.LOG_CHUNK_BLOCKS as number | undefined) ?? Math.min(logBlockWindow, LOG_CHUNK_SIZE),
                   ...(logPagination.paginate ? { maxBlockRange: logPagination.chunkSize } : {}),
                 });
                 logCoverage = logs.coverage;
+                logSearchFailed = logs.errors.length > 0;
                 return logs;
               },
               explorerDiscovery: () => discoverTokensFromExplorer(addr, key, undefined, opts.cache),
@@ -375,7 +382,8 @@ export async function getEvmWalletsAssets(
             chain: key, chainName: chain.CHAIN?.NAME ?? key,
             native: { symbol: res.nativeSymbol, balance: nb, priceEur: cachedBal.nativePriceEur, valueEur: nve, logoUrl: res.nativeLogo },
             tokens: tokenResults,
-            errors: ["[BAL_CACHE] No activity since last scan"],
+            // "No new token" comes from this reading's search: what it could not cover still stands.
+            errors: [...logRangeErrors, ...(walletErrors.get(addr) ?? []), "[BAL_CACHE] No activity since last scan"],
             totalValueEur: roundMoney((nve ?? 0) + tokenResults.reduce((s, t) => s + (t.valueEur ?? 0), 0)),
             scanMs: Date.now() - t0,
             phases: { nativeMs: 0, discoveryMs: 0, balancesMs: 0, pricingMs: 0 },
@@ -644,7 +652,6 @@ export async function getEvmWalletsAssets(
 
   const tokensToPriceArray = Array.from(tokensToPrice.values());
   const directlyPricedTokens = tokensToPriceArray.filter((token) => !["mirror_native", "mirror_underlying"].includes(token.defi?.pricing?.mode ?? ""));
-  const pricedTokens: Array<{ key: string; token: EvmWalletToken }> = [];
 
   const livePrefetchedPriceContracts = new Set<string>();
   let llamaBatchPrices: Map<string, number> | null = null;
@@ -695,32 +702,21 @@ export async function getEvmWalletsAssets(
   }
 
   const PRICE_CONCURRENCY = 10;
-  for (let i = 0; i < tokensToPriceArray.length; i += PRICE_CONCURRENCY) {
-    const group = tokensToPriceArray.slice(i, i + PRICE_CONCURRENCY);
-    const resolvedGroup = await Promise.all(
-      group.map(async (token) => {
-        const pricingContract = token.pricingContract ?? token.contract;
-        const priced = await priceToken(
-          chain,
-          token,
-          1,
-          fxRate,
-          sources,
-          priceCache,
-          opts.cache,
-          pricingErrors,
-          opts.intraScanCache,
-          (opts.forceRefresh && !livePrefetchedPriceContracts.has(pricingContract.toLowerCase())) || chain.key === "GNOSIS",
-        );
-        return { key: tokenVariantKey(token), token: priced };
-      }),
-    );
-    pricedTokens.push(...resolvedGroup);
-  }
-
-  for (const p of pricedTokens) {
-    priceMap.set(p.key, p.token);
-  }
+  await mapWithConcurrencyLimit(tokensToPriceArray, PRICE_CONCURRENCY, async (token) => {
+    const pricingContract = token.pricingContract ?? token.contract;
+    priceMap.set(tokenVariantKey(token), await priceToken(
+      chain,
+      token,
+      1,
+      fxRate,
+      sources,
+      priceCache,
+      opts.cache,
+      pricingErrors,
+      opts.intraScanCache,
+      (opts.forceRefresh && !livePrefetchedPriceContracts.has(pricingContract.toLowerCase())) || chain.key === "GNOSIS",
+    ));
+  });
 
   const pricingMs = Date.now() - pricingStart;
 

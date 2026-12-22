@@ -1,12 +1,11 @@
 import { handleNotify, type NotifyDeps } from "./gsheet-notify.js";
 import { handleTradeAck, handleTradeAckTake, type AckDeps } from "./gsheet-trade-ack.js";
 import type { FastifyInstance } from "fastify";
-import { getDeFiPositionMetadata, withLiquiditySuffix, type CacheStore, type WalletAssets } from "@wcore/core";
+import { getDeFiPositionMetadata, mapWithConcurrencyLimit, withLiquiditySuffix, type CacheStore, type WalletAssets } from "@wcore/core";
 import type { ScamEnrichment } from "@wcore/shared";
 import { safeEq } from "../admin-auth.js";
 import { apiConfig } from "../config.js";
 import { summarizeScanErrors } from "../lib/scan-error-summary.js";
-import { mapWithConcurrencyLimit } from "../lib/concurrency.js";
 import { hasDegradingErrors } from "../server-helpers.js";
 import { goPlusWeight, type ScamEnrichmentLoader, type ScamScanLogEntry } from "./scam-enrichment.js";
 import { runWithTimeout } from "./scan-utils.js";

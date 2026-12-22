@@ -11,6 +11,7 @@ export * from "./defi/index.js";
 export * from "./cache/index.js";
 export * from "./balances/index.js";
 export * from "./circuit-breaker.js";
+export * from "./concurrency.js";
 export * from "./alerting.js";
 export * from "./chainlist.js";
 export * from "./metrics.js";

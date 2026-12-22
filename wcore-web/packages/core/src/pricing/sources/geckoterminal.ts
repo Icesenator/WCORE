@@ -1,4 +1,4 @@
-import { GT_OK, MARKER_TTL_MS, NEED_TRY3 } from "../markers.js";
+import { GT_OK, GT_REFUSAL_TTL_MS, GT_UNCONFIRMED, MARKER_TTL_MS, NEED_TRY3 } from "../markers.js";
 import type { PricingCache, PricingToken, SourcePrice, SourcePriceLike, TokenPriceSource } from "../types.js";
 import { isPositiveFinite, normalizePriceKey } from "../types.js";
 import { gtConfirmMarkerKey, gtMarkerKey, gtNetwork } from "../markers.js";
@@ -152,63 +152,89 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
 
     const marker = this.cache ? await this.cache.getMarker(gtMarkerKey(token)) : null;
     const skipTry2 = marker === NEED_TRY3;
+    // GeckoTerminal itself has no price for the token. An endpoint that does not answer says nothing of the kind.
+    let unpriced = skipTry2;
+    let refused = false;
     if (!skipTry2) {
-      const try1 = this.checkThrottle() ? await this.tryTokenPrice(net, contract) : null;
+      const try1 = this.checkThrottle() ? await this.tryTokenPrice(net, contract) : undefined;
       const try2 = this.checkThrottle() ? await this.tryToken(token, contract) : null;
       const try2Price = try2 && isPositiveFinite(try2.priceUsd) ? try2.priceUsd : null;
       const identity = { ...(try2?.symbol ? { symbol: try2.symbol } : {}), ...(try2?.name ? { name: try2.name } : {}) };
       const agreed = isPositiveFinite(try1) && try2Price != null && gtPricesAgree(try1, try2Price);
+      // Its last word replaces the previous one as soon as it answers: otherwise the bulk path would serve a
+      // price it no longer confirms, and an outage would bring back a refusal it has since lifted.
+      const lastWord = gtConfirmMarkerKey(net, contract);
+      unpriced = try2 ? try2Price == null : try1 === null;
+      if (unpriced) await this.cache?.setMarker(lastWord, NEED_TRY3, GT_REFUSAL_TTL_MS);
+      else if (try2 && !agreed) await this.cache?.setMarker(lastWord, GT_UNCONFIRMED, MARKER_TTL_MS);
+      // A quote that nothing confirms yet still ends a refusal. It withdraws nothing from an earlier GT_OK.
+      else if (isPositiveFinite(try1) && (await this.cache?.getMarker(lastWord)) === NEED_TRY3) {
+        await this.cache?.setMarker(lastWord, GT_UNCONFIRMED, MARKER_TTL_MS);
+      }
       // Both endpoints can agree on the price of a pool nobody trades (CYBER on Cyber: $0.2299 against
       // $0.1475 on its traded pool). Pools are read only when GeckoTerminal reports no volume at all, and
       // only a traded pool replaces the price: unreadable or untraded pools leave it as it was.
       let confirmed = true;
       if (try2?.untraded && (agreed || !isPositiveFinite(try1))) {
         const pools = this.checkThrottle() ? await this.tryPools(net, contract).catch(() => null) : null;
-        if (pools?.traded) return { priceUsd: pools.price, source: "gt", ...identity, ...(pools.price == null ? { reason: "gt_untraded_price" } : {}) };
+        if (pools?.traded) {
+          if (agreed) await this.cache?.setMarker(lastWord, GT_UNCONFIRMED, MARKER_TTL_MS);
+          return { priceUsd: pools.price, source: "gt", ...identity, ...(pools.price == null ? { reason: "gt_untraded_price" } : {}) };
+        }
         confirmed = pools != null;
       }
       if (isPositiveFinite(try1)) {
         if (agreed) {
-          if (confirmed) await this.cache?.setMarker(gtConfirmMarkerKey(net, contract), GT_OK, MARKER_TTL_MS);
+          if (confirmed) await this.cache?.setMarker(lastWord, GT_OK, MARKER_TTL_MS);
           return { priceUsd: try1, source: "gt-batch", ...identity };
         }
         // The simple price can come from a drained pool (IJN: $0.000214 simple vs
         // $0.0000046 on its only real pool): unconfirmed, only the deepest pool above
-        // the liquidity floor may price the token, otherwise it stays unpriced.
-        const pooled = this.checkThrottle() ? (await this.tryPools(net, contract))?.price : null;
-        if (isPositiveFinite(pooled)) return { priceUsd: pooled, source: "gt", ...identity };
+        // the liquidity floor may price the token, otherwise it stays unpriced. An untraded
+        // pool must also confirm the price of /tokens, or the simple one if /tokens is silent.
+        const pools = this.checkThrottle() ? await this.tryPools(net, contract) : null;
+        const quote = try2 ? try2Price : try1;
+        if (isPositiveFinite(pools?.price) && (pools.traded || (quote != null && gtPricesAgree(pools.price, quote)))) {
+          return { priceUsd: pools.price, source: "gt", ...identity };
+        }
         // Observability: a /tokens call that never answered (429, non-2xx, local throttle)
         // is not evidence of disagreement. Same outcome (unpriced), distinct reason.
-        return { priceUsd: null, source: "gt", reason: try2Price == null ? "gt_confirm_unavailable" : "gt_simple_unconfirmed" };
+        return { priceUsd: null, source: "gt", reason: try2 ? "gt_simple_unconfirmed" : "gt_confirm_unavailable" };
       }
       if (try2Price != null) return { priceUsd: try2Price, source: "gt", ...identity };
-      if (try2?.marker === NEED_TRY3) {
-        await this.cache?.setMarker(gtMarkerKey(token), NEED_TRY3);
-      }
+      refused = try2 != null;
+      if (refused) await this.cache?.setMarker(gtMarkerKey(token), NEED_TRY3, MARKER_TTL_MS);
+      if (!unpriced) unpriced = (await this.cache?.getMarker(lastWord)) === NEED_TRY3;
     }
 
     if (this.checkThrottle()) {
-      const try3 = (await this.tryPools(net, contract))?.price;
-      if (isPositiveFinite(try3)) return { priceUsd: try3, source: "gt" };
+      // No price from GeckoTerminal itself: only a traded pool may give one. The reserve of an untraded pool
+      // proves nothing, both of its tokens can be priced by that pool alone (FTW / UCF on Arbitrum One).
+      const try3 = await this.tryPools(net, contract);
+      if (isPositiveFinite(try3?.price) && (try3.traded || !unpriced)) return { priceUsd: try3.price, source: "gt" };
     }
-    return { priceUsd: null, source: "gt", marker: NEED_TRY3, reason: "try3_no_price" };
+    // The marker skips both endpoints for 6 hours: only their refusal sets it, and a skipped reading never extends it.
+    return { priceUsd: null, source: "gt", ...(refused ? { marker: NEED_TRY3 } : {}), reason: "try3_no_price" };
   }
 
-  private async tryTokenPrice(net: string, contract: string): Promise<number | null> {
+  /** undefined: no answer. null: GeckoTerminal answered, without a price for this token. */
+  private async tryTokenPrice(net: string, contract: string): Promise<number | null | undefined> {
     const url = `https://api.geckoterminal.com/api/v2/simple/networks/${encodeURIComponent(net)}/token_price/${contract}`;
     await GeckoTerminalPriceSource.paceCall();
     const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
-    if (!res.ok) return null;
+    if (!res.ok) return undefined;
     const json = (await res.json()) as { data?: { attributes?: { token_prices?: Record<string, string | number | null> } } };
     const price = Number(json.data?.attributes?.token_prices?.[contract]);
     return isPositiveFinite(price) ? price : null;
   }
 
+  /** null: no answer. A 404 is an answer: GeckoTerminal does not know this token or its network. */
   private async tryToken(token: PricingToken, contract: string): Promise<(SourcePrice & { untraded?: boolean }) | null> {
     const net = gtNetwork(token.chain);
     const url = `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${contract}`;
     await GeckoTerminalPriceSource.paceCall();
     const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
+    if (res.status === 404) return { priceUsd: null, source: "gt" };
     if (!res.ok) return null;
     const json = (await res.json()) as {
       data?: { attributes?: { price_usd?: string | number | null; token_price_usd?: string | number | null; symbol?: string; name?: string; volume_usd?: { h24?: string | number | null } } };
@@ -218,7 +244,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     const volume = attr?.volume_usd?.h24;
     const untraded = volume != null && volume !== "" && Number(volume) === 0;
     if (isPositiveFinite(price)) return { priceUsd: price, source: "gt", symbol: attr?.symbol, name: attr?.name, untraded };
-    return { priceUsd: null, source: "gt", marker: NEED_TRY3, reason: "try2_no_price" };
+    return { priceUsd: null, source: "gt" };
   }
 
   /** null: pools unreadable, or none above the liquidity floor. */

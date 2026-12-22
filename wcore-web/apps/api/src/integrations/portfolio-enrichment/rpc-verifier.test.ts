@@ -67,3 +67,14 @@ test("transport error => fail-closed (null), never thrown", async () => {
   const v = verifierFor(async () => { throw new Error("rpc timeout"); });
   assert.equal(await v({ chain: "ETHEREUM", address: WALLET, contract: TOKEN }), null);
 });
+
+test("a balance answer shorter than one word is UNVERIFIED, never read as a number", async () => {
+  const v = verifierFor([{ success: true, returnData: "0x01" }, { success: true, returnData: word(0n) }]);
+  assert.equal(await v({ chain: "ETHEREUM", address: WALLET, contract: TOKEN }), null);
+});
+
+test("a decimals answer shorter than one word falls back to 18, like a failed call", async () => {
+  const v = verifierFor([{ success: true, returnData: word(1000000000000000000n) }, { success: true, returnData: "0x06" }]);
+  const r = await v({ chain: "ETHEREUM", address: WALLET, contract: TOKEN });
+  assert.equal(r?.balance, 1);
+});

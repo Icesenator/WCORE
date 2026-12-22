@@ -431,7 +431,10 @@ export async function getEvmWalletAssets(
     const addr = String(ct).trim().toLowerCase();
     if (!addr || requestedStatus.has(addr)) continue;
     const unsupported = !/^0x[0-9a-f]{40}$/.test(addr) || SKIP_NATIVE_PRECOMPILES.has(addr);
-    requestedStatus.set(addr, { contract: addr, status: "unknown", reason: unsupported ? "unsupported_contract" : "not_read" });
+    requestedStatus.set(addr, {
+      contract: addr, status: "unknown", reason: unsupported ? "unsupported_contract" : "not_read",
+      ...(seenContracts.get(addr)?.nonFungible ? { nonFungible: true as const } : {}),
+    });
   }
   const recordRequested = (contract: string, balance: number, reliable: boolean, reason: string) => {
     const entry = requestedStatus.get(contract.toLowerCase());
@@ -679,6 +682,12 @@ export async function getEvmWalletAssets(
 
   const balancesMs = Date.now() - balancesStart;
 
+  // Is « No tokens found » ever wrong? The balances just read on chain are the reference (counts only).
+  if (errors.some((error) => error.startsWith("explorer API No tokens found"))) {
+    const held = withBalances.filter(({ known, stale }) => !known.balanceSelector && !stale.balanceStale).length;
+    console.log(`[explorer-check] ${key} explorer says empty, tokens held: ${held}`);
+  }
+
   // Phase 3: Price tokens (GT bulk pre-fetch + per-token cascade in groups)
   const pricingStart = Date.now();
 
@@ -731,7 +740,7 @@ export async function getEvmWalletAssets(
     const priced = await Promise.all(group.map(({ known, balance }) =>
       priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase())),
     ));
-    tokens.push(...priced.map((token, j) => ({ ...token, ...group[j]!.stale })));
+    tokens.push(...priced.map((token, j) => ({ ...token, ...group[j]!.stale, ...(group[j]!.known.nonFungible ? { nonFungible: true } : {}) })));
   }
   const pricingMs = Date.now() - pricingStart;
 

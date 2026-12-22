@@ -7,6 +7,8 @@ export interface DiscoveredToken {
   decimals: number;
   source?: "registry" | "logs" | "indexer";
   logoUrl?: string;
+  /** The explorer declares an ERC-721 or ERC-1155 contract without decimals. */
+  nonFungible?: true;
   defi?: PositionMetadata;
   // Optional asset identity used for pricing and display when `contract` is a
   // protocol call target (for example Compound V3 Comet collateral reads).

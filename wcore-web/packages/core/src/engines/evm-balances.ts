@@ -175,6 +175,9 @@ export function isAbiWord(value: string): boolean {
   return /^0x[0-9a-fA-F]{64,}$/.test(String(value).trim());
 }
 
+/** The contract itself cannot answer: a revert, or an Arbitrum Stylus program that is not active (any more). */
+const CONTRACT_REFUSAL = /revert|\bProgram(NeedsUpgrade|NotActivated|Expired)\b/;
+
 export async function readErc20Balance(
   dispatcher: RpcDispatcher,
   rpc: EvmRpc,
@@ -239,15 +242,15 @@ export async function readErc20Balance(
 
   const decision = resolveBalance(votes);
 
-  // Check if ALL RPCs reverted → flag as non-ERC20 for future scans
-  const allReverted = res.attempts.length > 0 && res.attempts.every((a) => {
-    if (a.ok) return false;
-    const msg = String(a.error ?? "");
-    return msg.includes("revert") || msg.includes("reverted");
-  });
-  if (allReverted && cache) {
+  // Every node refused → flag as non-ERC20 for future scans, for every wallet.
+  const refusals = res.attempts.filter((a) => !a.ok && CONTRACT_REFUSAL.test(String(a.error ?? ""))).length;
+  const allRefused = refusals > 0 && refusals === res.attempts.length;
+  // A silent node says nothing about the contract: the strict majority that confirms a balance also confirms a
+  // refusal, when no node and no cache gives any balance. Never flagged: the next scan asks again.
+  const mostRefused = decision.reason === "no_votes" && refusals * 2 > res.attempts.length;
+  if (cache && (allRefused || mostRefused)) {
     const skipKey = erc20SkipCacheKey(chainKey, contract, customSelector, customSelectorExtraArgs);
-    cache.set(skipKey, { reason: "non-erc20" }, 24 * 60 * 60 * 1000).catch(() => {});
+    if (allRefused) cache.set(skipKey, { reason: "non-erc20" }, 24 * 60 * 60 * 1000).catch(() => {});
     return { decision: { raw: 0n, source: "none", confidence: 0, degraded: false, reason: "non_erc20_revert", votes }, skipped: true };
   }
 

@@ -157,12 +157,16 @@ export interface GsheetScanResult {
    * delai depasse). Le classeur ne retire un ancien jeton que sur "zero".
    */
   requestedTokens?: GsheetRequestedToken[];
+  /** Absent when no node gave its latest block. A halted chain is not degraded: its balances are final. */
+  chainHead?: import("@wcore/core").ChainHead;
 }
 
 export interface GsheetRequestedToken {
   contract: string;
   status: "held" | "zero" | "unknown";
   reason?: string;
+  /** Unreadable, but this response would not list it even with a balance: the sheet can drop its line. */
+  filteredBy?: "nft";
 }
 
 const REQUESTED_STATUSES = new Set(["held", "zero", "unknown"]);
@@ -170,7 +174,7 @@ const REQUESTED_STATUSES = new Set(["held", "zero", "unknown"]);
 /**
  * Contrat de reponse : une entree par jeton demande. Un jeton present dans la reponse finale
  * est "held" ; un statut du coeur absent ou invalide devient "unknown" (jamais "zero" par
- * defaut). Un moteur qui ne fournit aucun statut (non EVM) n'a d'entree que pour les jetons
+ * defaut). Un moteur qui ne fournit aucun statut (Cosmos, TON…) n'a d'entree que pour les jetons
  * presents : le classeur garde alors son comportement anterieur pour les autres.
  */
 export function buildGsheetRequestedTokens(
@@ -185,11 +189,14 @@ export function buildGsheetRequestedTokens(
   const coreProvided = Array.isArray(coreStatuses);
   if (coreProvided) {
     for (const entry of coreStatuses as unknown[]) {
-      const e = entry as { contract?: unknown; status?: unknown; reason?: unknown } | null;
+      const e = entry as { contract?: unknown; status?: unknown; reason?: unknown; nonFungible?: unknown } | null;
       const contract = typeof e?.contract === "string" ? e.contract.trim().toLowerCase() : "";
       if (!contract) continue;
       const status = typeof e?.status === "string" && REQUESTED_STATUSES.has(e.status) ? e.status as GsheetRequestedToken["status"] : "unknown";
-      core.set(contract, { contract, status, ...(typeof e?.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}) });
+      core.set(contract, {
+        contract, status, ...(typeof e?.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}),
+        ...(status === "unknown" && e?.nonFungible === true ? { filteredBy: "nft" as const } : {}),
+      });
     }
   }
   const out: GsheetRequestedToken[] = [];
@@ -212,11 +219,19 @@ export function buildGsheetRequestedTokens(
   return out;
 }
 
+/** For the log: how many tokens per status, with the reason only when it is one of our own plain codes. */
+function countRequestedStatuses(tokens: GsheetRequestedToken[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const { status, reason, filteredBy } of tokens) {
+    const key = (reason === undefined ? status : `${status}:${/^[a-z_]{1,40}$/.test(reason) ? reason : "other"}`) + (filteredBy ? `:${filteredBy}` : "");
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+}
+
 function presentScanContracts(result: { tokens?: unknown }): string[] {
   const tokens = Array.isArray(result.tokens) ? result.tokens : [];
-  return tokens
-    .map((t) => (t && typeof t === "object" && typeof (t as { contract?: unknown }).contract === "string") ? (t as { contract: string }).contract : "")
-    .filter(Boolean);
+  return tokens.map(gsheetTokenId).filter(Boolean);
 }
 
 export interface GsheetStockPortfolioRow {
@@ -534,6 +549,8 @@ function roundMoney(value: number): number {
 function isNonPortfolioGsheetToken(token: unknown, protectedContracts?: Set<string>): boolean {
   const id = gsheetTokenId(token).toLowerCase();
   if (id && protectedContracts?.has(id)) return false;
+  // Same mark, same outcome as an unreadable one: filteredBy promises that it would not be listed.
+  if ((token as { nonFungible?: unknown } | null)?.nonFungible === true) return true;
 
   const standard = ["type", "tokenType", "standard", "interface", "assetType"]
     .map((key) => tokenStringField(token, key).toLowerCase())
@@ -759,6 +776,8 @@ async function defaultChainbaseProvider(address: string): Promise<DefaultChainba
 async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain: string, customTokens: string[] = [], scamEnrichment?: GsheetScamEnrichment, heldContracts: string[] = []): Promise<GsheetScanResult> {
   const core = await import("@wcore/core");
   let nonFungibleFiltered = 0;
+  let pricedNonFungibleFiltered = 0;
+  const pricedNonFungibleContracts: string[] = [];
   let noMarketFiltered = 0;
   const filteredSymbols = new Set<string>();
   const blockedContracts = new Set<string>();
@@ -814,6 +833,11 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     const id = gsheetTokenId(token).toLowerCase();
     if (isNonPortfolioGsheetToken(token)) {
       nonFungibleFiltered++;
+      const { nonFungible } = token as { nonFungible?: unknown };
+      if (nonFungible === true && ((tokenNumberField(token, "priceEur") ?? 0) > 0 || (tokenNumberField(token, "valueEur") ?? 0) > 0)) {
+        pricedNonFungibleFiltered++;
+        if (id && pricedNonFungibleContracts.length < 20) pricedNonFungibleContracts.push(id);
+      }
       const symbol = tokenStringField(token, "symbol");
       if (symbol) filteredSymbols.add(symbol);
       return false;
@@ -941,6 +965,9 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     ? { ...(result.cacheStats as Record<string, unknown>) }
     : {};
   if (nonFungibleFiltered > 0) cacheStats.nonFungibleFiltered = nonFungibleFiltered;
+  if (pricedNonFungibleFiltered > 0) cacheStats.pricedNonFungibleFiltered = pricedNonFungibleFiltered;
+  // Answer only, never logged: the sheet names the token whose value left the total.
+  if (pricedNonFungibleContracts.length > 0) cacheStats.pricedNonFungibleContracts = pricedNonFungibleContracts;
   if (noMarketFiltered > 0) {
     cacheStats.noMarketFiltered = noMarketFiltered;
     cacheStats.noMarketSymbols = noMarketSymbols;
@@ -1132,6 +1159,7 @@ async function defaultScanRunner(
   signal?: AbortSignal,
 ): Promise<GsheetScanResult> {
   const { core, chain } = resolvedChain ?? await resolveGsheetScanChain(input.chain);
+  const chainHeadRead = core.readChainHead(chain.key, { signal });
   const fxRate = await core.getEurUsdRate();
   const pricingCache = cache ? new core.RedisPricingCache(cache) : undefined;
   const assets = await core.getWalletAssets(input.address, input.chain, {
@@ -1144,9 +1172,11 @@ async function defaultScanRunner(
     signal,
   });
   const errors = Array.isArray(assets.errors) ? assets.errors.map(String) : [];
+  const chainHead = await chainHeadRead;
 
   return {
     ok: true,
+    ...(chainHead ? { chainHead } : {}),
     chain: String(assets.chain || input.chain).toUpperCase(),
     chainName: String(assets.chainName || chain.name || input.chain),
     vm: String(chain.vm || ""),
@@ -1335,6 +1365,7 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
       // left without price and value is sent as unknown (null), never as 0: the sheet merges a
       // degraded scan into its cache, and a 0 there would overwrite the value it already knows.
       const out = priceRepairFailed ? withUnknownValueForUnpricedTokens(injected) : injected;
+      const requestedTokens = buildGsheetRequestedTokens(parsed.input.customTokens, result.requestedTokens, presentScanContracts(out as { tokens?: unknown }));
       // Phase timings: the GSheet custom function that consumes this route dies
       // at 30s, so a slow phase here freezes a whole chain tab (incident
       // 2026-09-03). Keep this observable in production.
@@ -1346,13 +1377,15 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
         repairMs,
         sanitizeMs,
         ...(phases ? { nativeMs: phases.nativeMs, nativeReadMs: phases.nativeReadMs, nativePriceMs: phases.nativePriceMs, discoveryMs: phases.discoveryMs, balancesMs: phases.balancesMs, pricingMs: phases.pricingMs } : {}),
+        ...(requestedTokens ? { requested: countRequestedStatuses(requestedTokens) } : {}),
+        ...(result.chainHead?.halted ? { chainHalted: true } : {}),
+        pricedNonFungibleFiltered: (sanitized.cacheStats as Record<string, unknown> | undefined)?.pricedNonFungibleFiltered,
       }, "gsheet scan timing");
       // The sheet only shows the first error of a degraded scan; keep a closed-list summary here.
       const scanned = out as { degraded?: boolean; errors?: unknown[] };
       if (scanned.degraded && scanned.errors?.length) {
         app.log.info({ chain: parsed.input.chain, errorCount: scanned.errors.length, errors: summarizeScanErrors(scanned.errors) }, "gsheet scan degraded");
       }
-      const requestedTokens = buildGsheetRequestedTokens(parsed.input.customTokens, result.requestedTokens, presentScanContracts(out as { tokens?: unknown }));
       return requestedTokens ? { ...out, requestedTokens } : out;
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);

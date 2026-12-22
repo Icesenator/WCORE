@@ -78,6 +78,17 @@ export async function confirmGtBatchPrices(
   return confirmed;
 }
 
+type PoolQuote = { price: number; reserve: number; volume: number };
+
+// Deepest pool first; then the most traded and the lowest price, so the order of the answer never matters.
+function isDeeper(a: PoolQuote, b: PoolQuote | null): boolean {
+  if (!b || a.reserve !== b.reserve) return !b || a.reserve > b.reserve;
+  return a.volume !== b.volume ? a.volume > b.volume : a.price < b.price;
+}
+
+/** What the pools say: `price` is null when a traded pool contradicts the deepest one. */
+type PoolsPrice = { price: number | null; traded: boolean };
+
 export class GeckoTerminalPriceSource implements TokenPriceSource {
   private readonly throttle: GtThrottle;
   private static lastCallMs = 0;
@@ -146,28 +157,38 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       const try2 = this.checkThrottle() ? await this.tryToken(token, contract) : null;
       const try2Price = try2 && isPositiveFinite(try2.priceUsd) ? try2.priceUsd : null;
       const identity = { ...(try2?.symbol ? { symbol: try2.symbol } : {}), ...(try2?.name ? { name: try2.name } : {}) };
+      const agreed = isPositiveFinite(try1) && try2Price != null && gtPricesAgree(try1, try2Price);
+      // Both endpoints can agree on the price of a pool nobody trades (CYBER on Cyber: $0.2299 against
+      // $0.1475 on its traded pool). Pools are read only when GeckoTerminal reports no volume at all, and
+      // only a traded pool replaces the price: unreadable or untraded pools leave it as it was.
+      let confirmed = true;
+      if (try2?.untraded && (agreed || !isPositiveFinite(try1))) {
+        const pools = this.checkThrottle() ? await this.tryPools(net, contract).catch(() => null) : null;
+        if (pools?.traded) return { priceUsd: pools.price, source: "gt", ...identity, ...(pools.price == null ? { reason: "gt_untraded_price" } : {}) };
+        confirmed = pools != null;
+      }
       if (isPositiveFinite(try1)) {
-        if (try2Price != null && gtPricesAgree(try1, try2Price)) {
-          await this.cache?.setMarker(gtConfirmMarkerKey(net, contract), GT_OK, MARKER_TTL_MS);
+        if (agreed) {
+          if (confirmed) await this.cache?.setMarker(gtConfirmMarkerKey(net, contract), GT_OK, MARKER_TTL_MS);
           return { priceUsd: try1, source: "gt-batch", ...identity };
         }
         // The simple price can come from a drained pool (IJN: $0.000214 simple vs
         // $0.0000046 on its only real pool): unconfirmed, only the deepest pool above
         // the liquidity floor may price the token, otherwise it stays unpriced.
-        const pooled = this.checkThrottle() ? await this.tryPools(net, contract) : null;
+        const pooled = this.checkThrottle() ? (await this.tryPools(net, contract))?.price : null;
         if (isPositiveFinite(pooled)) return { priceUsd: pooled, source: "gt", ...identity };
         // Observability: a /tokens call that never answered (429, non-2xx, local throttle)
         // is not evidence of disagreement. Same outcome (unpriced), distinct reason.
         return { priceUsd: null, source: "gt", reason: try2Price == null ? "gt_confirm_unavailable" : "gt_simple_unconfirmed" };
       }
-      if (try2 && try2Price != null) return try2;
+      if (try2Price != null) return { priceUsd: try2Price, source: "gt", ...identity };
       if (try2?.marker === NEED_TRY3) {
         await this.cache?.setMarker(gtMarkerKey(token), NEED_TRY3);
       }
     }
 
     if (this.checkThrottle()) {
-      const try3 = await this.tryPools(net, contract);
+      const try3 = (await this.tryPools(net, contract))?.price;
       if (isPositiveFinite(try3)) return { priceUsd: try3, source: "gt" };
     }
     return { priceUsd: null, source: "gt", marker: NEED_TRY3, reason: "try3_no_price" };
@@ -183,22 +204,25 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     return isPositiveFinite(price) ? price : null;
   }
 
-  private async tryToken(token: PricingToken, contract: string): Promise<SourcePrice | null> {
+  private async tryToken(token: PricingToken, contract: string): Promise<(SourcePrice & { untraded?: boolean }) | null> {
     const net = gtNetwork(token.chain);
     const url = `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${contract}`;
     await GeckoTerminalPriceSource.paceCall();
     const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      data?: { attributes?: { price_usd?: string | number | null; token_price_usd?: string | number | null; symbol?: string; name?: string } };
+      data?: { attributes?: { price_usd?: string | number | null; token_price_usd?: string | number | null; symbol?: string; name?: string; volume_usd?: { h24?: string | number | null } } };
     };
     const attr = json.data?.attributes;
     const price = Number(attr?.price_usd ?? attr?.token_price_usd);
-    if (isPositiveFinite(price)) return { priceUsd: price, source: "gt", symbol: attr?.symbol, name: attr?.name };
+    const volume = attr?.volume_usd?.h24;
+    const untraded = volume != null && volume !== "" && Number(volume) === 0;
+    if (isPositiveFinite(price)) return { priceUsd: price, source: "gt", symbol: attr?.symbol, name: attr?.name, untraded };
     return { priceUsd: null, source: "gt", marker: NEED_TRY3, reason: "try2_no_price" };
   }
 
-  private async tryPools(net: string, contract: string): Promise<number | null> {
+  /** null: pools unreadable, or none above the liquidity floor. */
+  private async tryPools(net: string, contract: string): Promise<PoolsPrice | null> {
     const url = `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${contract}/pools?page=1`;
     await GeckoTerminalPriceSource.paceCall();
     const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
@@ -210,6 +234,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
           quote_token_price_usd?: string | number | null;
           token_price_usd?: string | number | null;
           reserve_in_usd?: string | number | null;
+          volume_usd?: { h24?: string | number | null };
         };
         relationships?: {
           base_token?: { data?: { id?: string } };
@@ -217,8 +242,8 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
         };
       }>;
     };
-    let bestPrice: number | null = null;
-    let bestReserve = -1;
+    let best: PoolQuote | null = null;
+    let traded: PoolQuote | null = null;
     for (const pool of json.data ?? []) {
       const attr = pool.attributes;
       if (!attr) continue;
@@ -235,11 +260,15 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       // dust reserves ($0.0001-1) report fabricated prices (e.g. sbFUSE on
       // Fuse ~$0.31 from a $0.00016 pool) and must be ignored.
       if (safeReserve < GT_MIN_POOL_RESERVE_USD) continue;
-      if (safeReserve > bestReserve) {
-        bestPrice = price;
-        bestReserve = safeReserve;
-      }
+      const h24 = Number(attr.volume_usd?.h24);
+      const quote: PoolQuote = { price, reserve: safeReserve, volume: isPositiveFinite(h24) ? h24 : 0 };
+      if (isDeeper(quote, best)) best = quote;
+      if (quote.volume > 0 && isDeeper(quote, traded)) traded = quote;
     }
-    return bestPrice;
+    // The reserve of a pool nobody trades is computed from its own stale price, so a pool traded in the
+    // last 24h is preferred. When both disagree neither is trusted: one tiny trade must not set a price.
+    if (!best) return null;
+    if (!traded) return { price: best.price, traded: false };
+    return { price: gtPricesAgree(traded.price, best.price) ? traded.price : null, traded: true };
   }
 }

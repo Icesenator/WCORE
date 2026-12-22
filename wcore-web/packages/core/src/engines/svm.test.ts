@@ -59,9 +59,9 @@ test("resolveSvmTokenIdentity safely replaces malformed current and canonical me
 // Minimal mock for RpcClient with call<T>() method
 function mockRpc(handlers: Record<string, unknown>) {
   return {
-    async call<T>(endpoint: string, method: string, __params?: unknown[]): Promise<T> {
-      const fn = handlers[method] as ((endpoint: string) => T | Promise<T>) | undefined;
-      if (fn) return fn(endpoint);
+    async call<T>(endpoint: string, method: string, params?: unknown[]): Promise<T> {
+      const fn = handlers[method] as ((endpoint: string, params?: unknown[]) => T | Promise<T>) | undefined;
+      if (fn) return fn(endpoint, params);
       throw new Error(`Unmocked RPC method: ${method}`);
     },
   };
@@ -287,6 +287,207 @@ test("getSvmWalletAssets negative cache returns [CACHED_EMPTY] on second empty s
   assert.ok(result2.errors.some(e => e.includes("[CACHED_EMPTY]")), "second scan should hit negative cache");
   assert.equal(result2.native.balance, 0);
   assert.equal(result2.tokens.length, 0);
+});
+
+test("getSvmWalletAssets reports token accounts left unread by an abort, and never caches them as empty", async () => {
+  const cache = new MemoryCacheStore();
+  const ctl = new AbortController();
+  const aborting = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => { ctl.abort(); throw new Error("This operation was aborted"); },
+  });
+  const cut = await getSvmWalletAssets(OWNER, "solana", { rpc: aborting as never, sources: nullSources, fxRate: 1, cache, signal: ctl.signal });
+  assert.ok(cut.errors.some((e) => e.startsWith("token accounts: no data")), "the unread accounts are reported");
+
+  const live = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => ({
+      value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1", tokenAmount: { amount: "5000000", decimals: 6 } } } } } }],
+    }),
+  });
+  const next = await getSvmWalletAssets(OWNER, "solana", { rpc: live as never, sources: nullSources, fxRate: 1, cache });
+  assert.equal(next.tokens.some((t) => t.balance > 0), true, "the next read sees the token");
+});
+
+const HELD_MINT = "9zDVnLvyHeldMintMintMintMintMintMintMintMin1";
+const SOLD_MINT = "9zDVnLvySoLdMintMintMintMintMintMintMintMin1";
+const heldAccounts = () => ({
+  value: [
+    { pubkey: "a", account: { data: { parsed: { info: { mint: HELD_MINT, tokenAmount: { amount: "5000000", decimals: 6 } } } } } },
+    { pubkey: "b", account: { data: { parsed: { info: { mint: SOLD_MINT, tokenAmount: { amount: "0", decimals: 6 } } } } } },
+  ],
+});
+const statusesOf = (assets: { requestedTokens?: Array<{ contract: string; status: string }> }) =>
+  Object.fromEntries((assets.requestedTokens ?? []).map((t) => [t.contract, t.status]));
+
+test("getSvmWalletAssets gives every requested token a status: held, or zero after a complete read", async () => {
+  const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: heldAccounts });
+  const absent = "9zDVnLvyAbsentMintMintMintMintMintMintMintM1";
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: [HELD_MINT.toLowerCase(), SOLD_MINT, absent, SOLD_MINT],
+  });
+  assert.deepEqual(statusesOf(result), { [HELD_MINT.toLowerCase()]: "held", [SOLD_MINT]: "zero", [absent]: "zero" });
+
+  const none = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1 });
+  assert.equal(none.requestedTokens, undefined, "nothing requested, nothing reported");
+});
+
+test("getSvmWalletAssets never says zero when one of the two token programs was not read", async () => {
+  let calls = 0;
+  const rpc = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => { if (++calls % 2 === 0) throw new Error("HTTP 429"); return heldAccounts(); },
+  });
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: [HELD_MINT, SOLD_MINT] });
+  assert.ok(result.errors.some((e) => e.includes("TOKEN-2022 skipped")));
+  assert.deepEqual(statusesOf(result), { [HELD_MINT]: "held", [SOLD_MINT]: "unknown" });
+});
+
+// A closed wallet: the list operator returns nothing, the other operators are asked mint by mint.
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const accountOf = (mint: string, amount: string) => ({ pubkey: "x", account: { data: { parsed: { info: { mint, tokenAmount: { amount, decimals: 6 } } } } } });
+async function readClosedWallet(second: (mint: string, endpoint: string) => unknown, customTokens = [USDC], cache?: MemoryCacheStore) {
+  const asked: Array<{ mint: string; host: string }> = [];
+  const rpc = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: (endpoint: string, params: unknown[]) => {
+      const { mint } = params[1] as { mint?: string };
+      const host = new URL(endpoint).hostname;
+      if (!mint) {
+        if (!host.endsWith("solana.com")) throw new Error("HTTP 403"); // as the other operators do
+        return { value: [] };
+      }
+      asked.push({ mint, host });
+      return second(mint, endpoint);
+    },
+  });
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens, cache });
+  return { result, asked };
+}
+
+test("getSvmWalletAssets says zero on an empty list once another operator finds no account for the mint", async () => {
+  const { result, asked } = await readClosedWallet(() => ({ value: [] }));
+  assert.deepEqual(result.requestedTokens, [{ contract: USDC, status: "zero" }]);
+  assert.deepEqual(result.errors.filter((e) => e.startsWith("token accounts") || e.startsWith("[DEGRADED]")), []);
+  assert.equal(asked.length, 1);
+  assert.ok(!asked[0]!.host.endsWith("solana.com"), "the operator that served the list cannot confirm it");
+  assert.deepEqual(statusesOf((await readClosedWallet(() => ({ value: [accountOf(USDC, "0")] }))).result), { [USDC]: "zero" });
+});
+
+test("getSvmWalletAssets keeps a token unknown when the confirmation is refused or cannot tell", async () => {
+  const cases: Array<[string, () => unknown]> = [
+    ["refused by the node", () => { throw new Error("RPC error -32010: refused"); }],
+    ["no list", () => ({})],
+    ["account not decoded", () => ({ value: [{ pubkey: "x", account: { data: ["AAAA", "base64"] } }] })],
+    ["account without an amount", () => ({ value: [{ pubkey: "x", account: { data: { parsed: { info: { mint: USDC } } } } }] })],
+    ["account of another mint", () => ({ value: [accountOf(SOLD_MINT, "0")] })],
+  ];
+  for (const [label, second] of cases) {
+    const { result } = await readClosedWallet(second);
+    assert.deepEqual(result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "empty_uncorroborated" }], label);
+  }
+});
+
+test("getSvmWalletAssets leaves an operator alone once it limits, forbids or stalls", async () => {
+  const mints = [USDC, HELD_MINT, SOLD_MINT, "HyU5k4ZKMkLNnbuZDAGvwxTXbxubAcdJNYcotAre2fBL", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"];
+  for (const message of ["HTTP 429", "HTTP 403", "This operation was aborted"]) {
+    const { result, asked } = await readClosedWallet(() => { throw new Error(message); }, mints);
+    assert.ok(result.requestedTokens!.every((t) => t.status === "unknown"), message);
+    for (const host of new Set(asked.map((a) => a.host))) {
+      assert.ok(asked.filter((a) => a.host === host).length <= 4, `${message}: ${host} is not asked past the first group`);
+    }
+  }
+});
+
+test("getSvmWalletAssets reports a disagreement when another operator still sees the token in any account", async () => {
+  const { result } = await readClosedWallet(() => ({ value: [accountOf(USDC, "0"), accountOf(USDC, "5000000")] }));
+  assert.deepEqual(result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "sources_disagree" }]);
+  assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] token accounts:")), "the read is degraded");
+});
+
+test("getSvmWalletAssets asks again at every read: an earlier confirmation proves nothing about a token received since", async () => {
+  const cache = new MemoryCacheStore();
+  assert.deepEqual(statusesOf((await readClosedWallet(() => ({ value: [] }), [USDC], cache)).result), { [USDC]: "zero" });
+  const received = await readClosedWallet(() => ({ value: [accountOf(USDC, "5000000")] }), [USDC], cache);
+  assert.deepEqual(received.result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "sources_disagree" }]);
+  const refused = await readClosedWallet(() => { throw new Error("RPC error -32010: refused"); }, [USDC], cache);
+  assert.deepEqual(refused.result.requestedTokens, [{ contract: USDC, status: "unknown", reason: "empty_uncorroborated" }]);
+});
+
+test("getSvmWalletAssets asks a refused mint again within the same read, so an emptied wallet is confirmed as a whole", async () => {
+  const mints = [USDC, HELD_MINT, SOLD_MINT];
+  const tries = new Map<string, number>();
+  const { result } = await readClosedWallet((mint, endpoint) => {
+    const n = (tries.get(endpoint + mint) ?? 0) + 1;
+    tries.set(endpoint + mint, n);
+    if (n < 5) throw new Error("RPC error -32010: refused");
+    return { value: [] };
+  }, mints);
+  assert.deepEqual(statusesOf(result), Object.fromEntries(mints.map((mint) => [mint, "zero"])));
+
+  const { asked } = await readClosedWallet(() => { throw new Error("RPC error -32010: refused"); }, mints);
+  const perOperator = asked.filter((a) => a.mint === USDC && a.host === asked[0]!.host).length;
+  assert.equal(perOperator, 6, "the number of tries is bounded");
+});
+
+test("getSvmWalletAssets says zero only for the mints confirmed in this read", async () => {
+  const { result } = await readClosedWallet((mint) => { if (mint === SOLD_MINT) throw new Error("RPC error -32010: refused"); return { value: [] }; }, [USDC, SOLD_MINT]);
+  assert.deepEqual(statusesOf(result), { [USDC]: "zero", [SOLD_MINT]: "unknown" });
+});
+
+test("getSvmWalletAssets keeps the empty cache for requests that hold no Solana mint", async () => {
+  const cache = new MemoryCacheStore();
+  let accountReads = 0;
+  const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => { accountReads++; return { value: [] }; } });
+  const opts = { rpc: rpc as never, sources: nullSources, fxRate: 1, cache, customTokens: ["0x0000000000000000000000000000000000000001"] };
+  await getSvmWalletAssets(OWNER, "solana", opts);
+  const readsBefore = accountReads;
+  const second = await getSvmWalletAssets(OWNER, "solana", opts);
+  assert.equal(accountReads, readsBefore, "the second read is served from the empty cache");
+  assert.ok(second.errors.some((e) => e.startsWith("[CACHED_EMPTY]")));
+});
+
+test("getSvmWalletAssets reads a wallet live when tokens are requested, even right after an empty read", async () => {
+  const cache = new MemoryCacheStore();
+  let accounts: () => unknown = () => ({ value: [] });
+  const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => accounts() });
+  await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, cache });
+  accounts = heldAccounts;
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, cache, customTokens: [HELD_MINT] });
+  assert.deepEqual(statusesOf(result), { [HELD_MINT]: "held" });
+});
+
+test("getSvmWalletAssets reports an answer without a list, or an account it cannot decode", async () => {
+  const answers: Array<[string, unknown]> = [
+    ["no list", {}],
+    ["undecoded account", { value: [{ pubkey: "acct", account: { data: ["AAAA", "base64"] } }] }],
+    ["account without an amount", { value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1" } } } } }] }],
+    ["account with a null amount", { value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1", tokenAmount: { amount: null } } } } } }] }],
+    ["account with an empty amount", { value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1", tokenAmount: { amount: "" } } } } } }] }],
+  ];
+  for (const [label, answer] of answers) {
+    const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => answer });
+    const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1 });
+    assert.ok(result.errors.some((e) => e.startsWith("token accounts:")), label);
+  }
+});
+
+test("getSvmWalletAssets never caches as empty a wallet whose only token could not be read", async () => {
+  const MINT = "8yDVnLvyUnreadableMintMintMintMintMintMint12";
+  resetSvmMetaCacheForTests();
+  const cache = new MemoryCacheStore();
+  const rpc = mockRpc({
+    getAccountInfo: () => { throw new Error("RPC error"); },
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => ({
+      value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: MINT, tokenAmount: { amount: "25" } } } } } }],
+    }),
+  });
+  for (const read of ["first", "second"]) {
+    const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, cache });
+    assert.ok(result.errors.some((e) => e.includes("decimals unavailable")), `${read} read reports the unreadable token`);
+    assert.ok(!result.errors.some((e) => e.includes("[CACHED_EMPTY]")), `${read} read is a live one`);
+  }
 });
 
 test("getSvmWalletAssets native balance uses cached fallback when consensus fails", async () => {
@@ -704,4 +905,127 @@ test("getSvmWalletAssets keeps a single unit that is not proven to be an NFT", a
 
     assert.ok(result.tokens.some((t) => t.mint === MINT), `kept with supply ${supply}`);
   }
+});
+
+const SOLANA_RPC = "https://api.mainnet.solana.com";
+const SOLANA_RPC_ALIAS = "https://api.mainnet-beta.solana.com";
+const NO_PRICE_SOURCES: PricingSourceSet = {
+  defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => 20 },
+  dexscreener: { getTokenPriceUsd: async () => null },
+  geckoterminal: { getTokenPriceUsd: async () => null },
+  coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null },
+  jupiter: { getTokenPriceUsd: async () => 1.5 },
+  onchainV3: { getTokenPriceUsd: async () => null },
+};
+const ONE_TOKEN = {
+  value: [{
+    pubkey: "AToken123",
+    account: { data: { parsed: { info: { mint: MOCK_MINT, tokenAmount: { amount: "1000000", decimals: 9 } } } } },
+  }],
+};
+
+test("Solana token accounts: a rate-limited host falls through to the second one, without the hosts that refuse the method", async () => {
+  const asked: string[] = [];
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: mockRpc({
+      getBalance: () => ({ value: 1_000_000_000 }),
+      getTokenAccountsByOwner: (endpoint: string) => {
+        asked.push(endpoint);
+        if (endpoint === SOLANA_RPC) throw new Error("HTTP 429");
+        if (endpoint === SOLANA_RPC_ALIAS) return ONE_TOKEN;
+        throw new Error("HTTP 403");
+      },
+    }) as never,
+    sources: NO_PRICE_SOURCES,
+    fxRate: 1,
+    cache: new MemoryCacheStore(),
+  });
+
+  assert.ok(result.tokens.some((token) => token.mint === MOCK_MINT));
+  assert.ok(!result.errors.some((error) => error.includes("token accounts")), result.errors.join(" | "));
+  assert.deepEqual([...new Set(asked)], [SOLANA_RPC, SOLANA_RPC_ALIAS]);
+});
+
+test("Solana native balance: the two hosts of the Solana Foundation are not a majority on their own", async () => {
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: mockRpc({
+      getBalance: (endpoint: string) => {
+        if (endpoint.endsWith(".solana.com")) return { value: 0 };
+        throw new Error("HTTP 503");
+      },
+      getTokenAccountsByOwner: () => ({ value: [] }),
+    }) as never,
+    sources: NO_PRICE_SOURCES,
+    fxRate: 1,
+    cache: new MemoryCacheStore(),
+  });
+
+  assert.ok(result.errors.some((error) => error.includes("no consensus")), result.errors.join(" | "));
+});
+
+test("Solana token accounts: two empty answers from the same operator do not erase a positive cache", async () => {
+  const cache = new MemoryCacheStore();
+  const options = { sources: NO_PRICE_SOURCES, fxRate: 1, cache };
+  await getSvmWalletAssets(OWNER, "solana", {
+    ...options,
+    rpc: mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => ONE_TOKEN }) as never,
+  });
+
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    ...options,
+    rpc: mockRpc({
+      getBalance: () => ({ value: 0 }),
+      getTokenAccountsByOwner: (endpoint: string) => {
+        if (endpoint.endsWith(".solana.com")) return { value: [] };
+        throw new Error("HTTP 403");
+      },
+    }) as never,
+  });
+
+  assert.ok(result.tokens.some((token) => token.mint === MOCK_MINT));
+  assert.ok(result.errors.some((error) => error.includes("empty live response uncorroborated")));
+});
+
+test("Solana token accounts: a total failure says why each host failed, without naming it", async () => {
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: mockRpc({
+      getBalance: () => ({ value: 1_000_000_000 }),
+      getTokenAccountsByOwner: (endpoint: string) => {
+        if (endpoint === SOLANA_RPC) throw new Error("HTTP 429");
+        if (endpoint === SOLANA_RPC_ALIAS) throw new Error("This operation was aborted");
+        throw new Error("RPC error -32010: secret-detail https://rpc.example/key");
+      },
+    }) as never,
+    sources: NO_PRICE_SOURCES,
+    fxRate: 1,
+    cache: new MemoryCacheStore(),
+  });
+
+  const failure = result.errors.find((error) => error.startsWith("token accounts: no data from any RPC endpoint"));
+  assert.equal(failure, "token accounts: no data from any RPC endpoint (429, timeout, error, error)");
+});
+
+test("Solana NFTs: mint facts do not spend the quota of the hosts that serve token accounts", async () => {
+  const asked: string[] = [];
+  const nfts = Array.from({ length: 60 }, (_, i) => ({
+    pubkey: `Account${i}`,
+    account: { data: { parsed: { info: { mint: `NftMint${i}`.padEnd(32, "x"), tokenAmount: { amount: "1", decimals: 0 } } } } },
+  }));
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: mockRpc({
+      getBalance: () => ({ value: 1_000_000_000 }),
+      getTokenAccountsByOwner: () => ({ value: nfts }),
+      getAccountInfo: (endpoint: string) => {
+        asked.push(endpoint);
+        if (endpoint === "https://solana.api.pocket.network") throw new Error("HTTP 503");
+        return { value: { data: { parsed: { info: { decimals: 0, supply: "1" } } } } };
+      },
+    }) as never,
+    sources: NO_PRICE_SOURCES,
+    fxRate: 1,
+    cache: new MemoryCacheStore(),
+  });
+
+  assert.equal(result.tokens.length, 0, "every NFT is left out, also when the first host asked is down");
+  assert.equal(asked.filter((endpoint) => endpoint.endsWith(".solana.com")).length, 0);
 });

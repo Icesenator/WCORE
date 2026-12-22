@@ -302,6 +302,78 @@ test("GeckoTerminal Try3 ignores pools below the liquidity floor", async () => {
   assert.equal(result?.marker, "NEED_TRY3");
 });
 
+// CYBER on Cyber (2026-12-22): /tokens answered 429, and the largest reported reserve was a pool nobody
+// trades, whose reserve is itself computed from its own price ($6.37 instead of $0.147).
+test("GeckoTerminal Try3 checks an untraded pool against the deepest one traded in the last 24h", async () => {
+  const pool = (price: string, reserve: string, h24?: string) => ({
+    attributes: { base_token_price_usd: price, reserve_in_usd: reserve, ...(h24 === undefined ? {} : { volume_usd: { h24 } }) },
+    relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
+  });
+  const read = async (pools: unknown[]) => (await new GeckoTerminalPriceSource(new MemoryPricingCache(), async (input) => {
+    const url = String(input);
+    if (url.includes("/pools")) return new Response(JSON.stringify({ data: pools }), { status: 200 });
+    if (url.includes("/simple/")) return new Response(JSON.stringify({ data: { attributes: { token_prices: { [CONTRACT]: "0.2299" } } } }), { status: 200 });
+    return new Response("", { status: 429 });
+  }).getTokenPriceUsd(token()) as { priceUsd: number | null }).priceUsd;
+  const cases: Array<[string, unknown[], number | null]> = [
+    ["close prices: the traded pool wins (WBTC on Soneium)", [pool("72693", "5631", "0.0"), pool("45793", "2525", "279")], 45793],
+    ["dead pool far from the traded one: no price (CYBER)", [pool("6.37", "8184", "0.0"), pool("0.1475", "217", "1.35")], null],
+    ["one tiny trade cannot impose its price", [pool("1", "1000000", "0"), pool("100", "50", "0.01")], null],
+    ["the deepest pool is the traded one", [pool("2", "500", "10"), pool("90", "100", "0")], 2],
+    ["no traded pool: the deepest one, as before", [pool("2", "500", "0"), pool("1", "100")], 2],
+    ["equal reserves: the order of the answer never matters", [pool("1", "1000", "0"), pool("1", "100", "5"), pool("4", "100", "5")], 1],
+    ["equal reserves: the most traded pool", [pool("1", "1000", "0"), pool("1", "100", "5"), pool("4", "100", "6")], null],
+    ["an unreadable volume is not a trade", [pool("2", "500", "0"), pool("1.5", "100", "Infinity"), pool("1.6", "90", "n/a")], 2],
+  ];
+  for (const [label, pools, expected] of cases) {
+    assert.equal(await read(pools), expected, label);
+    assert.equal(await read([...pools].reverse()), expected, `${label} (reversed)`);
+  }
+});
+
+// Same day, no 429 this time: both endpoints gave $0.2299, the price of an untraded pool, and agreed.
+test("GeckoTerminal lets a traded pool replace a price it reports itself as untraded", async () => {
+  const pool = (price: string, reserve: string, h24: string) => ({
+    attributes: { base_token_price_usd: price, reserve_in_usd: reserve, volume_usd: { h24 } },
+    relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
+  });
+  const dead = pool("0.2299", "1209", "0.0");
+  const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  const read = async (opts: { simple?: string | null; volume?: string | null; pools?: unknown[]; poolsFail?: () => Response }) => {
+    const cache = new MemoryPricingCache();
+    let poolCalls = 0;
+    const result = await new GeckoTerminalPriceSource(cache, async (input) => {
+      const url = String(input);
+      if (url.includes("/pools")) { poolCalls++; if (opts.poolsFail) return opts.poolsFail(); return opts.pools ? answer({ data: opts.pools }) : new Response("", { status: 429 }); }
+      if (url.includes("/simple/")) return opts.simple === null ? new Response("", { status: 429 }) : answer({ data: { attributes: { token_prices: { [CONTRACT]: opts.simple ?? "0.2299" } } } });
+      return answer({ data: { attributes: { price_usd: "0.2299", symbol: "CYBER", ...(opts.volume === undefined ? {} : { volume_usd: { h24: opts.volume } }) } } });
+    }).getTokenPriceUsd(token()) as { priceUsd: number | null };
+    return [result.priceUsd, await cache.getMarker(`GT_OK:base:${CONTRACT}`), poolCalls];
+  };
+
+  const live = [dead, pool("0.1475", "217", "1.35")];
+  assert.deepEqual(await read({ volume: "0.0", pools: live }), [0.1475, null, 1], "the traded pool wins, nothing is confirmed");
+  assert.deepEqual(await read({ volume: "0.0", pools: live, simple: null }), [0.1475, null, 1], "also when /simple did not answer");
+  const far = [dead, pool("0.01", "217", "1.35")];
+  assert.deepEqual(await read({ volume: "0.0", pools: far }), [null, null, 1], "too far apart: neither is trusted");
+  assert.deepEqual(await read({ volume: "0.0", pools: far, simple: null }), [null, null, 1]);
+
+  assert.deepEqual(await read({ volume: "0.0", pools: [dead] }), [0.2299, "GT_OK", 1], "no traded pool: same price as before");
+  assert.deepEqual(await read({ volume: "0.0" }), [0.2299, null, 1], "unreadable pools remove no price, and confirm nothing");
+  assert.deepEqual(await read({ volume: "0.0", simple: null }), [0.2299, null, 1]);
+  const failures: Array<() => Response> = [
+    () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); },
+    () => new Response("<html>", { status: 200 }),
+    () => answer({ data: {} }),
+  ];
+  for (const poolsFail of failures) for (const simple of [undefined, null]) {
+    assert.deepEqual(await read({ volume: "0.0", poolsFail, simple }), [0.2299, null, 1], "a failed pools call removes no price either");
+  }
+  for (const volume of ["12.5", null, undefined, "", "n/a"]) {
+    assert.deepEqual(await read({ volume, pools: live }), [0.2299, "GT_OK", 0], `volume ${volume}: no extra call`);
+  }
+});
+
 // IJN on Base (2026-10-29): simple token_price $0.000214 came from a drained v4 pool,
 // /tokens price_usd and the only real pool (IJN/WETH, $3.2k reserve) gave $0.0000046.
 function ijnFetch(simple: string | null, tokenPrice: string | null, pools: Array<{ price: string; reserve: string }>) {
@@ -381,10 +453,29 @@ test("Jupiter prices SVM mints through the live v3 endpoint", async () => {
   assert.match(seenUrl, /^https:\/\/lite-api\.jup\.ag\/price\/v3\?ids=/, "v2 is retired and answers 404");
 });
 
+test("CoinGecko refuses a price older than six hours, without a date, or dated in the future", async () => {
+  // 22/12/2026: PLS was served at a price 146 h old, 24 % off, as if it were fresh.
+  const now = Math.floor(Date.now() / 1000);
+  const ask = async (last_updated_at?: number) => {
+    let asked = "";
+    const source = new CoinGeckoPriceSource(fetchMock((url) => { asked = url; return { pulsechain: { usd: 0.0000038, last_updated_at } }; }));
+    const price = await source.getNativePriceUsd(token(), "pulsechain");
+    assert.match(asked, /include_last_updated_at=true/);
+    return price;
+  };
+  assert.deepEqual(await ask(now - 5 * 3600), { priceUsd: 0.0000038, source: "coingecko" });
+  assert.equal(await ask(now - 7 * 3600), null);
+  assert.equal(await ask(now - 146 * 3600), null);
+  assert.equal(await ask(undefined), null);
+  assert.equal(await ask(Date.now()), null, "milliseconds read as seconds");
+  assert.equal(await ask(now + 3600), null);
+  assert.ok(await ask(now + 60), "our clock may be a little late");
+});
+
 test("CoinGecko simple price parses a verified id", async () => {
   const source = new CoinGeckoPriceSource(
     fetchMock(() => ({
-      ethereum: { usd: 3500 },
+      ethereum: { usd: 3500, last_updated_at: Math.floor(Date.now() / 1000) },
     })),
   );
 

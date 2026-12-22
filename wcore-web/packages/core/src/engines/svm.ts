@@ -18,7 +18,7 @@ import {
   type PricingSourceSet,
   type PricingToken,
 } from "../pricing/index.js";
-import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases } from "./types.js";
+import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases, RequestedTokenStatus } from "./types.js";
 import type { WalletAssetPrice } from "./evm.js";
 import type { CacheStore } from "../cache/index.js";
 import { roundUnitPrice } from "../pricing/rounding.js";
@@ -167,6 +167,8 @@ export async function getSvmWalletAssets(
     deepScan?: boolean;
     intraScanCache?: IntraScanCache;
     forceRefresh?: boolean;
+    /** Mints the caller wants an explicit outcome for (requestedTokens). */
+    customTokens?: string[];
     /** Cancels the scan's outbound work; the caller's timeout stopped here before. */
     signal?: AbortSignal;
   } = {},
@@ -187,7 +189,9 @@ export async function getSvmWalletAssets(
   if (!opts.fxRate) throw new Error("FX rate required in opts (use getEurUsdRate from ./fx.js)");
   const fxRate: number = opts.fxRate;
   const errors: string[] = [];
-  const endpoint = endpoints[0]!;
+  // Mint facts are read from the end of the list: on Solana the first hosts are the only ones that
+  // serve token accounts, and one read per NFT would spend their quota.
+  const mintEndpoints = [...endpoints].reverse().slice(0, 2);
 
   const cache = opts.cache;
   const startTime = Date.now();
@@ -196,7 +200,10 @@ export async function getSvmWalletAssets(
   // v2: Liveness check — a single fast getBalance call (~200ms) verifies the
   // wallet is still empty before serving the cached result. This prevents
   // stale cache from blocking real assets indefinitely (no more prefix bumps).
-  const emptyCacheKey = cache && !opts.forceRefresh
+  // Callers send the same custom tokens to every chain: only a base58 mint (any case) is ours.
+  const requestedMints = [...new Set((opts.customTokens ?? []).map((mint) => String(mint).trim()))]
+    .filter((mint) => /^[1-9a-z]{32,44}$/i.test(mint));
+  const emptyCacheKey = cache && !opts.forceRefresh && requestedMints.length === 0
     ? cacheKey("emptyWalletV2", { chainKey: key.toLowerCase(), address })
     : undefined;
   if (cache && emptyCacheKey) {
@@ -254,6 +261,7 @@ export async function getSvmWalletAssets(
   }
 
   const tokens: SvmWalletToken[] = [];
+  const errorsBeforeAccounts = errors.length;
   const taResult = await readSvmTokenAccounts(rpc, endpoints, address, errors, opts.signal);
   let tokenAccounts = taResult.items;
   const taFailed = taResult.failed;
@@ -268,7 +276,8 @@ export async function getSvmWalletAssets(
     if (!taFailed && (!cachedPositive || livePositive)) {
       cache.set(taCacheKey, tokenAccounts, 86400_000).catch(() => {});
     } else if (!taFailed && cachedPositive) {
-      const remaining = endpoints.filter((endpoint) => endpoint !== taResult.endpoint);
+      // Another host of the same operator is the same source: it cannot confirm an empty answer.
+      const remaining = endpoints.filter((endpoint) => rpcOperator(endpoint) !== rpcOperator(taResult.endpoint!));
       const corroborationErrors: string[] = [];
       const corroboration = await readSvmTokenAccounts(rpc, remaining, address, corroborationErrors, opts.signal);
       const corroboratedEmpty = !corroboration.failed && !corroboration.items.some((account) => rawAmountToBigInt(account.amount) > 0n);
@@ -283,6 +292,23 @@ export async function getSvmWalletAssets(
       errors.push("[DEGRADED] token accounts: using cached fallback (RPC failed)");
     }
   }
+
+  // One outcome per requested mint. "zero" needs both token programs read in full: any error since
+  // the start of this read leaves an unseen mint "unknown". An entirely empty list also needs a
+  // second operator, mint by mint: without it a wallet could look emptied by one faulty answer.
+  const complete = errors.length === errorsBeforeAccounts;
+  const heldMints = new Set(tokenAccounts.filter((ta) => rawAmountToBigInt(ta.amount) > 0n).map((ta) => ta.mint.toLowerCase()));
+  const emptyCheck = complete && tokenAccounts.length === 0 && requestedMints.length > 0
+    ? await checkMintsElsewhere(rpc, [...endpoints].reverse().filter((e) => rpcOperator(e) !== rpcOperator(taResult.endpoint!)), address, requestedMints, opts.signal)
+    : undefined;
+  if (emptyCheck?.held.size) errors.push("[DEGRADED] token accounts: another operator still sees a requested token");
+  const requestedTokens: RequestedTokenStatus[] = requestedMints.map((contract) => {
+    if (heldMints.has(contract.toLowerCase())) return { contract, status: "held" };
+    if (!complete) return { contract, status: "unknown", reason: "accounts_incomplete" };
+    if (emptyCheck?.held.has(contract)) return { contract, status: "unknown", reason: "sources_disagree" };
+    if (emptyCheck && !emptyCheck.absent.has(contract)) return { contract, status: "unknown", reason: "empty_uncorroborated" };
+    return { contract, status: "zero" };
+  });
 
   // Enrich unknown tokens via Metaplex getAsset (try mainnet-beta RPC).
   // Market-only cache entries still retry Metaplex so a later canonical name can win.
@@ -315,7 +341,7 @@ export async function getSvmWalletAssets(
       const ta = tokenQueue[idx]!;
       const meta = tokenMeta.get(ta.mint) || _svmMetaCache.get(ta.mint);
       const metaDecimals = meta && meta.decimals > 0 ? meta.decimals : undefined;
-      const decimals = ta.decimals ?? metaDecimals ?? (await tryGetSvmMintInfo(rpc, endpoint, ta.mint, opts.signal))?.decimals ?? null;
+      const decimals = ta.decimals ?? metaDecimals ?? (await tryGetSvmMintInfo(rpc, mintEndpoints, ta.mint, opts.signal))?.decimals ?? null;
       if (decimals === null) {
         errors.push(`${ta.mint.slice(0, 8)}: decimals unavailable`);
         continue;
@@ -323,7 +349,7 @@ export async function getSvmWalletAssets(
       // 0 decimals is a value that was read, not a failed read. A single unit of a mint whose whole
       // supply is 1 is an NFT and is left out; without that proof the holding is kept (unpriced).
       if (decimals === 0 && rawAmountToBigInt(ta.amount) === 1n
-        && (await tryGetSvmMintInfo(rpc, endpoint, ta.mint, opts.signal))?.supply === "1") continue;
+        && (await tryGetSvmMintInfo(rpc, mintEndpoints, ta.mint, opts.signal))?.supply === "1") continue;
       const rawSymbol = meta?.symbol || ta.symbol || ta.mint.slice(0, 8);
       const rawName = meta?.name || rawSymbol;
       const { symbol, name } = resolveSvmTokenIdentity({
@@ -357,9 +383,9 @@ export async function getSvmWalletAssets(
   );
   const scanMs = Date.now() - startTime;
 
-  // Persist negative cache only when scan was clean and wallet truly empty.
-  if (cache && emptyCacheKey && native.balance === 0 && tokens.length === 0 &&
-      !errors.some((e) => e.includes("[DEGRADED]") || e.includes("failed") || e.includes("aborted") || e.includes("fetch") || e.includes("HTTP") || e.includes("no data"))) {
+  // Persist negative cache only when the scan had no error at all (same rule as EVM): the API
+  // reports a wallet served from this cache as a complete read.
+  if (cache && emptyCacheKey && native.balance === 0 && tokens.length === 0 && errors.length === 0) {
     const EMPTY_TTL_MS = 2 * 60 * 1000;
     await cache.set(emptyCacheKey, {
       chain: chain.key.toLowerCase(),
@@ -378,6 +404,7 @@ export async function getSvmWalletAssets(
     totalValueEur,
     scanMs,
     phases: { nativeMs, discoveryMs, balancesMs: 0, pricingMs },
+    ...(requestedTokens.length > 0 ? { requestedTokens } : {}),
   };
 }
 
@@ -460,23 +487,29 @@ async function readSvmTokenAccounts(
   errors: string[],
   signal?: AbortSignal,
 ): Promise<{ items: SvmTokenAccount[]; failed: boolean; endpoint?: string }> {
+  const reasons: string[] = [];
   for (const endpoint of endpoints) {
-    // Stop walking the endpoint list once the caller has given up.
-    if (signal?.aborted) return { items: [], failed: true };
-    const res = await tryReadTokenAccounts(rpc, endpoint, owner, TOKEN_PROGRAM_ID, signal);
-    if (res.failed) continue;
+    // Stop walking the endpoint list once the caller has given up; the error below still says so.
+    if (signal?.aborted) break;
+    const res = await tryReadTokenAccounts(rpc, endpoint, owner, { programId: TOKEN_PROGRAM_ID }, signal);
+    if (res.failed) {
+      reasons.push(res.reason ?? "error");
+      continue;
+    }
 
     // TOKEN-2022 is optional — most wallets have no Token-2022 accounts,
     // and some RPCs (e.g. publicnode) timeout on this call.
-    const res2022 = await tryReadTokenAccounts(rpc, endpoint, owner, TOKEN_2022_PROGRAM_ID, signal);
+    const res2022 = await tryReadTokenAccounts(rpc, endpoint, owner, { programId: TOKEN_2022_PROGRAM_ID }, signal);
     const items2022 = res2022.failed ? [] : res2022.items;
     if (res2022.failed) {
       errors.push(`token accounts: TOKEN-2022 skipped on ${endpoint.slice(0, 40)} (RPC failed)`);
     }
 
+    if (res.undecoded || res2022.undecoded) errors.push("token accounts: some accounts could not be decoded");
+
     return { items: [...res.items, ...items2022], failed: false, endpoint };
   }
-  errors.push("token accounts: no data from any RPC endpoint");
+  errors.push(`token accounts: no data from any RPC endpoint${reasons.length ? ` (${reasons.join(", ")})` : ""}`);
   return { items: [], failed: true };
 }
 
@@ -484,9 +517,9 @@ async function tryReadTokenAccounts(
   rpc: RpcClient,
   endpoint: string,
   owner: string,
-  programId: string,
+  filter: { programId: string } | { mint: string },
   signal?: AbortSignal,
-): Promise<{ items: SvmTokenAccount[]; failed: boolean }> {
+): Promise<{ items: SvmTokenAccount[]; failed: boolean; reason?: string; undecoded?: boolean }> {
   try {
     const res = await rpc.call<{
       value: Array<{
@@ -498,39 +531,100 @@ async function tryReadTokenAccounts(
     }>(
       endpoint,
       "getTokenAccountsByOwner",
-      [owner, { programId }, { encoding: "jsonParsed" }],
+      [owner, filter, { encoding: "jsonParsed" }],
       { timeoutMs: 5000, signal },
     );
+    if (!Array.isArray(res?.value)) return { items: [], failed: true, reason: "error" };
     const accounts: SvmTokenAccount[] = [];
-    for (const item of res.value ?? []) {
+    let undecoded = false;
+    for (const item of res.value) {
       const info = item.account?.data?.parsed?.info;
-      if (!info?.mint) continue;
-      const amount = String(info.tokenAmount?.amount ?? "0");
-      accounts.push({ mint: info.mint, amount, decimals: info.tokenAmount?.decimals ?? undefined, symbol: info.symbol || undefined });
+      if (!info?.mint || !/^\d+$/.test(String(info.tokenAmount?.amount))) { undecoded = true; continue; }
+      const amount = String(info.tokenAmount!.amount);
+      accounts.push({ mint: info.mint, amount, decimals: info.tokenAmount!.decimals ?? undefined, symbol: info.symbol || undefined });
     }
-    return { items: accounts, failed: false };
-  } catch { return { items: [], failed: true }; }
+    return { items: accounts, failed: false, undecoded };
+  } catch (err) { return { items: [], failed: true, reason: rpcFailureReason(err) }; }
+}
+
+const MAX_MINT_CHECKS = 20;
+// Measured on 2026-12-22: about half the reads are refused at random; 16 mints took 3 to 5 rounds, about one second.
+const MINT_CHECK_ROUNDS = 6;
+const MINT_CHECK_CONCURRENCY = 4;
+
+/**
+ * Asks operators other than the list's for every account this owner has for each mint, associated or
+ * not. They refuse the full list, and often this read too: a refused mint stays unproven. No answer
+ * is kept for a later read, since the token may have been received in between.
+ */
+async function checkMintsElsewhere(
+  rpc: RpcClient,
+  endpoints: string[],
+  owner: string,
+  mints: string[],
+  signal?: AbortSignal,
+): Promise<{ absent: Set<string>; held: Set<string> }> {
+  const absent = new Set<string>();
+  const held = new Set<string>();
+  const usable = new Set(endpoints);
+  let pending = mints.slice(0, MAX_MINT_CHECKS);
+  for (let round = 0; round < MINT_CHECK_ROUNDS; round++) {
+    for (const endpoint of endpoints) {
+      const asked = pending;
+      pending = [];
+      for (let i = 0; i < asked.length; i += MINT_CHECK_CONCURRENCY) {
+        const group = asked.slice(i, i + MINT_CHECK_CONCURRENCY);
+        if (signal?.aborted || !usable.has(endpoint)) { pending.push(...group); continue; }
+        await Promise.all(group.map(async (mint) => {
+          const res = await tryReadTokenAccounts(rpc, endpoint, owner, { mint }, signal);
+          if (res.failed || res.undecoded || res.items.some((account) => account.mint !== mint)) {
+            // A limit, a refusal by HTTP status or a timeout: this operator is left alone for this read.
+            if (res.reason && res.reason !== "error") usable.delete(endpoint);
+            pending.push(mint);
+          } else if (res.items.some((account) => rawAmountToBigInt(account.amount) > 0n)) {
+            held.add(mint);
+          } else {
+            absent.add(mint);
+          }
+        }));
+      }
+    }
+  }
+  return { absent, held };
+}
+
+/** HTTP status, "timeout" or "error": never the upstream text, which can carry a key or a URL. */
+function rpcFailureReason(err: unknown): string {
+  const message = err instanceof Error ? err.message : "";
+  return /^HTTP (\d{3})$/.exec(message)?.[1] ?? (/abort|timeout/i.test(message) ? "timeout" : "error");
+}
+
+function rpcOperator(endpoint: string): string {
+  return new URL(endpoint).hostname.split(".").slice(-2).join(".");
 }
 
 async function tryGetSvmMintInfo(
   rpc: RpcClient,
-  endpoint: string,
+  endpoints: string[],
   mint: string,
   signal?: AbortSignal,
 ): Promise<{ decimals?: number; supply?: string } | null> {
-  try {
-    const res = await rpc.call<{
-      value?: { data?: { parsed?: { info?: { decimals?: number; supply?: string } } } };
-    }>(
-      endpoint,
-      "getAccountInfo",
-      [mint, { encoding: "jsonParsed" }],
-      { timeoutMs: 3000, signal },
-    );
-    return res.value?.data?.parsed?.info ?? null;
-  } catch {
-    return null;
+  for (const endpoint of endpoints) {
+    if (signal?.aborted) return null;
+    try {
+      const res = await rpc.call<{
+        value?: { data?: { parsed?: { info?: { decimals?: number; supply?: string } } } };
+      }>(
+        endpoint,
+        "getAccountInfo",
+        [mint, { encoding: "jsonParsed" }],
+        { timeoutMs: 3000, signal },
+      );
+      const info = res.value?.data?.parsed?.info;
+      if (info) return info;
+    } catch { /* next host */ }
   }
+  return null;
 }
 
 async function priceSvmNative(

@@ -10,7 +10,7 @@ import { ScanJobParamsSchema, ScanRequestBodySchema, BatchScanRequestBodySchema 
 import { getScanResultCacheKey, scanResultCacheFor, getEngineCacheForScan, hasCachedValue, isRetriableNonEvmResult, shouldCacheAssets, calcCleanChainValue, runWithTimeout, chainCircuitOutcome, applyChainCircuitOutcome } from "./scan-utils.js";
 import { getPostgresScanJobQueue, jobPrincipal, type ScanJobProgress, type ScanJobQueue } from "./scan-job.js";
 import { SCAN_POLL_TOKEN_HEADER, scanPollToken, verifyScanPollToken } from "./scan-poll-token.js";
-import { classifyScanError, consumeScanBudget, isUnreachableScan, scanRequestCost } from "../server-helpers.js";
+import { classifyScanError, consumeScanBudget, hasDegradingErrors, isUnreachableScan, scanRequestCost } from "../server-helpers.js";
 import { apiConfig } from "../config.js";
 import { applyDeFiPositionMirrorsToWalletAssets, precomputeWCTStakeLockStatus } from "./gsheet.js";
 import { runEnrichmentDiagnostics } from "../integrations/portfolio-enrichment/scan-enrichment.js";
@@ -684,7 +684,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
           console.log(`[scan] ${chain}: ${tokens.length}/${chainScan.totals.pricedCount} tokens (with balance/priced), clean=${cleanValue.toFixed(2)}EUR, discovery=${phases.discoveryMs}ms, balances=${phases.balancesMs}ms, pricing=${phases.pricingMs}ms, scan=${(assets as { scanMs?: number }).scanMs ?? 0}ms`);
         }
         if (entry) {
-          entry.status = (scanErrors.length > 0 && tokens.length === 0) ? "error" : "done";
+          entry.status = (hasDegradingErrors(scanErrors) && tokens.length === 0) ? "error" : "done";
           entry.result = chainScan;
           entry.cleanValueEur = cleanValue;
         }

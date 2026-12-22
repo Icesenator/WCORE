@@ -2,6 +2,7 @@
 import type { CacheStore, WalletAssets } from "@wcore/core";
 import { linkAbortSignal } from "@wcore/core";
 import { cacheKey, isAtlasChainKey, type ChainScan } from "@wcore/shared";
+import { hasDegradingErrors } from "../server-helpers.js";
 
 export interface TimeoutHandle<T> {
   promise: Promise<T>;
@@ -25,7 +26,7 @@ export function chainCircuitOutcome(assets: {
   totalValueEur?: number | null;
   tokens?: unknown[] | null;
 }): "success" | "failure" | "degraded" {
-  const hasError = (assets.errors ?? []).length > 0;
+  const hasError = hasDegradingErrors(assets.errors);
   const hasValue = (assets.totalValueEur ?? 0) > 0 || (assets.tokens ?? []).length > 0;
   if (hasError) return hasValue ? "degraded" : "failure";
   return "success";

@@ -216,6 +216,64 @@ test("global token alias map routes Scroll lSTONE to STONE DefiLlama price", asy
   assert.deepEqual(calls, ["defillama:coingecko:stakestone-ether"]);
 });
 
+test("global token alias map routes CYBER on Cyber and Base to the CyberConnect DefiLlama price", async () => {
+  const contract = "0x14778860e937f509e651192a90589de711fb88a9";
+  for (const chainKey of ["CYBER", "BASE"]) {
+    const calls: string[] = [];
+    const sources = sourceSet({});
+    sources.defillama.getTokenPriceUsd = async (_token, llamaId) => {
+      calls.push(`defillama:${llamaId ?? "none"}`);
+      return 0.1474;
+    };
+    sources.geckoterminal.getTokenPriceUsd = async () => 6.37;
+
+    const result = await priceTokenCascade({
+      token: token({ key: `${chainKey.toLowerCase()}:${contract}`, contract, symbol: "CYBER", name: "CyberConnect", chain: { ...baseChain, key: chainKey } }),
+      fxRate,
+      cache: new MemoryPricingCache(),
+      sources,
+    });
+
+    assert.equal(result.priceUsd, 0.1474, chainKey);
+    assert.deepEqual(calls, ["defillama:coingecko:cyberconnect"]);
+  }
+});
+
+// Bulk GeckoTerminal prices are written straight to the cache: on 2026-12-22 both of its endpoints gave
+// CYBER $0.23 from an untraded pool, so they agreed with each other and hid the CyberConnect price.
+test("a mapped token asks for its real price before a cached GeckoTerminal price", async () => {
+  const contract = "0x14778860e937f509e651192a90589de711fb88a9";
+  const read = async (cachedSource: string, llamaPrice: number | null, symbolContract = contract) => {
+    const cache = new MemoryPricingCache();
+    const cacheKey = `cyber:${symbolContract}`;
+    await cache.setPrice(cacheKey, { priceEur: 0.215, ts: Date.now(), source: cachedSource, symbol: "CYBER" });
+    const calls: string[] = [];
+    const sources = sourceSet({});
+    sources.defillama.getTokenPriceUsd = async (_token, llamaId) => { calls.push(llamaId ?? "none"); return llamaPrice; };
+    sources.dexscreener.getTokenPriceUsd = async () => { calls.push("dexscreener"); return null; };
+    const result = await priceTokenCascade({
+      token: token({ key: cacheKey, contract: symbolContract, symbol: "CYBER", name: "CyberConnect", chain: { ...baseChain, key: "CYBER" } }),
+      fxRate, cache, sources,
+    });
+    return { result, calls, stored: await cache.getPrice(cacheKey) };
+  };
+
+  const mapped = await read("gt-batch", 0.1474);
+  assert.equal(mapped.result.priceUsd, 0.1474);
+  assert.equal(mapped.result.source, "llama-map");
+  assert.equal(mapped.stored?.source, "llama-map", "the next reads get the real price from the cache");
+  assert.deepEqual(mapped.calls, ["coingecko:cyberconnect"]);
+
+  assert.equal((await read("gt", 0.1474)).result.priceUsd, 0.1474, "the per-token GeckoTerminal price too");
+
+  const unavailable = await read("gt-batch", null);
+  assert.equal(unavailable.result.priceEur, 0.215, "without the real price the cached one still serves");
+  assert.deepEqual(unavailable.calls, ["coingecko:cyberconnect"]);
+
+  assert.deepEqual((await read("llama-batch", 0.1474)).calls, [], "other fresh cached prices are served as before");
+  assert.deepEqual((await read("gt-batch", 0.1474, "0x00000000000000000000000000000000000000aa")).calls, [], "tokens without a mapping too");
+});
+
 test("price cache is namespaced by chain key", async () => {
   const cache = new MemoryPricingCache();
   await cache.setPrice("base:0x1111111111111111111111111111111111111111", { priceEur: 9, ts: Date.now(), source: "cache" });

@@ -20,6 +20,8 @@ export interface GtHolderDistribution {
 
 export interface GtVerdict {
   available: boolean;
+  /** GT answered that it does not know the token, as opposed to « no answer ». */
+  unknown?: boolean;
   gtScore?: number; // 0-100 (GT Security Score)
   gtScoreDetails?: GtScoreDetails;
   gtVerified?: boolean;
@@ -96,6 +98,12 @@ function parseGtTokenInfo(payload: unknown): GtVerdict | null {
   };
 }
 
+async function readGtVerdict(res: Response): Promise<GtVerdict> {
+  if (res.status === 404) return { available: false, unknown: true };
+  if (!res.ok) return UNAVAILABLE();
+  return parseGtTokenInfo(await res.json()) ?? UNAVAILABLE();
+}
+
 export async function fetchGtVerdict(network: string, address: string, timeoutMs = 5_000): Promise<GtVerdict> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -104,8 +112,7 @@ export async function fetchGtVerdict(network: string, address: string, timeoutMs
       signal: ctrl.signal,
       headers: { accept: "application/json" },
     });
-    if (!res.ok) return UNAVAILABLE();
-    return parseGtTokenInfo(await res.json()) ?? UNAVAILABLE();
+    return await readGtVerdict(res);
   } catch {
     return UNAVAILABLE();
   } finally {
@@ -125,6 +132,7 @@ const GT_BACKOFF_MAX_MS = 4_000;
 // with a 30d TTL, so the backlog drains progressively).
 const GT_TIME_BUDGET_MS = 6_000;
 
+/** null: still rate-limited after the last retry the time left allows. */
 async function fetchGtVerdictWithRetry(
   network: string,
   address: string,
@@ -132,29 +140,36 @@ async function fetchGtVerdictWithRetry(
   maxRetries: number,
   backoffBaseMs: number,
   backoffMaxMs: number,
-): Promise<GtVerdict> {
+  deadline: number,
+): Promise<GtVerdict | null> {
+  const timeLeft = (): number => Math.min(timeoutMs, deadline - Date.now());
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    const timer = setTimeout(() => ctrl.abort(), timeLeft());
     try {
       const res = await fetch(`https://api.geckoterminal.com/api/v2/networks/${network}/tokens/${address.toLowerCase()}/info`, {
         signal: ctrl.signal,
         headers: { accept: "application/json" },
       });
-      if (res.status === 429 && attempt < maxRetries - 1) {
+      if (res.status === 429) {
         const backoff = Math.min(backoffBaseMs * 2 ** attempt, backoffMaxMs);
+        if (attempt === maxRetries - 1 || Date.now() + backoff >= deadline) return null;
         await new Promise((r) => setTimeout(r, backoff));
         continue;
       }
-      if (!res.ok) return UNAVAILABLE();
-      return parseGtTokenInfo(await res.json()) ?? UNAVAILABLE();
+      return await readGtVerdict(res);
     } catch {
-      return fetchGtVerdict(network, address, timeoutMs);
+      return timeLeft() > 0 ? fetchGtVerdict(network, address, timeLeft()) : UNAVAILABLE();
     } finally {
       clearTimeout(timer);
     }
   }
-  return UNAVAILABLE();
+  return null;
+}
+
+/** `failed`: the addresses asked for and left without an answer; a spent quota says nothing of them. */
+export interface GtFetchResult extends Map<string, GtVerdict> {
+  failed: Set<string>;
 }
 
 export async function fetchGtVerdicts(
@@ -162,8 +177,9 @@ export async function fetchGtVerdicts(
   addresses: string[],
   timeoutMs = 5_000,
   retry: { maxRetries?: number; backoffBaseMs?: number; backoffMaxMs?: number; timeBudgetMs?: number } = {},
-): Promise<Map<string, GtVerdict>> {
-  const out = new Map<string, GtVerdict>();
+): Promise<GtFetchResult> {
+  const failed = new Set<string>();
+  const out: GtFetchResult = Object.assign(new Map<string, GtVerdict>(), { failed });
   const network = gtNetworkForChain(chainId);
   if (!network) {
     for (const a of addresses) out.set(a, UNAVAILABLE());
@@ -178,15 +194,19 @@ export async function fetchGtVerdicts(
   const backoffBaseMs = retry.backoffBaseMs ?? GT_BACKOFF_BASE_MS;
   const backoffMaxMs = retry.backoffMaxMs ?? GT_BACKOFF_MAX_MS;
   const timeBudgetMs = retry.timeBudgetMs ?? GT_TIME_BUDGET_MS;
-  const deadline = timeBudgetMs > 0 ? Date.now() + timeBudgetMs : 0;
+  const deadline = timeBudgetMs > 0 ? Date.now() + timeBudgetMs : Infinity;
+  let refused = false;
   for (const batch of chunk(addresses, 4)) {
     for (const addr of batch) {
-      if (deadline > 0 && out.size > 0 && Date.now() >= deadline) {
+      if (refused || Date.now() >= deadline) {
         out.set(addr.toLowerCase(), UNAVAILABLE());
         continue;
       }
-      const v = await fetchGtVerdictWithRetry(network, addr, timeoutMs, maxRetries, backoffBaseMs, backoffMaxMs);
-      out.set(addr.toLowerCase(), v);
+      const v = await fetchGtVerdictWithRetry(network, addr, timeoutMs, maxRetries, backoffBaseMs, backoffMaxMs, deadline);
+      // The quota is spent for every address: retrying each in turn cost 8.5 s at every scan (2026-12-22).
+      refused = v === null;
+      if (v && !v.available && !v.unknown) failed.add(addr.toLowerCase());
+      out.set(addr.toLowerCase(), v ?? UNAVAILABLE());
     }
   }
   return out;

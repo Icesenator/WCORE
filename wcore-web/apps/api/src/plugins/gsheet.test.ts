@@ -114,6 +114,37 @@ test("mapWithConcurrencyLimit bounds parallel work", async () => {
 describe("gsheetPlugin", () => {
   const noChainbaseStakingProvider = async () => ({ locked: 0, claimable: 0 });
 
+  test("a requested token carried by its mint is held, and one removed as non-fungible keeps the engine status", async () => {
+    const app = Fastify();
+    const held = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const card = "9zDVnLvyBadgeMintMintMintMintMintMintMintM1";
+    let engineStatuses: unknown = undefined;
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      chainbaseStakingProvider: noChainbaseStakingProvider,
+      scanRunner: async () => ({
+        ok: true, chain: "SOLANA", vm: "SVM",
+        native: { symbol: "SOL", balance: 0 },
+        tokens: [
+          { mint: held, symbol: "ODDCOIN", name: "Odd", balance: 5, decimals: 6, priceEur: 1, valueEur: 5 },
+          { mint: card, symbol: "CARD", name: "My card", balance: 2, decimals: 6, priceEur: 1, valueEur: 2 },
+        ],
+        errors: [], degraded: false, fxRate: 0.9,
+        ...(engineStatuses ? { requestedTokens: engineStatuses } : {}),
+      }),
+    } as never);
+    const ask = async () => (await app.inject({
+      method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+      payload: { address: held, chain: "SOLANA", customTokens: [held, card] },
+    })).json().requestedTokens;
+    assert.deepEqual(await ask(), [{ contract: held.toLowerCase(), status: "held" }], "no engine status: only what is present");
+    engineStatuses = [{ contract: held, status: "held" }, { contract: card, status: "held" }];
+    assert.deepEqual(await ask(), [
+      { contract: held.toLowerCase(), status: "held" },
+      { contract: card.toLowerCase(), status: "held" },
+    ]);
+  });
+
   test("returns 401 without token", async () => {
     const app = Fastify();
     await app.register(gsheetPlugin, { token: "secret" });
@@ -540,6 +571,13 @@ describe("gsheetPlugin", () => {
     assert.equal(hasDegradingErrors(["AAA price: NO_PRICE"]), false, "a lone price gap stays benign");
   });
 
+  test("a wallet re-read as empty from the short cache is not degraded, unless something else failed", async () => {
+    const { hasDegradingErrors } = await import("../server-helpers.js");
+    assert.equal(hasDegradingErrors(["[CACHED_EMPTY] wallet/chain has no assets (liveness verified)"]), false);
+    assert.equal(hasDegradingErrors(["[CACHED_EMPTY] wallet/chain has no assets within TTL"]), false);
+    assert.equal(hasDegradingErrors(["[CACHED_EMPTY] wallet/chain has no assets within TTL", "explorer HTTP 402 for BASE"]), true);
+  });
+
   test("marks every requested token unknown when the scan itself fails", async () => {
     const app = Fastify();
     await app.register(gsheetPlugin, {
@@ -820,6 +858,128 @@ describe("gsheetPlugin", () => {
     assert.deepEqual(body.tokens.map((t: { symbol: string }) => t.symbol), ["KEEP"]);
     assert.equal(body.totalValueEur, 13.85);
     assert.equal(body.cacheStats.nonFungibleFiltered, 1);
+    await app.close();
+  });
+
+  test("passes the time of the chain's last block on, without calling a halted chain degraded", async () => {
+    const scan = async (chainHead?: unknown) => {
+      const lines: Array<Record<string, unknown>> = [];
+      const app = Fastify({ logger: { level: "info", stream: { write: (line: string) => { lines.push(JSON.parse(line)); } } } });
+      await app.register(gsheetPlugin, {
+        token: "secret",
+        scanRunner: async () => ({
+          ok: true, chain: "ZETACHAIN", vm: "EVM", native: { symbol: "ZETA", balance: 3 }, tokens: [], errors: [], degraded: false, fxRate: 0.9,
+          ...(chainHead ? { chainHead } : {}),
+        }),
+      } as never);
+      const body = (await app.inject({
+        method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+        payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "ZETACHAIN" },
+      })).json();
+      await app.close();
+      return { body, timing: lines.find((line) => line.msg === "gsheet scan timing") };
+    };
+    const halted = await scan({ lastBlockAt: "2026-12-10T04:57:44.000Z", halted: true });
+    assert.deepEqual(halted.body.chainHead, { lastBlockAt: "2026-12-10T04:57:44.000Z", halted: true });
+    assert.equal(halted.body.degraded, false);
+    assert.equal(halted.timing?.chainHalted, true);
+    const unread = await scan();
+    assert.equal("chainHead" in unread.body, false);
+    assert.equal(unread.timing && "chainHalted" in unread.timing, false);
+  });
+
+  test("tells the sheet when an unreadable requested token is an NFT, which is filtered even when read with a price", async () => {
+    const [dead, coin, read, plain] = ["1", "2", "3", "4"].map((digit) => "0x" + digit.repeat(40)) as [string, string, string, string];
+    const lines: Array<Record<string, unknown>> = [];
+    const app = Fastify({ logger: { level: "info", stream: { write: (line: string) => { lines.push(JSON.parse(line)); } } } });
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      scanRunner: async () => ({
+        ok: true, chain: "ARBITRUM_ONE", vm: "EVM", native: { symbol: "ETH", balance: 0 },
+        tokens: [
+          { contract: read, symbol: "RAIN", name: "Rainbows", balance: 1, decimals: 0, priceEur: 2, valueEur: 2, nonFungible: true },
+          { contract: plain, symbol: "PLAIN", name: "Plain", balance: 1, decimals: 0, priceEur: null, valueEur: null, nonFungible: true },
+        ],
+        errors: [], degraded: false, fxRate: 0.9,
+        requestedTokens: [
+          { contract: dead, status: "unknown", reason: "non_erc20_skip", nonFungible: true },
+          { contract: coin, status: "unknown", reason: "no_votes" },
+          { contract: read, status: "held", reason: "multicall", nonFungible: true },
+        ],
+      }),
+    } as never);
+    const body = (await app.inject({
+      method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+      payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "ARBITRUM_ONE", customTokens: [dead, coin, read] },
+    })).json();
+    assert.deepEqual(body.tokens, []);
+    assert.deepEqual(body.requestedTokens, [
+      { contract: dead, status: "unknown", reason: "non_erc20_skip", filteredBy: "nft" },
+      { contract: coin, status: "unknown", reason: "no_votes" },
+      { contract: read, status: "held", reason: "multicall" },
+    ]);
+    // A value never leaves the total without a trace: a count, in the answer and in the log, and the
+    // contracts in the answer only (the unpriced one is not listed).
+    assert.equal(body.cacheStats.pricedNonFungibleFiltered, 1);
+    assert.deepEqual(body.cacheStats.pricedNonFungibleContracts, [read]);
+    const timing = lines.find((line) => line.msg === "gsheet scan timing");
+    assert.equal(timing?.pricedNonFungibleFiltered, 1);
+    assert.ok(!JSON.stringify(lines).includes(read));
+    await app.close();
+  });
+
+  test("lists at most 20 priced NFTs in lower case, counts them all, and lists nothing when none was priced", async () => {
+    const nft = (i: number, priceEur: number | null) => ({
+      contract: "0xAB" + String(i).padStart(38, "0"), symbol: `NFT${i}`, name: `Nft ${i}`, balance: 1, decimals: 0, priceEur, valueEur: priceEur, nonFungible: true,
+    });
+    const scan = async (tokens: unknown[]) => {
+      const app = Fastify({ logger: false });
+      await app.register(gsheetPlugin, {
+        token: "secret",
+        scanRunner: async () => ({ ok: true, chain: "ZETACHAIN", vm: "EVM", native: { symbol: "ZETA", balance: 0 }, tokens, errors: [], degraded: false, fxRate: 0.9 }),
+      } as never);
+      const body = (await app.inject({
+        method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+        payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "ZETACHAIN" },
+      })).json();
+      await app.close();
+      return body.cacheStats;
+    };
+    const many = await scan(Array.from({ length: 25 }, (_, i) => nft(i, 2)));
+    assert.equal(many.pricedNonFungibleFiltered, 25);
+    assert.equal(many.pricedNonFungibleContracts.length, 20);
+    assert.equal(many.pricedNonFungibleContracts[0], "0xab" + "0".repeat(38));
+    const none = await scan([nft(1, null)]);
+    assert.equal(none.nonFungibleFiltered, 1);
+    assert.equal("pricedNonFungibleContracts" in none, false);
+  });
+
+  test("logs how many requested tokens got each status and reason, never the tokens nor the wallet", async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const app = Fastify({ logger: { level: "info", stream: { write: (line: string) => { lines.push(JSON.parse(line)); } } } });
+    const mints = ["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", "So11111111111111111111111111111111111111112", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"];
+    const address = "C6VMzMZSCCm9kyq2v1AmAYd2qccDJevHPXr7CFH3NJSY";
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      chainbaseStakingProvider: noChainbaseStakingProvider,
+      scanRunner: async (input) => ({
+        ok: true, chain: input.chain, chainName: "Solana", vm: "SVM", timestamp: "2026-12-22T12:00:00.000Z",
+        native: { symbol: "SOL", balance: 0, priceEur: null, valueEur: null },
+        tokens: [], totalValueEur: 0, errors: [], degraded: false, fxRate: 0.93, scanMs: 10,
+        requestedTokens: [
+          { contract: mints[0]!, status: "zero" },
+          { contract: mints[1]!, status: "unknown", reason: "empty_uncorroborated" },
+          { contract: mints[2]!, status: "unknown", reason: "empty_uncorroborated" },
+          { contract: mints[3]!, status: "unknown", reason: `failed for ${address}` },
+        ],
+      }),
+    });
+    const res = await app.inject({ method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" }, payload: { address, chain: "solana", customTokens: mints } });
+    assert.equal(res.statusCode, 200);
+    const timing = lines.find((line) => line.msg === "gsheet scan timing");
+    assert.deepEqual(timing?.requested, { zero: 1, "unknown:empty_uncorroborated": 2, "unknown:other": 1 });
+    const written = JSON.stringify(timing).toLowerCase();
+    for (const secret of [address, ...mints]) assert.ok(!written.includes(secret.toLowerCase()));
     await app.close();
   });
 

@@ -1205,6 +1205,71 @@ test("batch scan: an undecodable Multicall result is never cached as a fresh zer
   assert.equal((store.get(tokenKey) as { ts: number }).ts, tokenTs, "the cached zero keeps the date of its last real read");
 });
 
+test("batch scan: a token balance that was not read is reported, and never leads to an empty wallet", async () => {
+  const discovery: TokenDiscovery = {
+    async discoverTokensForWallet(): Promise<DiscoveredToken[]> {
+      return [{ contract: "0x1111111111111111111111111111111111111111", symbol: "TST", name: "Test Token", decimals: 18 }];
+    },
+  };
+  const dispatcher = {
+    async run(_endpoints: string[], op: (endpoint: string) => Promise<unknown>) {
+      let value: unknown;
+      try { value = await op("https://rpc1.example"); } catch (error) {
+        if ((error as Error).message === "boom") throw error; // the dispatcher itself fails
+        return { consensus: false, value: undefined, votes: 0, total: 1, attempts: [{ ok: false, error: "timeout", endpoint: "https://rpc1.example" }] };
+      }
+      const attempts = ["https://rpc1.example", "https://rpc2.example"].map((endpoint) => ({ ok: true, value, endpoint }));
+      return { consensus: true, value, votes: 2, total: 2, attempts };
+    },
+  };
+  // Multicall3 says success with a one-byte answer: it decodes to 0 but is not a balance.
+  const shortWord = "0x" + word("20") + word("1") + word("20") + word("1") + word("40") + word("1") + "00".padEnd(64, "0");
+  const cases: Array<[string, string, () => Promise<string>]> = [
+    ["short answer everywhere", "0x00000000000000000000000000000000000000b1", async () => "0x00"],
+    ["per-token read that throws", "0x00000000000000000000000000000000000000b2", async () => { throw new Error("boom"); }],
+  ];
+  for (const [label, wallet, ethCall] of cases) {
+    const rpc = {
+      async getBalance(): Promise<bigint> { return 0n; },
+      async blockNumber(): Promise<number> { return 20_000_000; },
+      async call(): Promise<string> { return shortWord; },
+      ethCall,
+    };
+    const cache = new MemoryCacheStore();
+    // GNOSIS: no other test of this file reads the block number cached here.
+    const read = async () => (await getEvmWalletsAssets([wallet], "GNOSIS", {
+      dispatcher: dispatcher as never, rpc: rpc as never, sources: makeNativeSources(null),
+      sharedPriceCache: new MemoryPricingCache(), tokenDiscovery: discovery, cache, fxRate: 1,
+    })).wallets[0]!.assets;
+    assert.ok((await read()).errors.some((e) => e.startsWith("[DEGRADED] TST balance unavailable")), label);
+    assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), `${label}: not proven empty`);
+  }
+});
+
+test("batch scan: a log range that could not be read is reported, and never leads to an empty wallet", async () => {
+  const dispatcher = {
+    async run(_endpoints: string[], op: (endpoint: string) => Promise<unknown>) {
+      try {
+        const value = await op("https://rpc1.example");
+        return { consensus: true, value, votes: 2, total: 2, attempts: ["https://rpc1.example", "https://rpc2.example"].map((endpoint) => ({ ok: true, value, endpoint })) };
+      } catch {
+        return { consensus: false, value: undefined, votes: 0, total: 1, attempts: [{ ok: false, error: "timeout", endpoint: "https://rpc1.example" }] };
+      }
+    },
+  };
+  const rpc = {
+    async getBalance(): Promise<bigint> { return 0n; },
+    async blockNumber(): Promise<number> { throw new Error("timeout"); },
+  };
+  const cache = new MemoryCacheStore();
+  const read = async () => (await getEvmWalletsAssets(["0x00000000000000000000000000000000000000b3"], "SCROLL", {
+    dispatcher: dispatcher as never, rpc: rpc as never, sources: makeNativeSources(null), sharedPriceCache: new MemoryPricingCache(),
+    tokenDiscovery: { discoverTokensForWallet: async () => [] }, cache, fxRate: 1,
+  })).wallets[0]!.assets;
+  assert.ok((await read()).errors.some((e) => e.startsWith("blockNumber unavailable")));
+  assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), "not proven empty");
+});
+
 test("readErc20Balance: confirmed zero overwrites positive token cache", async () => {
   const CONTRACT = "0x1111111111111111111111111111111111111111";
   const TOKEN_BALANCE_WEI = 1_000_000_000_000_000_000n;
@@ -1327,6 +1392,40 @@ test("readErc20Balance: non-ERC20 all-revert ÔåÆ token skipped", async () => 
   assert.equal(result.tokens.length, 0, "non-ERC20 token should be skipped");
   const skipKey = `meta:skip:base:${CONTRACT.toLowerCase()}`;
   assert.ok(store.has(skipKey), "skip cache should be written for non-ERC20");
+});
+
+test("readErc20Balance: a contract most nodes refuse is skipped, unless a balance is known", async () => {
+  const { readErc20Balance } = await import("./evm-balances.js");
+  const CONTRACT = "0x8888888888888888888888888888888888888888";
+  const revert = { ok: false, value: null, error: new Error("execution reverted") };
+  const timeout = { ok: false, value: null, error: new Error("timeout") };
+  const five = { ok: true, value: "0x" + "5".padStart(64, "0") };
+  const read = async (attempts: object[], cached?: object) => {
+    const store = new Map<string, unknown>();
+    if (cached) store.set(`token:base:${CONTRACT}:${OWNER}`, cached);
+    const dispatcher = { async run() { return { consensus: false, value: null, votes: 1, total: attempts.length, attempts }; } };
+    const res = await readErc20Balance(dispatcher as never, {} as never, [], CONTRACT, OWNER, "BASE", makeCacheStore(store));
+    return { skipped: res.skipped, degraded: res.decision.degraded, raw: res.decision.raw, marked: store.has(`meta:skip:base:${CONTRACT}`) };
+  };
+
+  // Two nodes say the contract has no such function, the third never answers: that used to stay a failure forever.
+  // The 24h mark hides the contract from every wallet, so it still takes every node.
+  assert.deepEqual(await read([revert, revert, timeout]), { skipped: true, degraded: false, raw: 0n, marked: false });
+  assert.deepEqual(await read([revert, revert, revert]), { skipped: true, degraded: false, raw: 0n, marked: true });
+  // Arbitrum Stylus contract nobody reactivated after an upgrade: the nodes never say « revert ».
+  const dormant = { ok: false, value: null, error: new Error("RPC error -32000: error ProgramNeedsUpgrade(2, 3)") };
+  const quota = { ok: false, value: null, error: new Error("RPC error -32001: You've reached the usage limit, please upgrade") };
+  assert.deepEqual(await read([dormant, quota, dormant]), { skipped: true, degraded: false, raw: 0n, marked: false });
+  assert.deepEqual(await read([dormant, dormant, dormant]), { skipped: true, degraded: false, raw: 0n, marked: true });
+  assert.deepEqual(await read([quota, quota, dormant]), { skipped: false, degraded: true, raw: 0n, marked: false }, "a node out of quota says nothing about the contract");
+  // A silent majority, one real balance or a recent one: never set aside.
+  assert.deepEqual(await read([revert, timeout, timeout]), { skipped: false, degraded: true, raw: 0n, marked: false });
+  assert.deepEqual(await read([revert, timeout]), { skipped: false, degraded: true, raw: 0n, marked: false });
+  assert.deepEqual(await read([revert, revert, five]), { skipped: false, degraded: false, raw: 5n, marked: false });
+  assert.deepEqual(
+    await read([revert, revert, timeout], { balance: "7", ts: Date.now(), source: "rpc", confidence: 0.9 }),
+    { skipped: false, degraded: true, raw: 7n, marked: false },
+  );
 });
 
 test("readErc20Balance: custom balanceSelector reads from non-standard contract", async () => {

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { CoinGeckoPriceSource } from "./coingecko.js";
 import { DefiLlamaPriceSource } from "./defillama.js";
 import { DexScreenerPriceSource } from "./dexscreener.js";
-import { GeckoTerminalPriceSource } from "./geckoterminal.js";
+import { GeckoTerminalPriceSource, confirmGtBatchPrices } from "./geckoterminal.js";
 import { JupiterPriceSource } from "./jupiter.js";
 import { RealTPriceSource } from "./realt.js";
 import { ZoraCoinPriceSource } from "./zora.js";
@@ -406,7 +406,7 @@ test("GeckoTerminal lets a traded pool replace a price it reports itself as untr
       if (url.includes("/simple/")) return opts.simple === null ? new Response("", { status: 429 }) : answer({ data: { attributes: { token_prices: { [CONTRACT]: opts.simple ?? "0.2299" } } } });
       return answer({ data: { attributes: { price_usd: "0.2299", symbol: "CYBER", ...(opts.volume === undefined ? {} : { volume_usd: { h24: opts.volume } }) } } });
     }).getTokenPriceUsd(token()) as { priceUsd: number | null };
-    return [result.priceUsd, await cache.getMarker(`GT_OK:base:${CONTRACT}`), poolCalls];
+    return [result.priceUsd, (await cache.getMarker(`GT_OK:base:${CONTRACT}`)) === "GT_OK" ? "GT_OK" : null, poolCalls];
   };
 
   const live = [dead, pool("0.1475", "217", "1.35")];
@@ -430,6 +430,49 @@ test("GeckoTerminal lets a traded pool replace a price it reports itself as untr
   for (const volume of ["12.5", null, undefined, "", "n/a"]) {
     assert.deepEqual(await read({ volume, pools: live }), [0.2299, "GT_OK", 0], `volume ${volume}: no extra call`);
   }
+});
+
+test("GeckoTerminal: its last word replaces the previous one, for the bulk path as during an outage", async () => {
+  const pool = (price: string, reserve: string, h24: string) => ({
+    attributes: { base_token_price_usd: price, reserve_in_usd: reserve, volume_usd: { h24 } },
+    relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
+  });
+  const quiet = [pool("2", "500", "0.0")];
+  const cache = new MemoryPricingCache();
+  let now: { simple: string | null | number; tokens: string | null | number; volume?: string; pools: unknown[] | number };
+  const source = new GeckoTerminalPriceSource(cache, async (input) => {
+    const url = String(input);
+    const answer = (value: unknown, body: unknown) =>
+      typeof value === "number" ? new Response("<html>", { status: value }) : new Response(JSON.stringify(body), { status: 200 });
+    if (url.includes("/pools")) return answer(now.pools, { data: now.pools });
+    if (url.includes("/simple/")) return answer(now.simple, { data: { attributes: { token_prices: now.simple === null ? {} : { [CONTRACT]: now.simple } } } });
+    return answer(now.tokens, { data: { attributes: { price_usd: now.tokens, volume_usd: { h24: now.volume ?? "5" } } } });
+  });
+  // [price of the reading, does the bulk path then serve the $2 of /simple]
+  const read = async (simple: string | null | number, tokens: string | null | number, pools: unknown[] | number = quiet, volume?: string) => {
+    now = { simple, tokens, pools, volume };
+    const price = (await source.getTokenPriceUsd(token()))?.priceUsd;
+    return [price, (await confirmGtBatchPrices("base", new Map([[CONTRACT, 2]]), null, cache)).size === 1];
+  };
+  const confirm = async () => assert.deepEqual(await read("2", "2"), [2, true]);
+
+  await confirm();
+  assert.deepEqual(await read("2", null), [null, false], "/tokens no longer prices the token: the bulk path must not either");
+  assert.deepEqual(await read(429, 429), [null, false], "nor an outage");
+  assert.deepEqual(await read(429, "2"), [2, false], "/tokens alone prices it again, which confirms nothing for /simple");
+  assert.deepEqual(await read(429, 429), [2, false], "but the refusal is over");
+
+  await confirm();
+  assert.deepEqual(await read("2", "9"), [null, false], "the two endpoints disagree");
+  assert.deepEqual(await read(429, 429), [2, false], "a disagreement is not a refusal");
+
+  await confirm();
+  assert.deepEqual(await read("2", "2", [pool("2", "500", "0.0"), pool("1.2", "217", "1.35")], "0.0"), [1.2, false], "a traded pool replaces the price");
+
+  await confirm();
+  assert.deepEqual(await read("2", 429), [2, true], "a silence of /tokens withdraws nothing");
+  assert.deepEqual(await read(429, 429), [2, true]);
+  assert.deepEqual(await read("2", "2", 429, "0.0"), [2, true], "nor do unreadable pools");
 });
 
 // IJN on Base (2026-10-29): simple token_price $0.000214 came from a drained v4 pool,
@@ -464,7 +507,7 @@ test("GeckoTerminal rejects a simple price diverging from /tokens and uses the d
   const result = await source.getTokenPriceUsd(token());
 
   assert.deepEqual(result, { priceUsd: 0.000004595024852, source: "gt", symbol: "IJN", name: "I Just Need" });
-  assert.equal(await cache.getMarker(`GT_OK:base:${CONTRACT}`), null, "a divergent token is never marked confirmed");
+  assert.notEqual(await cache.getMarker(`GT_OK:base:${CONTRACT}`), "GT_OK", "a divergent token is never marked confirmed");
 });
 
 test("GeckoTerminal leaves a divergent token unpriced when no pool clears the liquidity floor", async () => {

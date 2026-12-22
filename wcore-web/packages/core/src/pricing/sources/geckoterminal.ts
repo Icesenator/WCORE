@@ -1,4 +1,4 @@
-import { GT_OK, GT_REFUSAL_TTL_MS, MARKER_TTL_MS, NEED_TRY3 } from "../markers.js";
+import { GT_OK, GT_REFUSAL_TTL_MS, GT_UNCONFIRMED, MARKER_TTL_MS, NEED_TRY3 } from "../markers.js";
 import type { PricingCache, PricingToken, SourcePrice, SourcePriceLike, TokenPriceSource } from "../types.js";
 import { isPositiveFinite, normalizePriceKey } from "../types.js";
 import { gtConfirmMarkerKey, gtMarkerKey, gtNetwork } from "../markers.js";
@@ -161,18 +161,27 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       const try2Price = try2 && isPositiveFinite(try2.priceUsd) ? try2.priceUsd : null;
       const identity = { ...(try2?.symbol ? { symbol: try2.symbol } : {}), ...(try2?.name ? { name: try2.name } : {}) };
       const agreed = isPositiveFinite(try1) && try2Price != null && gtPricesAgree(try1, try2Price);
+      // Its last word replaces the previous one as soon as it answers: otherwise the bulk path would serve a
+      // price it no longer confirms, and an outage would bring back a refusal it has since lifted.
+      const lastWord = gtConfirmMarkerKey(net, contract);
+      unpriced = try2 ? try2Price == null : try1 === null;
+      if (unpriced) await this.cache?.setMarker(lastWord, NEED_TRY3, GT_REFUSAL_TTL_MS);
+      else if (try2 && !agreed) await this.cache?.setMarker(lastWord, GT_UNCONFIRMED, MARKER_TTL_MS);
       // Both endpoints can agree on the price of a pool nobody trades (CYBER on Cyber: $0.2299 against
       // $0.1475 on its traded pool). Pools are read only when GeckoTerminal reports no volume at all, and
       // only a traded pool replaces the price: unreadable or untraded pools leave it as it was.
       let confirmed = true;
       if (try2?.untraded && (agreed || !isPositiveFinite(try1))) {
         const pools = this.checkThrottle() ? await this.tryPools(net, contract).catch(() => null) : null;
-        if (pools?.traded) return { priceUsd: pools.price, source: "gt", ...identity, ...(pools.price == null ? { reason: "gt_untraded_price" } : {}) };
+        if (pools?.traded) {
+          if (agreed) await this.cache?.setMarker(lastWord, GT_UNCONFIRMED, MARKER_TTL_MS);
+          return { priceUsd: pools.price, source: "gt", ...identity, ...(pools.price == null ? { reason: "gt_untraded_price" } : {}) };
+        }
         confirmed = pools != null;
       }
       if (isPositiveFinite(try1)) {
         if (agreed) {
-          if (confirmed) await this.cache?.setMarker(gtConfirmMarkerKey(net, contract), GT_OK, MARKER_TTL_MS);
+          if (confirmed) await this.cache?.setMarker(lastWord, GT_OK, MARKER_TTL_MS);
           return { priceUsd: try1, source: "gt-batch", ...identity };
         }
         // The simple price can come from a drained pool (IJN: $0.000214 simple vs
@@ -191,10 +200,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       if (try2Price != null) return { priceUsd: try2Price, source: "gt", ...identity };
       refused = try2 != null;
       if (refused) await this.cache?.setMarker(gtMarkerKey(token), NEED_TRY3, MARKER_TTL_MS);
-      unpriced = refused || try1 === null;
-      const lastWord = gtConfirmMarkerKey(net, contract);
-      if (unpriced) await this.cache?.setMarker(lastWord, NEED_TRY3, GT_REFUSAL_TTL_MS);
-      else unpriced = (await this.cache?.getMarker(lastWord)) === NEED_TRY3;
+      if (!unpriced) unpriced = (await this.cache?.getMarker(lastWord)) === NEED_TRY3;
     }
 
     if (this.checkThrottle()) {

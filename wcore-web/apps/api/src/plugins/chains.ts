@@ -107,23 +107,34 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
   // One upstream refresh per chain at a time: the GM page asks for ~130 prices at once.
   const nativePriceInFlight = new Map<string, Promise<{ price: number; source: string } | null>>();
 
-  // The GM page asks for every chain at once: one DefiLlama call per chain timed out and left
-  // chains without a price. DefiLlama takes a list, so requests arriving together share one call.
-  let llamaBatch: { ids: Set<string>; coins: Promise<Record<string, { price: number }>> } | null = null;
-  const llamaPrice = (id: string) => {
-    if (!llamaBatch) {
-      const ids = new Set<string>();
-      const coins = new Promise<void>((resolve) => setTimeout(resolve, 50)).then(async () => {
-        llamaBatch = null;
-        const res = await fetch(`https://coins.llama.fi/prices/current/${[...ids].join(",")}?searchWidth=4h`, { signal: AbortSignal.timeout(5000) });
-        const data = await res.json() as { coins?: Record<string, { price: number }> };
-        return data.coins ?? {};
-      });
-      llamaBatch = { ids, coins };
-    }
-    llamaBatch.ids.add(id);
-    return llamaBatch.coins.then((coins) => coins[id]?.price);
+  // The GM page asks for every chain at once: one provider call per chain timed out and left
+  // chains without a price. Both providers take a list, so requests arriving together share one call.
+  const batchPrices = (load: (ids: string) => Promise<Record<string, number | undefined>>) => {
+    let batch: { ids: Set<string>; prices: Promise<Record<string, number | undefined>> } | null = null;
+    return (id: string) => {
+      if (!batch) {
+        const ids = new Set<string>();
+        const prices = new Promise<void>((resolve) => setTimeout(resolve, 50)).then(() => {
+          batch = null;
+          return load([...ids].join(","));
+        });
+        batch = { ids, prices };
+      }
+      batch.ids.add(id);
+      return batch.prices.then((prices) => prices[id]);
+    };
   };
+  const llamaPrice = batchPrices(async (ids) => {
+    const res = await fetch(`https://coins.llama.fi/prices/current/${ids}?searchWidth=4h`, { signal: AbortSignal.timeout(5000) });
+    const data = await res.json() as { coins?: Record<string, { price: number }> };
+    return Object.fromEntries(Object.entries(data.coins ?? {}).map(([id, coin]) => [id, coin.price]));
+  });
+  const geckoPrice = batchPrices(async (ids) => {
+    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd`, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json() as Record<string, { usd?: number }>;
+    return Object.fromEntries(Object.entries(data).map(([id, coin]) => [id, coin.usd]));
+  });
 
   app.get("/api/price/native", async (req, reply) => {
     reply.header("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
@@ -161,9 +172,7 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
         } catch (e) { console.error("native price defillama error:", (e as Error).message); }
       }
       try {
-        const cgRes = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${geckoId}&vs_currencies=usd`, { signal: AbortSignal.timeout(5000) });
-        const cgData = await cgRes.json() as Record<string, { usd?: number }>;
-        const price = cgData[geckoId]?.usd;
+        const price = await geckoPrice(geckoId);
         if (price) return persist(price, "coingecko");
       } catch (e) { console.error("native price coingecko error:", (e as Error).message); }
       return null;
@@ -183,6 +192,8 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
     // transient outage doesn't break the GM tip flow.
     const lastKnown = (await readCache()) ?? cached;
     if (lastKnown?.price) return { price: lastKnown.price, source: `${lastKnown.source}-cached` };
+    // An empty answer must not be cached: the GM button's retries would read it again for 60 s.
+    reply.header("Cache-Control", "no-store");
     return { price: null };
   });
 

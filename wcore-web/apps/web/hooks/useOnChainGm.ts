@@ -156,7 +156,8 @@ export function useOnChainGm(config: GmConfig) {
     let lastErr = `Native price unavailable for ${chainKey}`;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const res = await apiFetch(`${API_URL}/api/price/native?chain=${encodeURIComponent(chainKey)}`);
+        // A retry must not be served the same empty answer from the HTTP cache.
+        const res = await apiFetch(`${API_URL}/api/price/native?chain=${encodeURIComponent(chainKey)}`, attempt > 0 ? { cache: "no-store" } : undefined);
         if (res.ok) {
           const data = await res.json() as { price?: number };
           if (data.price && data.price > 0) return data.price;

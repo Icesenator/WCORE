@@ -205,3 +205,35 @@ test("the registry's native DefiLlama ids still fit in one call", async () => {
   const ids = new Set((chainList as ReadonlyArray<{ CHAIN?: { NATIVE_LLAMA_ID?: string } }>).map((c) => c.CHAIN?.NATIVE_LLAMA_ID).filter(Boolean));
   assert.ok(ids.size > 0 && ids.size <= 100, `${ids.size} ids`);
 });
+
+test("/api/price/native asks CoinGecko once for every chain when the DefiLlama batch fails", async () => {
+  // 22/12/2026: the DefiLlama batch timed out, then one CoinGecko call per chain left 81 chains without a price.
+  const { getChain } = await import("@wcore/core");
+  const chains = ["polygon", "ethereum", "bsc", "mantle"];
+  const { app } = await priceApp();
+  await withFetch(async (url) => {
+    if (url.includes("coins.llama.fi")) throw new Error("The operation was aborted due to timeout");
+    const ids = (new URL(url).searchParams.get("ids") ?? "").split(",");
+    return new Response(JSON.stringify(Object.fromEntries(ids.map((id) => [id, { usd: priceOf(id) }]))));
+  }, async (calls) => {
+    const all = await Promise.all(chains.map((c) => askPrice(app, c)));
+    assert.deepEqual(all.map((r) => r.price), chains.map((c) => priceOf(getChain(c.toUpperCase())!.CHAIN!.NATIVE_GECKO_ID!)));
+    assert.equal(calls.filter((u) => u.includes("coingecko.com")).length, 1);
+  });
+  await app.close();
+});
+
+test("/api/price/native never lets an empty answer be cached", async () => {
+  const { app } = await priceApp();
+  await withFetch(upstreamDown, async () => {
+    const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
+    assert.deepEqual(res.json(), { price: null });
+    assert.equal(res.headers["cache-control"], "no-store");
+  });
+  await withFetch(upstreamOk, async () => {
+    const res = await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" });
+    assert.equal(res.json().price, 3000);
+    assert.match(String(res.headers["cache-control"]), /max-age=60/);
+  });
+  await app.close();
+});

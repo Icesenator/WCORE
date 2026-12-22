@@ -16,9 +16,10 @@ const unauthorized = () => ({
 
 // Execute the real hook with local EIP-1193/API/React boundaries. No browser,
 // network, wallet profile, account access or signing is used by this harness.
-function harness(options: { sendError?: unknown; chainError?: unknown; chainId?: string; receipt?: unknown; receiptError?: unknown; receiptDelay?: number; noRaw?: boolean; wagmiConnected?: boolean; publicStatus?: string; switchError?: unknown; chainKey?: string; deployChain?: string } = {}) {
+function harness(options: { sendError?: unknown; chainError?: unknown; chainId?: string; receipt?: unknown; receiptError?: unknown; receiptDelay?: number; noRaw?: boolean; wagmiConnected?: boolean; publicStatus?: string; switchError?: unknown; chainKey?: string; deployChain?: string; prices?: Array<number | null> } = {}) {
   const states: unknown[] = [];
   const calls: string[] = [];
+  const priceCaches: Array<string | undefined> = [];
   let done = 0;
   let recorded = 0;
   let events = 0;
@@ -71,7 +72,11 @@ function harness(options: { sendError?: unknown; chainError?: unknown; chainId?:
     } }, 
     "@wcore/shared": { getFactory: () => ({ chainId: 8453 }), getFactoryAddress: () => "0xfactory" },
     "@/lib/gm-abi": { gmOnChainAbi: [], gmFactoryAbi: [] },
-    "@/lib/api": { getApiUrl: () => "", apiFetch: async (url: string) => {
+    "@/lib/api": { getApiUrl: () => "", apiFetch: async (url: string, init?: RequestInit) => {
+      if (options.prices && url.includes("/api/price/native")) {
+        priceCaches.push(init?.cache);
+        return { ok: true, json: async () => ({ price: options.prices![priceCaches.length - 1] ?? null }) };
+      }
       if (url.includes("/api/gm/random")) return { ok: true, json: async () => ({ chainKey: options.chainKey ?? "BASE", contractAddress: "0xcontract" }) };
       if (url.includes("/api/gm/onchain")) { recorded++; return { ok: true }; }
       throw new Error(`Unexpected API ${url}`);
@@ -103,8 +108,8 @@ function harness(options: { sendError?: unknown; chainError?: unknown; chainId?:
     ...clock, URLSearchParams, AbortSignal, console,
     window: { dispatchEvent: () => { events++; } }, CustomEvent: class {},
   });
-  const hook = exports.useOnChainGm({ chainKey: options.deployChain, walletAddress: "0xwallet", streak: 1, nativePriceMap: { base: 2000, superseed: 2000 } });
-  return { hook, states, calls, get done() { return done; }, get recorded() { return recorded; }, get events() { return events; }, allowRetry: () => { fail = undefined; receiptFail = undefined; receiptDelay = 0; } };
+  const hook = exports.useOnChainGm({ chainKey: options.deployChain, walletAddress: "0xwallet", streak: 1, nativePriceMap: options.prices ? undefined : { base: 2000, superseed: 2000 } });
+  return { hook, states, calls, priceCaches, get done() { return done; }, get recorded() { return recorded; }, get events() { return events; }, allowRetry: () => { fail = undefined; receiptFail = undefined; receiptDelay = 0; } };
 }
 
 describe("GM provider acceptance (synthetic EIP-1193)", () => {
@@ -124,6 +129,13 @@ describe("GM provider acceptance (synthetic EIP-1193)", () => {
       noPhantom(h);
     });
   }
+
+  test("an empty native price is asked again past the HTTP cache", async () => {
+    const h = harness({ prices: [null, 2000] });
+    await h.hook.sendGm();
+    assert.deepEqual(h.priceCaches, [undefined, "no-store"]);
+    assert.equal(h.done, 1);
+  });
 
   test("no raw provider and disconnected wagmi cannot request a transaction", async () => {
     const h = harness({ noRaw: true });

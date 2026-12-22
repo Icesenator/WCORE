@@ -93,13 +93,16 @@ export async function fetchGoPlusVerdicts(
 /** The first host that replies; null when none does (fail-graceful: no signal added, design §2.5). */
 async function askGoPlus(path: string, deadline: number, timeoutMs: number): Promise<{ code?: number } | null> {
   for (const host of ["api.gopluslabs.io", "api.gopluslabs.com"]) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), Math.max(1, Math.min(timeoutMs, deadline - Date.now())));
     try {
-      const signal = AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, deadline - Date.now())));
-      const res = await fetch(`https://${host}${path}`, { signal });
+      const res = await fetch(`https://${host}${path}`, { signal: ctrl.signal });
       if (res.status === 429) return { code: TOO_MANY_REQUESTS };
       if (res.ok) return await res.json() as { code?: number } | null;
     } catch {
       continue;
+    } finally {
+      clearTimeout(timer);
     }
   }
   return null;

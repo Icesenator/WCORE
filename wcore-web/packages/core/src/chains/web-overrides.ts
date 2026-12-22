@@ -37,5 +37,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, { RPC?: { ENDPOINTS?: 
     "https://solana-rpc.publicnode.com",
     "https://solana.api.pocket.network",
   ] } },
+  // 2026-12-22 : rpc.stable.xyz refuse au-delà de 1 024 blocs (-32000).
+  STABLE: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   ZKLINKNOVA: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
 };

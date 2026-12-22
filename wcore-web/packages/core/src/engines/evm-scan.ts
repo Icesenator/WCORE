@@ -679,6 +679,12 @@ export async function getEvmWalletAssets(
 
   const balancesMs = Date.now() - balancesStart;
 
+  // Is « No tokens found » ever wrong? The balances just read on chain are the reference (counts only).
+  if (errors.some((error) => error.startsWith("explorer API No tokens found"))) {
+    const held = withBalances.filter(({ known, stale }) => !known.balanceSelector && !stale.balanceStale).length;
+    console.log(`[explorer-check] ${key} explorer says empty, tokens held: ${held}`);
+  }
+
   // Phase 3: Price tokens (GT bulk pre-fetch + per-token cascade in groups)
   const pricingStart = Date.now();
 

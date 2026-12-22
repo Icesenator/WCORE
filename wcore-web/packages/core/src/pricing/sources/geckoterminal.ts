@@ -167,6 +167,10 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       unpriced = try2 ? try2Price == null : try1 === null;
       if (unpriced) await this.cache?.setMarker(lastWord, NEED_TRY3, GT_REFUSAL_TTL_MS);
       else if (try2 && !agreed) await this.cache?.setMarker(lastWord, GT_UNCONFIRMED, MARKER_TTL_MS);
+      // A quote that nothing confirms yet still ends a refusal. It withdraws nothing from an earlier GT_OK.
+      else if (isPositiveFinite(try1) && (await this.cache?.getMarker(lastWord)) === NEED_TRY3) {
+        await this.cache?.setMarker(lastWord, GT_UNCONFIRMED, MARKER_TTL_MS);
+      }
       // Both endpoints can agree on the price of a pool nobody trades (CYBER on Cyber: $0.2299 against
       // $0.1475 on its traded pool). Pools are read only when GeckoTerminal reports no volume at all, and
       // only a traded pool replaces the price: unreadable or untraded pools leave it as it was.

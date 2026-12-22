@@ -8,6 +8,7 @@ import { GeckoTerminalPriceSource, confirmGtBatchPrices } from "./geckoterminal.
 import { JupiterPriceSource } from "./jupiter.js";
 import { RealTPriceSource } from "./realt.js";
 import { ZoraCoinPriceSource } from "./zora.js";
+import { GT_OK, GT_UNCONFIRMED, NEED_TRY3, gtConfirmMarkerKey } from "../markers.js";
 import { MemoryPricingCache } from "../types.js";
 import type { PricingToken, SourcePrice } from "../types.js";
 import { MemoryCacheStore } from "../../cache/memory-cache.js";
@@ -469,10 +470,50 @@ test("GeckoTerminal: its last word replaces the previous one, for the bulk path 
   await confirm();
   assert.deepEqual(await read("2", "2", [pool("2", "500", "0.0"), pool("1.2", "217", "1.35")], "0.0"), [1.2, false], "a traded pool replaces the price");
 
+  assert.deepEqual(await read("2", null), [null, false]);
+  assert.deepEqual(await read("2", "2", 429, "0.0"), [2, false], "quoted again by both endpoints: unreadable pools do not keep the refusal");
+  assert.deepEqual(await read(429, 429), [2, false], "so an outage does not bring it back");
+
   await confirm();
   assert.deepEqual(await read("2", 429), [2, true], "a silence of /tokens withdraws nothing");
   assert.deepEqual(await read(429, 429), [2, true]);
   assert.deepEqual(await read("2", "2", 429, "0.0"), [2, true], "nor do unreadable pools");
+});
+
+test("GeckoTerminal: no combination of answers leaves an outdated last word behind", async () => {
+  // /tokens decides when it answers, /simple otherwise. A quote ends a refusal, a refusal replaces a quote,
+  // and only the silence of both endpoints leaves things as they were.
+  const key = gtConfirmMarkerKey("base", CONTRACT);
+  const pool = (price: string, h24: string) => ({
+    attributes: { base_token_price_usd: price, reserve_in_usd: "500", volume_usd: { h24 } },
+    relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
+  });
+  const silent = 429;
+  const cases = [null, NEED_TRY3, GT_OK, GT_UNCONFIRMED].flatMap((before) =>
+    ["2", null, silent].flatMap((simple) =>
+      ["2", "9", null, silent].flatMap((tokens) =>
+        ["5", "0.0"].flatMap((volume) =>
+          [[pool("2", "0.0")], [pool("1.2", "5")], silent].map((pools) => ({ before, simple, tokens, volume, pools }))))));
+  await Promise.all(cases.map(async ({ before, simple, tokens, volume, pools }) => {
+    const cache = new MemoryPricingCache();
+    if (before) await cache.setMarker(key, before, 60_000);
+    const answer = (value: unknown, body: unknown) => new Response(JSON.stringify(body), { status: value === silent ? 429 : 200 });
+    const source = new GeckoTerminalPriceSource(cache, async (input) => {
+      const url = String(input);
+      if (url.includes("/pools")) return answer(pools, { data: pools });
+      if (url.includes("/simple/")) return answer(simple, { data: { attributes: { token_prices: { [CONTRACT]: simple } } } });
+      return answer(tokens, { data: { attributes: { price_usd: tokens, volume_usd: { h24: volume } } } });
+    }, { maxCallsPerWindow: 10 });
+    await source.getTokenPriceUsd(token());
+    const after = await cache.getMarker(key);
+    const label = `before ${before}, /simple ${simple}, /tokens ${tokens}, volume ${volume}, pools ${JSON.stringify(pools)}: ${after}`;
+    const word = tokens === silent ? simple : tokens;
+    if (word === silent) assert.equal(after, before, label);
+    else if (word === null) assert.equal(after, NEED_TRY3, label);
+    else assert.notEqual(after, NEED_TRY3, label);
+    if (after === GT_OK) assert.ok(before === GT_OK ? tokens === silent || tokens === simple : simple === "2" && tokens === "2", label);
+  }));
+  assert.equal(cases.length, 288);
 });
 
 // IJN on Base (2026-10-29): simple token_price $0.000214 came from a drained v4 pool,

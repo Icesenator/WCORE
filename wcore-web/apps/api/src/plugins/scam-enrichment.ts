@@ -14,6 +14,8 @@ const VERDICT_TTL_MS = 30 * 24 * 3600 * 1000; // 30d per spec §2.3
 const MISS_TTL_MS = 24 * 3600 * 1000;
 // Past it, no other batch of bytecodes is read: the tokens left are read by the next scan.
 const BYTECODE_TIME_BUDGET_MS = 2_000;
+// Past it, the reading no longer waits for its verdicts to be stored: the writes left go on behind it.
+const WRITE_TIME_BUDGET_MS = 2_000;
 
 export type ScamEnrichmentLoader =
   (chainId: number, contracts: string[]) => Promise<Map<string, ScamEnrichment>>;
@@ -234,6 +236,7 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
       ]);
       noteInVain(inVain.gt, chainId, gtVerdicts.failed);
 
+      const toStore: Array<{ address: string; row: Omit<VerdictRow, "address" | "payload"> & { payload: object } }> = [];
       for (const [address, before] of memory) {
         const verdict = verdicts.get(address);
         const bytecode = bytecodes.get(address);
@@ -253,7 +256,7 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
         // outage or a spent quota must not open a scam-detection blind spot.
         if (after.goPlusAt === undefined || !(goPlusSettled || gtSettled)) continue;
         const fromBytecode = goPlusSettled ? !verdict?.available : known.get(address)?.source === "bytecode";
-        const row = {
+        toStore.push({ address, row: {
           verdict: after.goPlus ? classifyGoPlus(after.goPlus) : "clean",
           source: after.goPlus
             ? after.gt ? "goplus+gt" : fromBytecode ? "bytecode" : "goplus"
@@ -262,19 +265,29 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
             ...enrichment,
             ...(after.goPlus ? {} : { goPlusUnknown: true }),
             ...(after.gtAt === undefined ? {} : { gtAt: after.gtAt }),
-          } as object,
+          },
           updatedAt: new Date(after.goPlusAt),
-        };
-        try {
-          await prisma.scamVerdict.upsert({
-            where: { chainId_address: { chainId, address } },
-            update: row,
-            create: { chainId, address, ...row },
-          });
-        } catch (e) {
-          warn?.(`scam-verdict write failed (${address}): ${(e as Error).message}`);
-        }
+        } });
       }
+
+      const store = async (): Promise<void> => {
+        for (let i = 0; i < toStore.length; i += 8) {
+          await Promise.all(toStore.slice(i, i + 8).map(async ({ address, row }) => {
+            try {
+              await prisma.scamVerdict.upsert({
+                where: { chainId_address: { chainId, address } },
+                update: row,
+                create: { chainId, address, ...row },
+              });
+            } catch (e) {
+              warn?.(`scam-verdict write failed (${address}): ${(e as Error).message}`);
+            }
+          }));
+        }
+      };
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([store(), new Promise<void>((resolve) => { timer = setTimeout(resolve, WRITE_TIME_BUDGET_MS); })]);
+      clearTimeout(timer);
       return out;
     } catch (e) {
       warn?.(`scam-enrichment disabled this scan: ${(e as Error).message}`);

@@ -309,6 +309,29 @@ test("GeckoTerminal is asked in one pass for the tokens it alone misses and the 
   assert.deepEqual([...new Set(refused)], [T1]);
 });
 
+test("a slow database does not hold the reading back: the verdicts are stored eight at a time, behind it", { timeout: 10_000 }, async (t) => {
+  const many = Array.from({ length: 40 }, (_, i) => `0xccc${String(i).padStart(37, "0")}`);
+  const stored: string[] = [];
+  const writing: Array<() => void> = [];
+  let most = 0;
+  const upsert = ({ create }: any) => new Promise<void>((resolve) => {
+    most = Math.max(most, writing.push(() => { stored.push(create.address); resolve(); }));
+  });
+  const { scan } = scansOf([], () => ({ is_honeypot: "1" }), () => "unknown", { prisma: { scamVerdict: { findMany: async () => [], upsert } } });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const reading = scan(many);
+  while (!writing.length) await new Promise(setImmediate);
+  t.mock.timers.tick(2_000);
+  assert.equal((await reading).verdicts.size, 40);
+  assert.deepEqual(stored, []);
+  while (stored.length < 40) {
+    writing.splice(0).forEach((done) => done());
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual(stored, many);
+  assert.equal(most, 8);
+});
+
 test("a token whose bytecode there was no time to read is not stored as unknown", async (t) => {
   const many = Array.from({ length: 10 }, (_, i) => `0xccc${String(i).padStart(37, "0")}`);
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });

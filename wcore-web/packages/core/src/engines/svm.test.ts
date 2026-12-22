@@ -705,3 +705,101 @@ test("getSvmWalletAssets keeps a single unit that is not proven to be an NFT", a
     assert.ok(result.tokens.some((t) => t.mint === MINT), `kept with supply ${supply}`);
   }
 });
+
+const SOLANA_RPC = "https://api.mainnet.solana.com";
+const SOLANA_RPC_ALIAS = "https://api.mainnet-beta.solana.com";
+const NO_PRICE_SOURCES: PricingSourceSet = {
+  defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => 20 },
+  dexscreener: { getTokenPriceUsd: async () => null },
+  geckoterminal: { getTokenPriceUsd: async () => null },
+  coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null },
+  jupiter: { getTokenPriceUsd: async () => 1.5 },
+  onchainV3: { getTokenPriceUsd: async () => null },
+};
+const ONE_TOKEN = {
+  value: [{
+    pubkey: "AToken123",
+    account: { data: { parsed: { info: { mint: MOCK_MINT, tokenAmount: { amount: "1000000", decimals: 9 } } } } },
+  }],
+};
+
+test("Solana token accounts: a rate-limited host falls through to the second one, without the hosts that refuse the method", async () => {
+  const asked: string[] = [];
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: mockRpc({
+      getBalance: () => ({ value: 1_000_000_000 }),
+      getTokenAccountsByOwner: (endpoint: string) => {
+        asked.push(endpoint);
+        if (endpoint === SOLANA_RPC) throw new Error("HTTP 429");
+        if (endpoint === SOLANA_RPC_ALIAS) return ONE_TOKEN;
+        throw new Error("HTTP 403");
+      },
+    }) as never,
+    sources: NO_PRICE_SOURCES,
+    fxRate: 1,
+    cache: new MemoryCacheStore(),
+  });
+
+  assert.ok(result.tokens.some((token) => token.mint === MOCK_MINT));
+  assert.ok(!result.errors.some((error) => error.includes("token accounts")), result.errors.join(" | "));
+  assert.deepEqual([...new Set(asked)], [SOLANA_RPC, SOLANA_RPC_ALIAS]);
+});
+
+test("Solana native balance: the two hosts of the Solana Foundation are not a majority on their own", async () => {
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: mockRpc({
+      getBalance: (endpoint: string) => {
+        if (endpoint.endsWith(".solana.com")) return { value: 0 };
+        throw new Error("HTTP 503");
+      },
+      getTokenAccountsByOwner: () => ({ value: [] }),
+    }) as never,
+    sources: NO_PRICE_SOURCES,
+    fxRate: 1,
+    cache: new MemoryCacheStore(),
+  });
+
+  assert.ok(result.errors.some((error) => error.includes("no consensus")), result.errors.join(" | "));
+});
+
+test("Solana token accounts: two empty answers from the same operator do not erase a positive cache", async () => {
+  const cache = new MemoryCacheStore();
+  const options = { sources: NO_PRICE_SOURCES, fxRate: 1, cache };
+  await getSvmWalletAssets(OWNER, "solana", {
+    ...options,
+    rpc: mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => ONE_TOKEN }) as never,
+  });
+
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    ...options,
+    rpc: mockRpc({
+      getBalance: () => ({ value: 0 }),
+      getTokenAccountsByOwner: (endpoint: string) => {
+        if (endpoint.endsWith(".solana.com")) return { value: [] };
+        throw new Error("HTTP 403");
+      },
+    }) as never,
+  });
+
+  assert.ok(result.tokens.some((token) => token.mint === MOCK_MINT));
+  assert.ok(result.errors.some((error) => error.includes("empty live response uncorroborated")));
+});
+
+test("Solana token accounts: a total failure says why each host failed, without naming it", async () => {
+  const result = await getSvmWalletAssets(OWNER, "solana", {
+    rpc: mockRpc({
+      getBalance: () => ({ value: 1_000_000_000 }),
+      getTokenAccountsByOwner: (endpoint: string) => {
+        if (endpoint === SOLANA_RPC) throw new Error("HTTP 429");
+        if (endpoint === SOLANA_RPC_ALIAS) throw new Error("This operation was aborted");
+        throw new Error("RPC error -32010: secret-detail https://rpc.example/key");
+      },
+    }) as never,
+    sources: NO_PRICE_SOURCES,
+    fxRate: 1,
+    cache: new MemoryCacheStore(),
+  });
+
+  const failure = result.errors.find((error) => error.startsWith("token accounts: no data from any RPC endpoint"));
+  assert.equal(failure, "token accounts: no data from any RPC endpoint (429, timeout, error, error)");
+});

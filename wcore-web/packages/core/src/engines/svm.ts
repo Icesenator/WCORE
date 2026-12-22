@@ -268,7 +268,8 @@ export async function getSvmWalletAssets(
     if (!taFailed && (!cachedPositive || livePositive)) {
       cache.set(taCacheKey, tokenAccounts, 86400_000).catch(() => {});
     } else if (!taFailed && cachedPositive) {
-      const remaining = endpoints.filter((endpoint) => endpoint !== taResult.endpoint);
+      // Another host of the same operator is the same source: it cannot confirm an empty answer.
+      const remaining = endpoints.filter((endpoint) => rpcOperator(endpoint) !== rpcOperator(taResult.endpoint!));
       const corroborationErrors: string[] = [];
       const corroboration = await readSvmTokenAccounts(rpc, remaining, address, corroborationErrors, opts.signal);
       const corroboratedEmpty = !corroboration.failed && !corroboration.items.some((account) => rawAmountToBigInt(account.amount) > 0n);
@@ -460,11 +461,15 @@ async function readSvmTokenAccounts(
   errors: string[],
   signal?: AbortSignal,
 ): Promise<{ items: SvmTokenAccount[]; failed: boolean; endpoint?: string }> {
+  const reasons: string[] = [];
   for (const endpoint of endpoints) {
     // Stop walking the endpoint list once the caller has given up.
     if (signal?.aborted) return { items: [], failed: true };
     const res = await tryReadTokenAccounts(rpc, endpoint, owner, TOKEN_PROGRAM_ID, signal);
-    if (res.failed) continue;
+    if (res.failed) {
+      reasons.push(res.reason ?? "error");
+      continue;
+    }
 
     // TOKEN-2022 is optional — most wallets have no Token-2022 accounts,
     // and some RPCs (e.g. publicnode) timeout on this call.
@@ -476,7 +481,7 @@ async function readSvmTokenAccounts(
 
     return { items: [...res.items, ...items2022], failed: false, endpoint };
   }
-  errors.push("token accounts: no data from any RPC endpoint");
+  errors.push(`token accounts: no data from any RPC endpoint${reasons.length ? ` (${reasons.join(", ")})` : ""}`);
   return { items: [], failed: true };
 }
 
@@ -486,7 +491,7 @@ async function tryReadTokenAccounts(
   owner: string,
   programId: string,
   signal?: AbortSignal,
-): Promise<{ items: SvmTokenAccount[]; failed: boolean }> {
+): Promise<{ items: SvmTokenAccount[]; failed: boolean; reason?: string }> {
   try {
     const res = await rpc.call<{
       value: Array<{
@@ -509,7 +514,17 @@ async function tryReadTokenAccounts(
       accounts.push({ mint: info.mint, amount, decimals: info.tokenAmount?.decimals ?? undefined, symbol: info.symbol || undefined });
     }
     return { items: accounts, failed: false };
-  } catch { return { items: [], failed: true }; }
+  } catch (err) { return { items: [], failed: true, reason: rpcFailureReason(err) }; }
+}
+
+/** HTTP status, "timeout" or "error": never the upstream text, which can carry a key or a URL. */
+function rpcFailureReason(err: unknown): string {
+  const message = err instanceof Error ? err.message : "";
+  return /^HTTP (\d{3})$/.exec(message)?.[1] ?? (/abort|timeout/i.test(message) ? "timeout" : "error");
+}
+
+function rpcOperator(endpoint: string): string {
+  return new URL(endpoint).hostname.split(".").slice(-2).join(".");
 }
 
 async function tryGetSvmMintInfo(

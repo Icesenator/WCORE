@@ -8,6 +8,8 @@ const LABELS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^native balance/, "native balance failed"],
   [/^native price/, "native price"],
   [/^token accounts: TOKEN-2022 skipped/, "TOKEN-2022 accounts skipped"],
+  [/^token accounts: no data .*\b429\b/, "token accounts unavailable (429)"],
+  [/^token accounts: no data .*\btimeout\b/, "token accounts unavailable (timeout)"],
   [/^token accounts/, "token accounts unavailable"],
   [/ price: NO_PRICE$/, "token price: NO_PRICE"],
   [/ price: ABSURD_PRICE$/, "token price: ABSURD_PRICE"],

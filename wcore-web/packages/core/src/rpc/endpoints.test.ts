@@ -16,6 +16,7 @@ describe("centralized RPC endpoints", () => {
     const of = (chain: string) => getRpcEndpoints(chain, { includeDynamic: false, useHealth: false });
     assert.deepEqual(of("ARBITRUM_ONE"), ["https://arb1.arbitrum.io/rpc", "https://arbitrum.gateway.tenderly.co", "https://arbitrum.drpc.org"]);
     assert.deepEqual(of("BASE"), ["https://mainnet.base.org", "https://base.drpc.org", "https://base-rpc.publicnode.com"]);
+    assert.deepEqual(of("ZETACHAIN"), ["https://7000.rpc.thirdweb.com", "https://zeta-chain.drpc.org"]);
     for (const replacement of Object.values(WEB_RPC_REPLACEMENTS)) {
       if (replacement) assert.equal(chainList.filter((chain) => chain.RPC?.ENDPOINTS?.includes(replacement)).length, 1, replacement);
     }

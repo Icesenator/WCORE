@@ -7,3 +7,4 @@ export * from "./multicall.js";
 export * from "./endpoints.js";
 export { rpcHealth, RpcHealthTracker } from "./rpc-health.js";
 export * from "./chain-health.js";
+export * from "./chain-head.js";

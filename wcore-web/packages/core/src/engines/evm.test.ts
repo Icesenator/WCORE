@@ -1231,18 +1231,43 @@ test("batch scan: a token balance that was not read is reported, and never leads
   for (const [label, wallet, ethCall] of cases) {
     const rpc = {
       async getBalance(): Promise<bigint> { return 0n; },
-      async blockNumber(): Promise<number> { throw new Error("timeout"); }, // no block number cached for later tests
+      async blockNumber(): Promise<number> { return 20_000_000; },
       async call(): Promise<string> { return shortWord; },
       ethCall,
     };
     const cache = new MemoryCacheStore();
-    const read = async () => (await getEvmWalletsAssets([wallet], "base", {
+    // GNOSIS: no other test of this file reads the block number cached here.
+    const read = async () => (await getEvmWalletsAssets([wallet], "GNOSIS", {
       dispatcher: dispatcher as never, rpc: rpc as never, sources: makeNativeSources(null),
       sharedPriceCache: new MemoryPricingCache(), tokenDiscovery: discovery, cache, fxRate: 1,
     })).wallets[0]!.assets;
     assert.ok((await read()).errors.some((e) => e.startsWith("[DEGRADED] TST balance unavailable")), label);
     assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), `${label}: not proven empty`);
   }
+});
+
+test("batch scan: a log range that could not be read is reported, and never leads to an empty wallet", async () => {
+  const dispatcher = {
+    async run(_endpoints: string[], op: (endpoint: string) => Promise<unknown>) {
+      try {
+        const value = await op("https://rpc1.example");
+        return { consensus: true, value, votes: 2, total: 2, attempts: ["https://rpc1.example", "https://rpc2.example"].map((endpoint) => ({ ok: true, value, endpoint })) };
+      } catch {
+        return { consensus: false, value: undefined, votes: 0, total: 1, attempts: [{ ok: false, error: "timeout", endpoint: "https://rpc1.example" }] };
+      }
+    },
+  };
+  const rpc = {
+    async getBalance(): Promise<bigint> { return 0n; },
+    async blockNumber(): Promise<number> { throw new Error("timeout"); },
+  };
+  const cache = new MemoryCacheStore();
+  const read = async () => (await getEvmWalletsAssets(["0x00000000000000000000000000000000000000b3"], "SCROLL", {
+    dispatcher: dispatcher as never, rpc: rpc as never, sources: makeNativeSources(null), sharedPriceCache: new MemoryPricingCache(),
+    tokenDiscovery: { discoverTokensForWallet: async () => [] }, cache, fxRate: 1,
+  })).wallets[0]!.assets;
+  assert.ok((await read()).errors.some((e) => e.startsWith("blockNumber unavailable")));
+  assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), "not proven empty");
 });
 
 test("readErc20Balance: confirmed zero overwrites positive token cache", async () => {

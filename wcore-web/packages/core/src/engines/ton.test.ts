@@ -77,9 +77,15 @@ describe("getTonWalletAssets", () => {
     account = { balance: 0 };
     jettons = { balances: [] };
     assert.ok(!(await read()).errors.some((e) => e.includes("tonapi")), "a numeric zero is a balance");
-    account = {};
+    account = { balance: "" };
+    assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), "an empty balance proves nothing");
+    account = { balance: 0 };
+    await read(); // proven empty again
     jettons = {};
-    assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), "the liveness check proves nothing here");
+    assert.ok(!(await read()).errors.some((e) => e.includes("[CACHED_EMPTY]")), "neither does a missing list");
+
+    jettons = { balances: [{ jetton: { address: "0:1", name: "J", symbol: "J", decimals: 9 } }] };
+    assert.ok((await read()).errors.some((e) => e.startsWith("[DEGRADED] tonapi jettons:")), "a jetton without a balance is reported");
   });
 
   it("uses the separate TonAPI account and jetton response shapes", async () => {

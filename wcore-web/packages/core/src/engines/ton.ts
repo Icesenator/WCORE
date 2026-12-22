@@ -137,9 +137,8 @@ export async function getTonWalletAssets(
   }
 
   const nativeNano = account?.balance ? BigInt(account.balance) : 0n;
-  const jettons = jettonBalances.filter((b) => {
-    try { return BigInt(b.balance) > 0n; } catch { return false; }
-  });
+  if (!jettonBalances.every((b) => isTonAmount(b?.balance))) errors.push("[DEGRADED] tonapi jettons: a balance could not be read");
+  const jettons = jettonBalances.filter((b) => isTonAmount(b?.balance) && BigInt(b.balance) > 0n);
   const discoveryMs = Date.now() - discoveryStart;
 
   // 2) Fallback: if TonAPI returned no balance, hit Toncenter.
@@ -242,6 +241,11 @@ export async function getTonWalletAssets(
   };
 }
 
+/** TonAPI sends a number or digits; anything else is not a read balance, so not a zero either. */
+function isTonAmount(value: unknown): value is string | number {
+  return /^\d+$/.test(String(value));
+}
+
 async function fetchTonAccount(rawFetch: typeof fetch, address: string, signal?: AbortSignal): Promise<TonAccount> {
   const url = `${TONAPI_BASE}/accounts/${encodeURIComponent(address)}`;
   const ctrl = new AbortController();
@@ -251,8 +255,7 @@ async function fetchTonAccount(rawFetch: typeof fetch, address: string, signal?:
     const res = await rawFetch(url, { headers: { accept: "application/json" }, signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const account = await res.json() as TonAccount;
-    // TonAPI sends a number; anything else is not a read balance, so not a zero either.
-    if (!/^\d+$/.test(String(account?.balance))) throw new Error("no balance in the answer");
+    if (!isTonAmount(account?.balance)) throw new Error("no balance in the answer");
     return account;
   } finally {
     clearTimeout(timer);
@@ -373,8 +376,8 @@ async function quickTonLivenessCheck(rawFetch: typeof fetch, address: string, si
       if (!accountRes.ok || !jettonsRes.ok) return true; // API errored: assume alive (safe)
       const data = await accountRes.json() as { balance?: string };
       const jettons = await jettonsRes.json() as { balances?: TonJetton[] };
-      if (!Array.isArray(jettons?.balances)) return true; // unreadable answer: assume alive (safe)
-      return BigInt(data.balance!) > 0n || jettons.balances.length > 0; // a missing balance throws: alive
+      if (!isTonAmount(data?.balance) || !Array.isArray(jettons?.balances)) return true; // unreadable answer: assume alive (safe)
+      return BigInt(data.balance) > 0n || jettons.balances.length > 0;
     } finally {
       clearTimeout(timer);
       unlink();

@@ -146,7 +146,8 @@ export async function getEvmWalletsAssets(
   const chainMaxLogRange = typeof chain.RPC?.MAX_LOG_RANGE === "number" ? chain.RPC.MAX_LOG_RANGE : undefined;
   // Pagination bornée (RPC.PAGINATE_LOGS) : fenêtre complète conservée, découpée à la découverte.
   const logPagination = resolveLogPagination(key);
-  const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, [], key,
+  const logRangeErrors: string[] = [];
+  const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, logRangeErrors, key,
     logPagination.paginate ? undefined : chainMaxLogRange);
   const currentBlock = parseInt(logRange.toBlock, 16) || 0;
   const pricingErrors: string[] = [];
@@ -763,9 +764,9 @@ export async function getEvmWalletsAssets(
       });
     }
 
-    // Merge per-wallet discovery errors + shared pricing errors
+    // Merge per-wallet discovery errors + shared log range and pricing errors
     const wErrs = walletErrors.get(addr) ?? [];
-    const allErrs = [...wErrs, ...pricingErrors];
+    const allErrs = [...logRangeErrors, ...wErrs, ...pricingErrors];
 
     // Write negative cache for wallets that truly have nothing after scan.
     // Only when scan is completely clean (no errors at all). Any error means

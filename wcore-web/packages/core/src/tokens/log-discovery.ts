@@ -39,7 +39,7 @@ export interface TransferLogDiscoveryResult {
   coverage?: LogCoverage;
 }
 
-const LOG_CHUNK_SIZE = 10_000;
+export const LOG_CHUNK_SIZE = 10_000;
 const LOG_CHUNK_CONCURRENCY = 5;
 
 async function discoverLogsInRange(

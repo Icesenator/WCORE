@@ -1,5 +1,5 @@
 import type { ChainConfig } from "../types.js";
-import { NEED_TRY3, MARKER_TTL_MS, gtMarkerKey, onchainMarkerKey } from "./markers.js";
+import { NEED_TRY3, MARKER_TTL_MS, gtMarkerKey } from "./markers.js";
 import { getTokenStablecoinType, sanitizeStableEur } from "./stablecoins.js";
 import type {
   PriceSource,
@@ -158,23 +158,6 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
     const coingecko = await trySource("coingecko", trail, () => options.sources.coingecko.getTokenPriceUsd(token, geckoId));
     const coingeckoResult = commitSourcePrice(options, key, coingecko, trail, nowMs, previousPriceEur);
     if (coingeckoResult) return coingeckoResult;
-  }
-
-  // Check NEED_ONCHAIN marker: if set, the token was previously flagged as
-  // needing on-chain pricing but all prior sources failed. Retry on-chain
-  // one more time in case pool liquidity has been added since last scan.
-  const needOnchainMarker = onchainMarkerKey(token);
-  let hasNeedOnchain = false;
-  if (!options.skipCache) {
-    try {
-      const marker = await options.cache.getMarker(needOnchainMarker);
-      hasNeedOnchain = marker === "NEED_ONCHAIN";
-    } catch { /* cache read failed */ }
-  }
-  if (hasNeedOnchain) {
-    const retryOnchain = await trySource("onchain-v3", trail, () => options.sources.onchainV3.getTokenPriceUsd(token));
-    const retryResult = commitSourcePrice(options, key, retryOnchain, trail, nowMs, previousPriceEur);
-    if (retryResult) return retryResult;
   }
 
   // Fallback to stale cache if all live sources failed (rate limiting during massive scans)

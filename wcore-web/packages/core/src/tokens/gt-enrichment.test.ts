@@ -139,5 +139,5 @@ test("fetchGtVerdicts holds its time budget inside one address too: request, sec
   const refused = await timed((() => { calls += 1; return Promise.resolve(new Response("", { status: 429 })); }) as typeof fetch);
   assert.ok(refused.ms < 200, `${refused.ms} ms`);
   assert.equal(calls, 1, "the next try would come after the budget");
-  assert.equal(refused.m.failed.size, 0, "a spent quota says nothing of the token");
+  assert.deepEqual([...refused.m.failed], [a], "the next pass starts with another one");
 });

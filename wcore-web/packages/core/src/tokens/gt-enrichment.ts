@@ -145,7 +145,7 @@ async function fetchGtVerdictWithRetry(
   const timeLeft = (): number => Math.min(timeoutMs, deadline - Date.now());
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeLeft());
+    const timer = setTimeout(() => ctrl.abort(), Math.max(1, timeLeft()));
     try {
       const res = await fetch(`https://api.geckoterminal.com/api/v2/networks/${network}/tokens/${address.toLowerCase()}/info`, {
         signal: ctrl.signal,
@@ -167,7 +167,7 @@ async function fetchGtVerdictWithRetry(
   return null;
 }
 
-/** `failed`: the addresses asked for and left without an answer; a spent quota says nothing of them. */
+/** `failed`: the addresses asked for and left without an answer, by a spent quota too: the next pass asks the others first. */
 export interface GtFetchResult extends Map<string, GtVerdict> {
   failed: Set<string>;
 }
@@ -205,7 +205,7 @@ export async function fetchGtVerdicts(
       const v = await fetchGtVerdictWithRetry(network, addr, timeoutMs, maxRetries, backoffBaseMs, backoffMaxMs, deadline);
       // The quota is spent for every address: retrying each in turn cost 8.5 s at every scan (2026-12-22).
       refused = v === null;
-      if (v && !v.available && !v.unknown) failed.add(addr.toLowerCase());
+      if (!v?.available && !v?.unknown) failed.add(addr.toLowerCase());
       out.set(addr.toLowerCase(), v ?? UNAVAILABLE());
     }
   }

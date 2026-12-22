@@ -1,5 +1,7 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
+import { Prisma } from "@wcore/db";
 import { createScamEnrichmentLoader, isScamEnrichmentEnabled } from "./scam-enrichment.js";
 
 type Row = { chainId: number; address: string; verdict: string; source: string; payload: unknown; updatedAt: Date };
@@ -9,7 +11,8 @@ function makePrisma(rows: Row[]) {
   const prisma = {
     scamVerdict: {
       findMany: async () => rows,
-      upsert: async (args: any) => { upserts.push(args); return {}; },
+      createMany: async ({ data: [create] }: any) => { upserts.push({ create, update: create }); },
+      updateMany: async ({ where, data }: any) => { upserts.push({ create: { ...where, ...data }, update: data }); },
     },
     scamScanLog: { create: async () => ({}) },
   } as unknown as import("@wcore/db").PrismaClient;
@@ -100,6 +103,23 @@ test("admin verdict never expires and never refetches", async () => {
   assert.equal(m.has(ADDR), true); // present (short-circuit happens in detectScam via overrides)
 });
 
+test("what the database knows counts for every token of a large wallet, not only the first 200", async () => {
+  setFlag(true);
+  const many = Array.from({ length: 250 }, (_, i) => `0xccc${String(i).padStart(37, "0")}`);
+  const [admin, scam] = [many[229]!, many[239]!];
+  const { prisma } = makePrisma([
+    { chainId: 534352, address: admin, verdict: "clean", source: "admin", payload: null, updatedAt: new Date() },
+    { chainId: 534352, address: scam, verdict: "scam", source: "goplus", payload: { goPlus: HONEYPOT, gtAt: Date.now() }, updatedAt: new Date() },
+  ]);
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response("", { status: 429 })) as typeof fetch;
+  try {
+    const m = await createScamEnrichmentLoader({ prisma })(534352, many);
+    assert.equal(m.has(admin), true);
+    assert.equal(m.get(scam)?.goPlus?.isHoneypot, true);
+  } finally { globalThis.fetch = original; }
+});
+
 test("missing verdict -> GoPlus fetched + persisted once", async () => {
   setFlag(true);
   const { prisma, upserts } = makePrisma([]);
@@ -172,10 +192,12 @@ function scansOf(rows: Array<Partial<Row> & { address: string }>, goPlus: (a: st
   const prisma = {
     scamVerdict: {
       findMany: async () => [...table.values()],
-      upsert: async ({ where, update, create }: any) => {
-        const row = table.get(where.chainId_address.address);
-        // Like Prisma's @updatedAt: dated of the write, unless a date is given.
-        table.set(where.chainId_address.address, row ? { ...row, updatedAt: new Date(), ...update } : { updatedAt: new Date(), ...create });
+      // Like Prisma's @updatedAt: dated of the write, unless a date is given.
+      createMany: async ({ data: [row] }: any) => { if (!table.has(row.address)) table.set(row.address, { updatedAt: new Date(), ...row }); },
+      updateMany: async ({ where, data }: any) => {
+        const row = table.get(where.address)!;
+        const named = { source: row.source, updatedAt: row.updatedAt, payload: { equals: row.payload ?? Prisma.AnyNull } };
+        if (isDeepStrictEqual({ chainId: where.chainId, address: where.address, ...named }, where)) table.set(where.address, { ...row, updatedAt: new Date(), ...data });
       },
     },
   } as unknown as import("@wcore/db").PrismaClient;
@@ -290,6 +312,29 @@ test("GeckoTerminal is asked in one pass for the tokens it alone misses and the 
   }) as typeof fetch;
   try { await createScamEnrichmentLoader({ prisma })(8453, [T1, T2]); } finally { globalThis.fetch = original; }
   assert.deepEqual([...new Set(refused)], [T1]);
+});
+
+test("a slow database does not hold the reading back: the verdicts are stored eight at a time, behind it", { timeout: 10_000 }, async (t) => {
+  const many = Array.from({ length: 40 }, (_, i) => `0xccc${String(i).padStart(37, "0")}`);
+  const stored: string[] = [];
+  const writing: Array<() => void> = [];
+  let most = 0;
+  const createMany = ({ data: [row] }: any) => new Promise<void>((resolve) => {
+    most = Math.max(most, writing.push(() => { stored.push(row.address); resolve(); }));
+  });
+  const { scan } = scansOf([], () => ({ is_honeypot: "1" }), () => "unknown", { prisma: { scamVerdict: { findMany: async () => [], createMany } } });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const reading = scan(many);
+  while (!writing.length) await new Promise(setImmediate);
+  t.mock.timers.tick(2_000);
+  assert.equal((await reading).verdicts.size, 40);
+  assert.deepEqual(stored, []);
+  while (stored.length < 40) {
+    writing.splice(0).forEach((done) => done());
+    await new Promise(setImmediate);
+  }
+  assert.deepEqual(stored, many);
+  assert.equal(most, 8);
 });
 
 test("a token whose bytecode there was no time to read is not stored as unknown", async (t) => {

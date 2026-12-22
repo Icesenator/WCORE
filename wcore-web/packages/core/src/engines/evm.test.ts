@@ -1410,6 +1410,11 @@ test("readErc20Balance: a contract most nodes refuse is skipped, unless a balanc
 
   // Two nodes say the contract has no such function, the third never answers: that used to stay a failure forever.
   assert.deepEqual(await read([revert, revert, timeout]), { skipped: true, degraded: false, raw: 0n, marked: true });
+  // Arbitrum Stylus contract nobody reactivated after an upgrade: the nodes never say « revert ».
+  const dormant = { ok: false, value: null, error: new Error("RPC error -32000: error ProgramNeedsUpgrade(2, 3)") };
+  const quota = { ok: false, value: null, error: new Error("RPC error -32001: You've reached the usage limit, please upgrade") };
+  assert.deepEqual(await read([dormant, quota, dormant]), { skipped: true, degraded: false, raw: 0n, marked: true });
+  assert.deepEqual(await read([quota, quota, dormant]), { skipped: false, degraded: true, raw: 0n, marked: false }, "a node out of quota says nothing about the contract");
   // A silent majority, one real balance or a recent one: never set aside.
   assert.deepEqual(await read([revert, timeout, timeout]), { skipped: false, degraded: true, raw: 0n, marked: false });
   assert.deepEqual(await read([revert, timeout]), { skipped: false, degraded: true, raw: 0n, marked: false });

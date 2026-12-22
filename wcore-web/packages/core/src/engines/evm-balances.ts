@@ -175,6 +175,9 @@ export function isAbiWord(value: string): boolean {
   return /^0x[0-9a-fA-F]{64,}$/.test(String(value).trim());
 }
 
+/** The contract itself cannot answer: a revert, or an Arbitrum Stylus program that is not active (any more). */
+const CONTRACT_REFUSAL = /revert|\bProgram(NeedsUpgrade|NotActivated|Expired)\b/;
+
 export async function readErc20Balance(
   dispatcher: RpcDispatcher,
   rpc: EvmRpc,
@@ -241,7 +244,7 @@ export async function readErc20Balance(
 
   // Check if ALL RPCs reverted → flag as non-ERC20 for future scans. A silent node says nothing against
   // it: a strict majority is enough when no node and no cache gives any balance.
-  const reverted = res.attempts.filter((a) => !a.ok && String(a.error ?? "").includes("revert")).length;
+  const reverted = res.attempts.filter((a) => !a.ok && CONTRACT_REFUSAL.test(String(a.error ?? ""))).length;
   const refused = decision.reason === "no_votes" ? reverted * 2 > res.attempts.length : reverted > 0 && reverted === res.attempts.length;
   if (refused && cache) {
     const skipKey = erc20SkipCacheKey(chainKey, contract, customSelector, customSelectorExtraArgs);

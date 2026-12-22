@@ -12,11 +12,16 @@ const PRODUCT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 15_000;
 // 2026-11-25 : api.realtoken.community repondait 522 apres ~20 s. Sans registre en cache, chaque vague
 // de jetons relancait un chargement (une instance par scan, et la pause n'etait posee qu'avec un
-// registre) : un scan GNOSIS a passe 60 s dans les prix puis 77 s dans leur reparation. Apres un echec
-// sans registre utilisable, plus aucun chargement pendant cette pause, partagee entre les instances par
-// le cache (Redis en production).
-const REGISTRY_FAILURE_COOLDOWN_MS = 30 * 60 * 1000;
+// registre) : un scan GNOSIS a passe 60 s dans les prix puis 77 s dans leur reparation. D'ou une pause
+// apres un echec, partagee entre les instances par le cache (Redis en production).
+// 2026-12-22 : la pause ne suffit pas, le classeur relit GNOSIS toutes les 30 a 40 min et presque chaque
+// lecture attendait encore 15 s. Une lecture n'attend donc le registre que REGISTRY_WAIT_MS ; le
+// chargement continue en fond et sert aux lectures suivantes. Le catalogue (404) a la meme pause.
+const REGISTRY_WAIT_MS = 2_000;
+const CATALOGUE_TIMEOUT_MS = 5_000;
+const FAILURE_PAUSE_MS = 30 * 60 * 1000;
 const REGISTRY_FAILURE_KEY = "realt:registry:failed:v1";
+const CATALOGUE_FAILURE_KEY = "realt:woo:failed:v1";
 const SUPPORTED_CHAINS = new Set(["GNOSIS", "ETHEREUM"]);
 
 interface RealTEntry {
@@ -57,37 +62,61 @@ interface RealTWooCacheEntry {
   productId?: number;
 }
 
+/**
+ * A RealT service that failed is not asked again during the pause: neither by this instance nor, through
+ * the cache, by the next scans (each scan builds its own instance).
+ */
+class FailurePause {
+  private failedAt = 0;
+
+  constructor(private readonly key: string, private readonly store?: CacheStore) {}
+
+  /** What this instance knows, without reading the cache. */
+  isActive(): boolean {
+    return this.failedAt > 0 && Date.now() - this.failedAt < FAILURE_PAUSE_MS;
+  }
+
+  /** Also looks for a pause started by another scan. */
+  async check(): Promise<boolean> {
+    if (!this.isActive() && this.store) {
+      try {
+        const ts = Number((await this.store.get<{ ts: number }>(this.key))?.ts);
+        if (Number.isFinite(ts)) this.failedAt = ts;
+      } catch { /* ignore */ }
+    }
+    return this.isActive();
+  }
+
+  async start(): Promise<void> {
+    this.failedAt = Date.now();
+    if (this.store) {
+      try { await this.store.set(this.key, { ts: this.failedAt }, FAILURE_PAUSE_MS); } catch { /* ignore */ }
+    }
+  }
+}
+
 export class RealTPriceSource implements RealTSource {
   private registry: Map<string, RealTEntry> | null = null;
   private registryLoadedAt = 0;
   private inflight: Promise<void> | null = null;
-  private registryFailedAt = 0;
+  private readonly registryPause: FailurePause;
+  private readonly cataloguePause: FailurePause;
 
-  constructor(private readonly store?: CacheStore, private readonly fetchImpl: typeof fetch = fetch) {}
-
-  private inFailureCooldown(): boolean {
-    return this.registryFailedAt > 0 && Date.now() - this.registryFailedAt < REGISTRY_FAILURE_COOLDOWN_MS;
-  }
-
-  // Failure without any usable registry: pause the loads for this instance and, through the cache,
-  // for the next scans (each scan builds its own instance).
-  private async markRegistryFailure(): Promise<void> {
-    this.registryFailedAt = Date.now();
-    if (this.store) {
-      try { await this.store.set(REGISTRY_FAILURE_KEY, { ts: this.registryFailedAt }, REGISTRY_FAILURE_COOLDOWN_MS); } catch { /* ignore */ }
-    }
+  constructor(private readonly store?: CacheStore, private readonly fetchImpl: typeof fetch = fetch) {
+    this.registryPause = new FailurePause(REGISTRY_FAILURE_KEY, store);
+    this.cataloguePause = new FailurePause(CATALOGUE_FAILURE_KEY, store);
   }
 
   private async ensureRegistry(): Promise<void> {
     if (this.registry && Date.now() - this.registryLoadedAt < REGISTRY_TTL_MS) return;
-    if (!this.registry && this.inFailureCooldown()) return;
-    if (this.inflight) return this.inflight;
-    this.inflight = this.loadRegistry().finally(() => { this.inflight = null; });
-    return this.inflight;
+    if (this.registryPause.isActive()) return;
+    this.inflight ??= this.loadRegistry().finally(() => { this.inflight = null; });
+    // Too slow is a failure for this scan. The load goes on: a registry that arrives later is read from
+    // the cache first, whatever the pause.
+    if (!(await settlesWithin(this.inflight, REGISTRY_WAIT_MS))) await this.registryPause.start();
   }
 
   private async loadRegistry(): Promise<void> {
-    let hasStaleCache = false;
     if (this.store) {
       try {
         const cached = await this.store.get<RealTRegistryCache>(REGISTRY_REDIS_KEY);
@@ -97,28 +126,18 @@ export class RealTPriceSource implements RealTSource {
           if (Date.now() - cached.ts < REGISTRY_TTL_MS) {
             return;
           }
-          hasStaleCache = true;
         }
       } catch { /* ignore */ }
-      if (!this.registry) {
-        try {
-          const failed = await this.store.get<{ ts: number }>(REGISTRY_FAILURE_KEY);
-          const ts = Number(failed?.ts);
-          if (Number.isFinite(ts) && ts > 0 && Date.now() - ts < REGISTRY_FAILURE_COOLDOWN_MS) {
-            this.registryFailedAt = ts;
-            return;
-          }
-        } catch { /* ignore */ }
-      }
     }
+    // A stale registry keeps being served during the pause.
+    if (await this.registryPause.check()) return;
     try {
       const res = await this.fetchImpl("https://api.realtoken.community/v1/token", {
         headers: { accept: "application/json", "User-Agent": "WCORE/1.0" },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!res.ok) {
-        if (hasStaleCache || this.registry) this.registryLoadedAt = Date.now();
-        else await this.markRegistryFailure();
+        await this.registryPause.start();
         return;
       }
       const rows = (await res.json()) as RealTApiRow[];
@@ -132,8 +151,7 @@ export class RealTPriceSource implements RealTSource {
         }
       }
       if (map.size === 0) {
-        if (hasStaleCache || this.registry) this.registryLoadedAt = Date.now();
-        else await this.markRegistryFailure();
+        await this.registryPause.start();
         return;
       }
       this.registry = map;
@@ -142,10 +160,7 @@ export class RealTPriceSource implements RealTSource {
         try { await this.store.set(REGISTRY_REDIS_KEY, { ts: this.registryLoadedAt, entries: [...map.entries()] }, REGISTRY_REDIS_SAFETY_TTL_MS); } catch { /* ignore */ }
       }
     } catch {
-      // Always set a cooldown after a failed fetch, even without stale cache,
-      // to prevent hammering the API on every scan.
-      this.registryLoadedAt = Date.now();
-      if (!this.registry) await this.markRegistryFailure();
+      await this.registryPause.start();
     }
   }
 
@@ -153,7 +168,7 @@ export class RealTPriceSource implements RealTSource {
     const chainKey = String(token.chain.key ?? "").toUpperCase();
     if (!SUPPORTED_CHAINS.has(chainKey)) return false;
     const contract = (token.contract ?? "").toLowerCase();
-    if (!contract) return false;
+    if (!/^0x[0-9a-f]{40}$/.test(contract)) return false; // "native" is never a RealT token
     await this.ensureRegistry();
     if (this.registry?.has(contract)) return true;
     // Fallback: recognize RealT tokens by symbol pattern when registry is unavailable
@@ -182,7 +197,7 @@ export class RealTPriceSource implements RealTSource {
     // ensureRegistry() has already attempted (and either succeeded or set a cooldown).
     // Without this gate, a vague of N REALTOKEN- tokens fires N + 1 fetches per scan.
     const symbol = String(token.symbol ?? "");
-    const withinCooldown = this.inFailureCooldown()
+    const withinCooldown = this.registryPause.isActive()
       || (this.registryLoadedAt > 0 && (Date.now() - this.registryLoadedAt) < REGISTRY_TTL_MS);
     if (symbol.startsWith("REALTOKEN-") && !withinCooldown) {
       // Try one more direct fetch in case the registry wasn't loaded
@@ -226,17 +241,22 @@ export class RealTPriceSource implements RealTSource {
 
     const requirements = buildWooMatchRequirements(token);
     if (requirements.required.length === 0 || !requirements.search) return null;
+    if (await this.cataloguePause.check()) return null;
 
     let rows: RealTWooProduct[];
     try {
       const url = `https://realt.co/wp-json/wc/store/v1/products?search=${encodeURIComponent(requirements.search)}`;
       const res = await this.fetchImpl(url, {
         headers: { accept: "application/json", "User-Agent": "WCORE/1.0" },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(CATALOGUE_TIMEOUT_MS),
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        await this.cataloguePause.start();
+        return null;
+      }
       rows = (await res.json()) as RealTWooProduct[];
     } catch {
+      await this.cataloguePause.start();
       return null;
     }
 
@@ -257,6 +277,17 @@ export class RealTPriceSource implements RealTSource {
       try { await this.store.set(cacheKey, entry, PRODUCT_CACHE_TTL_MS); } catch { /* ignore */ }
     }
     return { priceUsd, source: "realt", symbol, name: entry.name };
+  }
+}
+
+/** True when `work` ends within `ms`. It is never interrupted: past that delay it goes on alone. */
+async function settlesWithin(work: Promise<void>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), ms); });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -66,3 +66,8 @@ test("summarizeScanErrors names a failed token discovery instead of hiding it un
 test("summarizeScanErrors keeps a price error a price error even when its symbol looks like a URL", () => {
   assert.deepEqual(summarizeScanErrors(["https://claim.example: ABC price: NO_PRICE"]), { "token price: NO_PRICE": 1 });
 });
+
+test("summarizeScanErrors names the RealT tokens left without a price, without their address", () => {
+  const out = summarizeScanErrors(["REALTOKEN-S-1-TEST-ST price: REALT_PRICE_UNAVAILABLE", "REALTOKEN-S-2-TEST-ST price: REALT_PRICE_UNAVAILABLE"]);
+  assert.deepEqual(out, { "token price: REALT_PRICE_UNAVAILABLE": 2 });
+});

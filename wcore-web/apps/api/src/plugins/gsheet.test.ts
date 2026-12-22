@@ -861,6 +861,35 @@ describe("gsheetPlugin", () => {
     await app.close();
   });
 
+  test("tells the sheet when an unreadable requested token is an NFT, which is filtered even when read", async () => {
+    const [dead, coin, read] = ["1", "2", "3"].map((digit) => "0x" + digit.repeat(40)) as [string, string, string];
+    const app = Fastify();
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      scanRunner: async () => ({
+        ok: true, chain: "ARBITRUM_ONE", vm: "EVM", native: { symbol: "ETH", balance: 0 },
+        tokens: [{ contract: read, symbol: "RAIN", name: "Rainbows", balance: 1, decimals: 0, priceEur: null, valueEur: null }],
+        errors: [], degraded: false, fxRate: 0.9,
+        requestedTokens: [
+          { contract: dead, status: "unknown", reason: "non_erc20_skip", nonFungible: true },
+          { contract: coin, status: "unknown", reason: "no_votes" },
+          { contract: read, status: "held", reason: "multicall", nonFungible: true },
+        ],
+      }),
+    } as never);
+    const body = (await app.inject({
+      method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+      payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "ARBITRUM_ONE", customTokens: [dead, coin, read] },
+    })).json();
+    assert.deepEqual(body.tokens, []);
+    assert.deepEqual(body.requestedTokens, [
+      { contract: dead, status: "unknown", reason: "non_erc20_skip", filteredBy: "nft" },
+      { contract: coin, status: "unknown", reason: "no_votes" },
+      { contract: read, status: "held", reason: "multicall" },
+    ]);
+    await app.close();
+  });
+
   test("logs how many requested tokens got each status and reason, never the tokens nor the wallet", async () => {
     const lines: Array<Record<string, unknown>> = [];
     const app = Fastify({ logger: { level: "info", stream: { write: (line: string) => { lines.push(JSON.parse(line)); } } } });

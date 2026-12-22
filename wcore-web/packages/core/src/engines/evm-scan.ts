@@ -431,7 +431,10 @@ export async function getEvmWalletAssets(
     const addr = String(ct).trim().toLowerCase();
     if (!addr || requestedStatus.has(addr)) continue;
     const unsupported = !/^0x[0-9a-f]{40}$/.test(addr) || SKIP_NATIVE_PRECOMPILES.has(addr);
-    requestedStatus.set(addr, { contract: addr, status: "unknown", reason: unsupported ? "unsupported_contract" : "not_read" });
+    requestedStatus.set(addr, {
+      contract: addr, status: "unknown", reason: unsupported ? "unsupported_contract" : "not_read",
+      ...(seenContracts.get(addr)?.nonFungible ? { nonFungible: true as const } : {}),
+    });
   }
   const recordRequested = (contract: string, balance: number, reliable: boolean, reason: string) => {
     const entry = requestedStatus.get(contract.toLowerCase());

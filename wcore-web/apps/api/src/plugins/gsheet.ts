@@ -163,6 +163,8 @@ export interface GsheetRequestedToken {
   contract: string;
   status: "held" | "zero" | "unknown";
   reason?: string;
+  /** Unreadable, but this response would not list it even with a balance: the sheet can drop its line. */
+  filteredBy?: "nft";
 }
 
 const REQUESTED_STATUSES = new Set(["held", "zero", "unknown"]);
@@ -185,11 +187,14 @@ export function buildGsheetRequestedTokens(
   const coreProvided = Array.isArray(coreStatuses);
   if (coreProvided) {
     for (const entry of coreStatuses as unknown[]) {
-      const e = entry as { contract?: unknown; status?: unknown; reason?: unknown } | null;
+      const e = entry as { contract?: unknown; status?: unknown; reason?: unknown; nonFungible?: unknown } | null;
       const contract = typeof e?.contract === "string" ? e.contract.trim().toLowerCase() : "";
       if (!contract) continue;
       const status = typeof e?.status === "string" && REQUESTED_STATUSES.has(e.status) ? e.status as GsheetRequestedToken["status"] : "unknown";
-      core.set(contract, { contract, status, ...(typeof e?.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}) });
+      core.set(contract, {
+        contract, status, ...(typeof e?.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}),
+        ...(status === "unknown" && e?.nonFungible === true ? { filteredBy: "nft" as const } : {}),
+      });
     }
   }
   const out: GsheetRequestedToken[] = [];
@@ -215,8 +220,8 @@ export function buildGsheetRequestedTokens(
 /** For the log: how many tokens per status, with the reason only when it is one of our own plain codes. */
 function countRequestedStatuses(tokens: GsheetRequestedToken[]): Record<string, number> {
   const counts: Record<string, number> = {};
-  for (const { status, reason } of tokens) {
-    const key = reason === undefined ? status : `${status}:${/^[a-z_]{1,40}$/.test(reason) ? reason : "other"}`;
+  for (const { status, reason, filteredBy } of tokens) {
+    const key = (reason === undefined ? status : `${status}:${/^[a-z_]{1,40}$/.test(reason) ? reason : "other"}`) + (filteredBy ? `:${filteredBy}` : "");
     counts[key] = (counts[key] ?? 0) + 1;
   }
   return counts;

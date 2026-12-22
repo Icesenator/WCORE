@@ -51,7 +51,7 @@ test("a single old node gives its date but proves nothing", async () => {
 });
 
 test("a time in the future is ignored: it would hide a halt, or break the answer when absurd", async () => {
-  assert.equal((await read("HARMONY", [-48, 300, 300])).head?.halted, true);
+  assert.equal((await read("HARMONY", [-48, 300, 300, 300])).head?.halted, true);
   assert.equal((await read("HARMONY", [-1e12])).head, null);
 });
 
@@ -59,7 +59,12 @@ test("late nodes do not halt a live chain when its good nodes are silent: they s
   const { head } = await read("HARMONY", [300, 290, null]);
   assert.equal(head?.lastBlockAt, "2026-12-10T14:17:00.000Z");
   assert.equal(head?.halted, undefined);
-  assert.equal((await read("HARMONY", [2600, 300, 300])).head?.halted, true, "a node left further behind does not hide a halt");
+  assert.equal((await read("HARMONY", [2600, 300, 300, 300])).head?.halted, true, "a node left further behind does not hide a halt");
+});
+
+test("two nodes stopped at the same block prove nothing when most nodes are silent (missed upgrade)", async () => {
+  assert.equal((await read("HARMONY", [300, 300])).head?.halted, undefined);
+  assert.equal((await read("ZETACHAIN", [300, 300])).head?.halted, true, "both nodes of a chain that has two");
 });
 
 test("each node gets two seconds and the scan's cancellation, and a failure is never thrown", async () => {

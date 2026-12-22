@@ -14,8 +14,9 @@ export interface ChainHead {
   /** Time of the latest block seen on any node. */
   lastBlockAt: string;
   /**
-   * No block for seven days: the chain stopped, by announcement or not. Only when two nodes end on the
-   * same block; nodes that merely lag stop at different ones.
+   * No block for seven days: the chain stopped, by announcement or not. Only when most of its nodes, two
+   * at least, end on the same block: nodes that lag stop at different ones, a few that missed an upgrade
+   * at the same one.
    */
   halted?: true;
 }
@@ -48,6 +49,7 @@ export async function readChainHead(
   const seen = heads.filter((at): at is number => at != null);
   if (seen.length === 0) return null;
   const latest = Math.max(...seen);
-  const halted = now - latest > HALTED_AFTER_MS && seen.filter((at) => at === latest).length >= 2;
+  const agreeing = seen.filter((at) => at === latest).length;
+  const halted = now - latest > HALTED_AFTER_MS && agreeing >= 2 && agreeing * 2 > heads.length;
   return { lastBlockAt: new Date(latest).toISOString(), ...(halted ? { halted: true as const } : {}) };
 }

@@ -26,6 +26,7 @@ export {
   readNativeBalance,
   canServeEmptyCache,
   readErc20Balance,
+  isAbiWord,
 } from "./evm-balances.js";
 
 export {

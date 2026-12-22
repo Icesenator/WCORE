@@ -66,6 +66,7 @@ test("an answer that is not laid out as the contract writes it never votes", asy
     return "0x" + words.join("");
   };
   assert.deepEqual(await run([crossed(5), crossed(6), null], 2), [FAILED, FAILED]);
+  assert.deepEqual(await run([crossed(5), crossed(5), crossed(5)], 2), [FAILED, FAILED], "even when every node says the same");
 
   const cut = (last: number) => answer([read(5), read(last)]).slice(0, -2);
   assert.deepEqual(await run([cut(256), cut(512), null], 2), [FAILED, FAILED], "truncated");

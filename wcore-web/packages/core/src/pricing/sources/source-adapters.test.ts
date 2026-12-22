@@ -325,6 +325,40 @@ test("GeckoTerminal: an untraded pool gives no price to a token it leaves unpric
   assert.deepEqual(await read([pool("2", "500", "0.01")]), [2, 2], "a traded pool still does");
 });
 
+test("GeckoTerminal: an endpoint that does not answer is not a refusal to price the token", async () => {
+  const pool = (price: string, reserve: string, h24?: string) => ({
+    attributes: { base_token_price_usd: price, reserve_in_usd: reserve, ...(h24 === undefined ? {} : { volume_usd: { h24 } }) },
+    relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
+  });
+  // A price, null (it has none for this token) or the HTTP status of an endpoint that gives no answer.
+  const read = async (simple: string | null | number, tokens: string | null | number, pools: unknown[] | number, opts?: { maxCallsPerWindow: number }) => {
+    const answer = (value: unknown, body: unknown) =>
+      typeof value === "number" ? new Response("<html>", { status: value }) : new Response(JSON.stringify(body), { status: 200 });
+    const result = await new GeckoTerminalPriceSource(new MemoryPricingCache(), async (input) => {
+      const url = String(input);
+      if (url.includes("/pools")) return answer(pools, { data: pools });
+      if (url.includes("/simple/")) return answer(simple, { data: { attributes: { token_prices: simple === null ? {} : { [CONTRACT]: simple } } } });
+      return answer(tokens, { data: { attributes: { price_usd: tokens } } });
+    }, opts).getTokenPriceUsd(token()) as SourcePrice;
+    return [result.priceUsd, result.marker ?? result.reason ?? null];
+  };
+  const quiet = [pool("1", "100"), pool("2", "500", "0.0")];
+
+  assert.deepEqual(await read(429, 429, quiet), [2, null], "nobody answered: the deepest pool, as before");
+  assert.deepEqual(await read(429, 429, 429), [null, "try3_no_price"], "a silence is never remembered");
+  assert.deepEqual(await read("5", "5", quiet, { maxCallsPerWindow: 0 }), [null, "try3_no_price"], "nor is our own limit");
+  assert.deepEqual(await read(null, 429, quiet), [null, "try3_no_price"], "/simple answered: refused, but /tokens is asked again");
+  assert.deepEqual(await read(429, null, quiet), [null, "NEED_TRY3"]);
+  assert.deepEqual(await read(429, 404, quiet), [null, "NEED_TRY3"], "an unknown token is an answer too");
+  // /simple gives a price that /tokens does not confirm: an untraded pool only settles it by confirming a quote.
+  assert.deepEqual(await read("2.1", 429, quiet), [2, null]);
+  assert.deepEqual(await read("9", 429, quiet), [null, "gt_confirm_unavailable"]);
+  assert.deepEqual(await read("9", "2.1", quiet), [2, null]);
+  assert.deepEqual(await read("2.1", "9", quiet), [null, "gt_simple_unconfirmed"], "/tokens is the quote to confirm");
+  assert.deepEqual(await read("2", null, quiet), [null, "gt_simple_unconfirmed"], "/tokens leaves the token unpriced");
+  assert.deepEqual(await read("2", null, [pool("2", "500", "3")]), [2, null], "a traded pool still settles it");
+});
+
 // CYBER on Cyber (2026-12-22): /tokens answered 429, and the largest reported reserve was a pool nobody
 // trades, whose reserve is itself computed from its own price ($6.37 instead of $0.147).
 test("GeckoTerminal Try3 checks an untraded pool against the deepest one traded in the last 24h", async () => {
@@ -343,10 +377,11 @@ test("GeckoTerminal Try3 checks an untraded pool against the deepest one traded 
     ["dead pool far from the traded one: no price (CYBER)", [pool("6.37", "8184", "0.0"), pool("0.1475", "217", "1.35")], null],
     ["one tiny trade cannot impose its price", [pool("1", "1000000", "0"), pool("100", "50", "0.01")], null],
     ["the deepest pool is the traded one", [pool("2", "500", "10"), pool("90", "100", "0")], 2],
-    ["no traded pool: the deepest one, as before", [pool("2", "500", "0"), pool("1", "100")], 2],
+    ["no traded pool: the deepest one, close to the price GeckoTerminal gives", [pool("0.25", "500", "0"), pool("1", "100")], 0.25],
+    ["no traded pool, and the deepest one far from that price: no price", [pool("6.37", "8184", "0")], null],
     ["equal reserves: the order of the answer never matters", [pool("1", "1000", "0"), pool("1", "100", "5"), pool("4", "100", "5")], 1],
     ["equal reserves: the most traded pool", [pool("1", "1000", "0"), pool("1", "100", "5"), pool("4", "100", "6")], null],
-    ["an unreadable volume is not a trade", [pool("2", "500", "0"), pool("1.5", "100", "Infinity"), pool("1.6", "90", "n/a")], 2],
+    ["an unreadable volume is not a trade", [pool("0.25", "500", "0"), pool("0.2", "100", "Infinity"), pool("0.21", "90", "n/a")], 0.25],
   ];
   for (const [label, pools, expected] of cases) {
     assert.equal(await read(pools), expected, label);

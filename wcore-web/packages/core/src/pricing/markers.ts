@@ -9,11 +9,14 @@ export const NEED_ONCHAIN: PricingMarker = "NEED_ONCHAIN";
 export const GT_OK: PricingMarker = "GT_OK";
 
 export const MARKER_TTL_MS = 6 * 60 * 60 * 1000;
+// How long a refusal to price a token is still believed while GeckoTerminal does not answer.
+export const GT_REFUSAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function gtMarkerKey(token: PricingToken): string {
   return `${gtNetwork(token.chain)}:${normalizePriceKey(token.contract ?? token.key)}`;
 }
 
+/** GeckoTerminal's last word on a token: GT_OK (price confirmed) or NEED_TRY3 (it has no price for it). */
 export function gtConfirmMarkerKey(network: string, contract: string): string {
   return `${GT_OK}:${String(network || "").toLowerCase()}:${normalizePriceKey(contract)}`;
 }

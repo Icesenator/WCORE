@@ -143,6 +143,12 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
     const llamaId = cfg?.CHAIN?.NATIVE_LLAMA_ID;
     // Never guessed from the chain name: a coin of the same name gave SKALE, KiteAI and others a wrong price.
     const geckoId = cfg?.CHAIN?.NATIVE_GECKO_ID;
+    // No provider id in the registry: no price, and nothing read from the cache, which may still
+    // hold a price stored under a guessed id.
+    if (cfg && !llamaId && !geckoId) {
+      reply.header("Cache-Control", "no-store");
+      return { price: null };
+    }
 
     const cacheKey = `native_price:${chainKey}`;
     type CachedPrice = { price: number; source: string; at?: number };

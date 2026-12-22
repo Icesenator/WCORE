@@ -16,6 +16,10 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   RPC?: { ENDPOINTS?: string[]; MAX_LOG_RANGE?: number; PAGINATE_LOGS?: boolean };
   CHAIN?: { NATIVE_LLAMA_ID: string; NATIVE_GECKO_ID: string };
 }>> = {
+  // 2026-12-22, comme B2, CYBER, MATCHAIN et MERLIN : aucun nœud n'accepte plus de 1 000 blocs par appel.
+  // La fenêtre de 5 000 blocs était refusée partout : aucun jeton découvert, lecture toujours dégradée.
+  ASTAR: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
+  B2: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   BASE: { RPC: { MAX_LOG_RANGE: 5000 } },
   BOTANIX: { RPC: { MAX_LOG_RANGE: 2000 } },
   CITREA: { RPC: { MAX_LOG_RANGE: 1000 } },
@@ -23,10 +27,12 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   // vivant (dernier prix vieux de huit ans pour « creditcoin », 214 h pour « shido », 146 h pour « pulsechain »).
   CREDITCOIN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:creditcoin-2", NATIVE_GECKO_ID: "creditcoin-2" } },
   CRONOS: { RPC: { MAX_LOG_RANGE: 2000 } },
+  CYBER: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   FLARE: { RPC: { MAX_LOG_RANGE: 30 } }, // nœud Flare : "maximum is set to 30"
   GRAVITY: { RPC: { MAX_LOG_RANGE: 2000 } },
   HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 } },
-  MERLIN: { RPC: { MAX_LOG_RANGE: 5000 } },
+  MATCHAIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
+  MERLIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   MORPH: { RPC: { MAX_LOG_RANGE: 5000 } },
   // 2026-11-09 : HTTP 400 -32602 au-delà de 1 000 blocs (rpc.openledger.xyz ; Pocket zkLink Nova).
   // PAGINATE_LOGS : la fenêtre de 5 000 blocs est découpée en segments de MAX_LOG_RANGE au lieu

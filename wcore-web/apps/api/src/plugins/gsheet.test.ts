@@ -114,6 +114,37 @@ test("mapWithConcurrencyLimit bounds parallel work", async () => {
 describe("gsheetPlugin", () => {
   const noChainbaseStakingProvider = async () => ({ locked: 0, claimable: 0 });
 
+  test("a requested token carried by its mint is held, and one removed as non-fungible keeps the engine status", async () => {
+    const app = Fastify();
+    const held = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const card = "9zDVnLvyBadgeMintMintMintMintMintMintMintM1";
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      chainbaseStakingProvider: noChainbaseStakingProvider,
+      scanRunner: async () => ({
+        ok: true, chain: "SOLANA", vm: "SVM",
+        native: { symbol: "SOL", balance: 0 },
+        tokens: [
+          { mint: held, symbol: "ODDCOIN", name: "Odd", balance: 5, decimals: 6, priceEur: 1, valueEur: 5 },
+          { mint: card, symbol: "CARD", name: "My card", balance: 2, decimals: 6, priceEur: 1, valueEur: 2 },
+        ],
+        errors: [], degraded: false, fxRate: 0.9,
+        ...(engineStatuses ? { requestedTokens: engineStatuses } : {}),
+      }),
+    } as never);
+    const ask = async () => (await app.inject({
+      method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+      payload: { address: held, chain: "SOLANA", customTokens: [held, card] },
+    })).json().requestedTokens;
+    let engineStatuses: unknown;
+    assert.deepEqual(await ask(), [{ contract: held.toLowerCase(), status: "held" }], "no engine status: only what is present");
+    engineStatuses = [{ contract: held, status: "held" }, { contract: card, status: "held" }];
+    assert.deepEqual(await ask(), [
+      { contract: held.toLowerCase(), status: "held" },
+      { contract: card.toLowerCase(), status: "held" },
+    ]);
+  });
+
   test("returns 401 without token", async () => {
     const app = Fastify();
     await app.register(gsheetPlugin, { token: "secret" });

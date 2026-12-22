@@ -289,6 +289,38 @@ test("getSvmWalletAssets negative cache returns [CACHED_EMPTY] on second empty s
   assert.equal(result2.tokens.length, 0);
 });
 
+test("getSvmWalletAssets reports token accounts left unread by an abort, and never caches them as empty", async () => {
+  const cache = new MemoryCacheStore();
+  const ctl = new AbortController();
+  const aborting = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => { ctl.abort(); throw new Error("This operation was aborted"); },
+  });
+  const cut = await getSvmWalletAssets(OWNER, "solana", { rpc: aborting as never, sources: nullSources, fxRate: 1, cache, signal: ctl.signal });
+  assert.ok(cut.errors.some((e) => e.startsWith("token accounts: no data")), "the unread accounts are reported");
+
+  const live = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => ({
+      value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1", tokenAmount: { amount: "5000000", decimals: 6 } } } } } }],
+    }),
+  });
+  const next = await getSvmWalletAssets(OWNER, "solana", { rpc: live as never, sources: nullSources, fxRate: 1, cache });
+  assert.equal(next.tokens.some((t) => t.balance > 0), true, "the next read sees the token");
+});
+
+test("getSvmWalletAssets reports an answer without a list, or an account it cannot decode", async () => {
+  const answers: Array<[string, unknown]> = [
+    ["no list", {}],
+    ["undecoded account", { value: [{ pubkey: "acct", account: { data: ["AAAA", "base64"] } }] }],
+  ];
+  for (const [label, answer] of answers) {
+    const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => answer });
+    const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1 });
+    assert.ok(result.errors.some((e) => e.startsWith("token accounts:")), label);
+  }
+});
+
 test("getSvmWalletAssets never caches as empty a wallet whose only token could not be read", async () => {
   const MINT = "8yDVnLvyUnreadableMintMintMintMintMintMint12";
   resetSvmMetaCacheForTests();

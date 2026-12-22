@@ -465,8 +465,8 @@ async function readSvmTokenAccounts(
 ): Promise<{ items: SvmTokenAccount[]; failed: boolean; endpoint?: string }> {
   const reasons: string[] = [];
   for (const endpoint of endpoints) {
-    // Stop walking the endpoint list once the caller has given up.
-    if (signal?.aborted) return { items: [], failed: true };
+    // Stop walking the endpoint list once the caller has given up; the error below still says so.
+    if (signal?.aborted) break;
     const res = await tryReadTokenAccounts(rpc, endpoint, owner, TOKEN_PROGRAM_ID, signal);
     if (res.failed) {
       reasons.push(res.reason ?? "error");
@@ -481,6 +481,8 @@ async function readSvmTokenAccounts(
       errors.push(`token accounts: TOKEN-2022 skipped on ${endpoint.slice(0, 40)} (RPC failed)`);
     }
 
+    if (res.undecoded || res2022.undecoded) errors.push("token accounts: some accounts could not be decoded");
+
     return { items: [...res.items, ...items2022], failed: false, endpoint };
   }
   errors.push(`token accounts: no data from any RPC endpoint${reasons.length ? ` (${reasons.join(", ")})` : ""}`);
@@ -493,7 +495,7 @@ async function tryReadTokenAccounts(
   owner: string,
   programId: string,
   signal?: AbortSignal,
-): Promise<{ items: SvmTokenAccount[]; failed: boolean; reason?: string }> {
+): Promise<{ items: SvmTokenAccount[]; failed: boolean; reason?: string; undecoded?: boolean }> {
   try {
     const res = await rpc.call<{
       value: Array<{
@@ -508,14 +510,16 @@ async function tryReadTokenAccounts(
       [owner, { programId }, { encoding: "jsonParsed" }],
       { timeoutMs: 5000, signal },
     );
+    if (!Array.isArray(res?.value)) return { items: [], failed: true, reason: "error" };
     const accounts: SvmTokenAccount[] = [];
-    for (const item of res.value ?? []) {
+    let undecoded = false;
+    for (const item of res.value) {
       const info = item.account?.data?.parsed?.info;
-      if (!info?.mint) continue;
+      if (!info?.mint) { undecoded = true; continue; }
       const amount = String(info.tokenAmount?.amount ?? "0");
       accounts.push({ mint: info.mint, amount, decimals: info.tokenAmount?.decimals ?? undefined, symbol: info.symbol || undefined });
     }
-    return { items: accounts, failed: false };
+    return { items: accounts, failed: false, undecoded };
   } catch (err) { return { items: [], failed: true, reason: rpcFailureReason(err) }; }
 }
 

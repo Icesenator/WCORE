@@ -100,6 +100,23 @@ test("admin verdict never expires and never refetches", async () => {
   assert.equal(m.has(ADDR), true); // present (short-circuit happens in detectScam via overrides)
 });
 
+test("what the database knows counts for every token of a large wallet, not only the first 200", async () => {
+  setFlag(true);
+  const many = Array.from({ length: 250 }, (_, i) => `0xccc${String(i).padStart(37, "0")}`);
+  const [admin, scam] = [many[229]!, many[239]!];
+  const { prisma } = makePrisma([
+    { chainId: 534352, address: admin, verdict: "clean", source: "admin", payload: null, updatedAt: new Date() },
+    { chainId: 534352, address: scam, verdict: "scam", source: "goplus", payload: { goPlus: HONEYPOT, gtAt: Date.now() }, updatedAt: new Date() },
+  ]);
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => new Response("", { status: 429 })) as typeof fetch;
+  try {
+    const m = await createScamEnrichmentLoader({ prisma })(534352, many);
+    assert.equal(m.has(admin), true);
+    assert.equal(m.get(scam)?.goPlus?.isHoneypot, true);
+  } finally { globalThis.fetch = original; }
+});
+
 test("missing verdict -> GoPlus fetched + persisted once", async () => {
   setFlag(true);
   const { prisma, upserts } = makePrisma([]);

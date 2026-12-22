@@ -145,7 +145,7 @@ async function fetchGtVerdictWithRetry(
   const timeLeft = (): number => Math.min(timeoutMs, deadline - Date.now());
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), timeLeft());
+    const timer = setTimeout(() => ctrl.abort(), Math.max(1, timeLeft()));
     try {
       const res = await fetch(`https://api.geckoterminal.com/api/v2/networks/${network}/tokens/${address.toLowerCase()}/info`, {
         signal: ctrl.signal,

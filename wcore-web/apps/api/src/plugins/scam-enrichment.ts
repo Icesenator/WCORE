@@ -12,7 +12,6 @@ const VERDICT_TTL_MS = 30 * 24 * 3600 * 1000; // 30d per spec §2.3
 // token that later lists on GT/GoPlus is re-enriched, without re-querying every
 // missing contract on every scan (quota exhaustion loop — incident 2026-09-03).
 const MISS_TTL_MS = 24 * 3600 * 1000;
-const MAX_CONTRACTS_PER_SCAN = 200;
 // Past it, no other batch of bytecodes is read: the tokens left are read by the next scan.
 const BYTECODE_TIME_BUDGET_MS = 2_000;
 
@@ -195,9 +194,7 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
       }
       const { fetchGoPlusVerdicts, fetchGtVerdicts, gtNetworkForChain } = await import("@wcore/core");
       const gtSupported = Boolean(gtNetworkForChain(chainId));
-      const addrs = [...new Set(contracts.map((c) => c.toLowerCase()))]
-        .filter(isEvmAddress)
-        .slice(0, MAX_CONTRACTS_PER_SCAN);
+      const addrs = [...new Set(contracts.map((c) => c.toLowerCase()))].filter(isEvmAddress);
       if (addrs.length === 0) return out;
 
       let rows: VerdictRow[] = [];

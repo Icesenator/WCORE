@@ -31,6 +31,20 @@ test("an empty wallet served from the short cache is not a chain failure", () =>
   assert.equal(chainCircuitOutcome({ errors: ["native price: NO_PRICE"], totalValueEur: 0, tokens: [] }), "success");
 });
 
+test("an incomplete token search is not a chain failure", () => {
+  // The explorer or the log search fell short, but the balances were read: the chain answers. On a chain whose
+  // explorer always refuses, a few empty wallets would otherwise cut it for every other visitor.
+  for (const error of [
+    "explorer HTTP 402 for BASE",
+    "explorer cooldown active for BASE",
+    "https://node.example: RPC error -32005: limit exceeded",
+    "[logs] PARTIAL coverage none of 0x1-0x2; pending 0x1-0x2; chunks 0/2",
+  ]) {
+    assert.equal(chainCircuitOutcome({ errors: [error, "[BAL_CACHE] No activity since last scan"], totalValueEur: 0, tokens: [] }), "degraded", error);
+    assert.equal(chainCircuitOutcome({ errors: [error, "[DEGRADED] native balance unavailable: no_votes"], totalValueEur: 0, tokens: [] }), "failure", error);
+  }
+});
+
 test("a scan that still returned data despite errors counts neither way", () => {
   // Punishing a partly degraded chain that is still serving would open its breaker on
   // long-tail pricing misses; calling it a success would hide a real problem.

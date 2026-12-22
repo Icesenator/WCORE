@@ -304,6 +304,7 @@ export async function getEvmWalletAssets(
   // vérifiable ; sans elle, plafond historique MAX_LOG_RANGE inchangé.
   const logPagination = resolveLogPagination(key);
   let logCoverage: LogCoverage | undefined;
+  let logSearchFailed = false;
   const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number }> = (async () => {
     let discoveredTokens: DiscoveredToken[];
     let usedIncremental = false;
@@ -343,6 +344,7 @@ export async function getEvmWalletAssets(
             ...(logPagination.paginate ? { maxBlockRange: logPagination.chunkSize } : {}),
           });
           logCoverage = logs.coverage;
+          logSearchFailed = logs.errors.length > 0;
           return logs;
         },
         explorerDiscovery: () => discoverTokensFromExplorer(normalizedAddress, key, undefined, cache),
@@ -390,7 +392,8 @@ export async function getEvmWalletAssets(
   if (cache && discoveryKey && !opts.tokenDiscovery) {
     cache.set(discoveryKey, discoveredTokens, DISCOVERY_CACHE_TTL_MS).catch(() => { /* discovery cache write failed */ });
     // Chaîne paginée : le curseur ne dépasse jamais le dernier bloc couvert sans trou.
-    const nextCursor = nextDiscoveryCursor({
+    // Otherwise a search that every node refused leaves it in place: the next reading searches those blocks again.
+    const nextCursor = logSearchFailed && !logPagination.paginate ? undefined : nextDiscoveryCursor({
       paginated: logPagination.paginate, currentBlock, cachedLastBlock, coverage: logCoverage,
     });
     if (nextCursor !== undefined) {
@@ -544,7 +547,8 @@ export async function getEvmWalletAssets(
           chainName: String(chain.CHAIN?.NAME ?? key),
           native: { symbol: native.symbol, logoUrl: native.logoUrl, balance: nb, priceEur: cachedBal.nativePriceEur, valueEur: cachedBal.nativePriceEur != null ? roundMoney(nb * cachedBal.nativePriceEur) : null },
           tokens: tokenResults,
-          errors: ["[BAL_CACHE] No activity since last scan"],
+          // "No new token" comes from this reading's search: what it could not cover still stands.
+          errors: [...errors, "[BAL_CACHE] No activity since last scan"],
           totalValueEur: roundMoney(totalValueEur),
           scanMs,
           phases: { nativeMs: 0, discoveryMs: 0, balancesMs: 0, pricingMs: 0 },

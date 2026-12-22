@@ -161,7 +161,7 @@ export function createGmHelpers(deps: GmHelpersDeps) {
 
         for (let i = 0; i < MAX_CHUNKS; i++) {
           const to = latest - i * CHUNK;
-          const from = Math.max(0, to - CHUNK);
+          const from = Math.max(0, to - CHUNK + 1); // both bounds are included
           const data = await rpcFetch(rpcs, {
             jsonrpc: "2.0", id: 1,
             method: "eth_getLogs",

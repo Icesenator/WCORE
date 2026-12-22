@@ -1,0 +1,117 @@
+// Run: node --import tsx --test packages/core/src/engines/failed-search.test.ts
+// P1-DATA-BALCACHE-ERREURS (2026-12-22): a token search that every node refused was forgotten by the next reading,
+// in two ways. The one-hour shortcut (no new token: serve the last balances) dropped the errors of the search it
+// relied on, and the cursor moved past blocks nobody had searched. Both made an incomplete reading look clean.
+// A cursor that stays behind must not widen the search beyond what the nodes accept either: it would never catch up.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { getEvmWalletAssets, getEvmWalletsAssets } from "./evm.js";
+import { _blockCache } from "./evm-balances.js";
+import { MemoryCacheStore } from "../cache/memory-cache.js";
+import { getChain } from "../chains/index.js";
+import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
+import { EvmRpc } from "../rpc/index.js";
+
+const OWNER = "0x00000000000000000000000000000000000000a1";
+const TOKEN = "0x1111111111111111111111111111111111111111";
+// No explorer, no known token: the logs are the only search. The nodes of CAPPED bound it (RPC.MAX_LOG_RANGE).
+const CHAIN = "SONIC";
+const CAPPED = "CITREA";
+const MAX_RANGE = Number(getChain(CAPPED)!.RPC!.MAX_LOG_RANGE);
+const HEAD = 60_000_000;
+const hex = (n: number) => `0x${n.toString(16)}`;
+
+interface Net { head: number; refusesLogs?: boolean; transferBlock?: number; chain?: string; maxRange?: number }
+
+/** Every node of the chain answers the same way, and knows one transfer of TOKEN to the wallet. */
+function network({ head, refusesLogs = false, transferBlock = 0, chain = CHAIN, maxRange = chain === CAPPED ? MAX_RANGE : Infinity }: Net) {
+  const read = new Set<string>();
+  const fetchImpl = (async (_url: string, init: { body: string }) => {
+    const reply = (req: { id: number; method: string; params: unknown[] }) => {
+      const p = req.params[0] as Record<string, string>;
+      const ok = (result: unknown) => ({ jsonrpc: "2.0", id: req.id, result });
+      const fail = (message: string) => ({ jsonrpc: "2.0", id: req.id, error: { code: -32005, message } });
+      if (req.method === "eth_chainId") return ok(hex(Number(getChain(chain)!.CHAIN!.CHAIN_ID)));
+      if (req.method === "eth_blockNumber") return ok(hex(head));
+      if (req.method === "eth_getBalance") return ok(hex(1e18));
+      if (req.method === "eth_call") { read.add(String(p.to).toLowerCase()); return fail("execution reverted"); }
+      if (req.method !== "eth_getLogs" || refusesLogs) return fail("limit exceeded");
+      const [from, to] = [parseInt(p.fromBlock!, 16), parseInt(p.toBlock!, 16)];
+      if (to - from + 1 > maxRange) return fail("block range too large");
+      const inside = transferBlock >= from && transferBlock <= to;
+      return ok(inside ? [{ address: TOKEN, topics: [] }] : []);
+    };
+    const body = JSON.parse(init.body);
+    return new Response(JSON.stringify(Array.isArray(body) ? body.map(reply) : reply(body)), { status: 200 });
+  }) as unknown as typeof fetch;
+  return { chain, rpc: new EvmRpc(fetchImpl), findsToken: () => read.has(TOKEN) };
+}
+
+const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => 1 };
+const sources = { defillama: none, dexscreener: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: none } as PricingSourceSet;
+
+type Read = (net: ReturnType<typeof network>, cache: MemoryCacheStore, forceRefresh?: boolean) => Promise<string[]>;
+const options = (net: ReturnType<typeof network>, cache: MemoryCacheStore, forceRefresh = false) => {
+  _blockCache.clear();
+  return { rpc: net.rpc, cache, sources, sharedPriceCache: new MemoryPricingCache(), fxRate: 1, forceRefresh };
+};
+const ENGINES: Array<[string, Read]> = [
+  ["one address", async (net, ...rest) => (await getEvmWalletAssets(OWNER, net.chain, options(net, ...rest))).errors],
+  ["batch", async (net, ...rest) => (await getEvmWalletsAssets([OWNER], net.chain, options(net, ...rest))).wallets[0]!.assets.errors],
+];
+const refused = (errors: string[]) => errors.some((e) => e.includes("limit exceeded"));
+const shortcut = (errors: string[]) => errors.some((e) => e.startsWith("[BAL_CACHE]"));
+
+for (const [name, read] of ENGINES) {
+  test(`${name}: the one-hour shortcut keeps the errors of the search it relies on`, async () => {
+    const cache = new MemoryCacheStore();
+    assert.ok(refused(await read(network({ head: HEAD, refusesLogs: true }), cache)), "first reading");
+
+    const second = await read(network({ head: HEAD, refusesLogs: true }), cache);
+    assert.ok(shortcut(second), "the shortcut is used");
+    assert.ok(refused(second), `an incomplete search must not look clean: ${second.join(" | ")}`);
+
+    const third = await read(network({ head: HEAD }), cache);
+    assert.ok(shortcut(third) && !refused(third), "a search that succeeds clears it");
+  });
+
+  test(`${name}: blocks that no node searched are searched by the next reading`, async () => {
+    const cache = new MemoryCacheStore();
+    await read(network({ head: HEAD, refusesLogs: true, transferBlock: HEAD - 50 }), cache, true);
+
+    const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 50 });
+    await read(next, cache, true);
+    assert.ok(next.findsToken(), "the token received in the refused window is found");
+  });
+
+  test(`${name}: blocks already searched are not searched again`, async () => {
+    const cache = new MemoryCacheStore();
+    await read(network({ head: HEAD }), cache, true);
+
+    const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 50 });
+    await read(next, cache, true);
+    assert.equal(next.findsToken(), false, "the cursor moved");
+  });
+
+  test(`${name}: a cursor left behind never asks for more blocks than the nodes accept`, async () => {
+    const cache = new MemoryCacheStore();
+    await read(network({ head: HEAD, chain: CAPPED }), cache, true);
+
+    const next = network({ head: HEAD + 5 * MAX_RANGE, chain: CAPPED, transferBlock: HEAD + 5 * MAX_RANGE - 50 });
+    const errors = await read(next, cache, true);
+    assert.ok(!errors.some((e) => e.includes("block range too large")), errors.join(" | "));
+    assert.ok(next.findsToken(), "the token received in the last blocks is found");
+  });
+}
+
+test("batch: a cursor older than the window is caught up in pieces of the usual size", async () => {
+  // Several chains accept the usual 5,000 blocks but refuse 10,000, with no limit declared (Beam, Celo, Immutable...).
+  const cache = new MemoryCacheStore();
+  const read = ENGINES[1]![1];
+  await read(network({ head: HEAD, maxRange: 5_000 }), cache, true);
+
+  const next = network({ head: HEAD + 12_000, maxRange: 5_000, transferBlock: HEAD + 100 });
+  const errors = await read(next, cache, true);
+  assert.ok(!errors.some((e) => e.includes("block range too large")), errors.join(" | "));
+  assert.ok(next.findsToken(), "the token received since the last reading is found");
+});

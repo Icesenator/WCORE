@@ -36,13 +36,16 @@ test("fetchOnChainContracts uses chain MAX_LOG_RANGE for eth_getLogs chunks (CRO
   const calls = (deps as unknown as { _calls: Array<{ method: string; params: unknown }> })._calls;
   const logCalls = calls.filter((c) => c.method === "eth_getLogs");
   assert.ok(logCalls.length > 0, "should make at least one eth_getLogs call");
+  let before: number | undefined;
   for (const call of logCalls) {
     const params = call.params as Array<{ fromBlock: string; toBlock: string }>;
     const filter = params[0]!;
     const from = parseInt(filter.fromBlock, 16);
     const to = parseInt(filter.toBlock, 16);
-    const chunk = to - from;
+    const chunk = to - from + 1; // eth_getLogs includes both bounds
     assert.ok(chunk <= 1024, `chunk ${chunk} should respect MAX_LOG_RANGE=1024, got ${from}..${to}`);
+    if (before !== undefined) assert.equal(to, before - 1, "no block skipped, none read twice");
+    before = from;
   }
 });
 

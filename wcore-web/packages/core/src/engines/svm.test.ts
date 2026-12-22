@@ -443,6 +443,8 @@ test("getSvmWalletAssets reports an answer without a list, or an account it cann
     ["no list", {}],
     ["undecoded account", { value: [{ pubkey: "acct", account: { data: ["AAAA", "base64"] } }] }],
     ["account without an amount", { value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1" } } } } }] }],
+    ["account with a null amount", { value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1", tokenAmount: { amount: null } } } } } }] }],
+    ["account with an empty amount", { value: [{ pubkey: "acct", account: { data: { parsed: { info: { mint: "9zDVnLvyHeldMintMintMintMintMintMintMintMin1", tokenAmount: { amount: "" } } } } } }] }],
   ];
   for (const [label, answer] of answers) {
     const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: () => answer });

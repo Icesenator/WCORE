@@ -22,12 +22,12 @@ function answer(results: MulticallResult[]): string {
   return "0x" + hex(32) + hex(results.length) + heads.join("") + tails;
 }
 
-function run(byNode: Array<MulticallResult[] | null>, count: number, nodes = NODES) {
+function run(byNode: Array<MulticallResult[] | string | null>, count: number, nodes = NODES) {
   const rpc = {
     async call(endpoint: string) {
       const results = byNode[NODES.indexOf(endpoint)];
       if (!results) throw new Error("timeout");
-      return answer(results);
+      return typeof results === "string" ? results : answer(results);
     },
   };
   const calls = Array.from({ length: count }, (_, i) => ({ target: "0x" + String(i + 1).repeat(40), callData: "0x70a08231" }));
@@ -58,6 +58,17 @@ test("each call still needs a strict majority of the nodes asked", async () => {
   );
 });
 
-test("a short answer is never read as a balance", async () => {
-  assert.deepEqual(await run([[read(5)], [read(5), read(6)], null], 2), [read(5), FAILED]);
+test("an answer that is not laid out as the contract writes it never votes", async () => {
+  // First offset pointing at the second entry: both nodes would give token 1 the balance of token 2.
+  const crossed = (first: number) => {
+    const words = answer([read(first), read(7)]).slice(2).match(/.{64}/g)!;
+    words[2] = words[3]!;
+    return "0x" + words.join("");
+  };
+  assert.deepEqual(await run([crossed(5), crossed(6), null], 2), [FAILED, FAILED]);
+
+  const cut = (last: number) => answer([read(5), read(last)]).slice(0, -2);
+  assert.deepEqual(await run([cut(256), cut(512), null], 2), [FAILED, FAILED], "truncated");
+  assert.deepEqual(await run([[read(5)], [read(5), read(6)], null], 2), [FAILED, FAILED], "one entry missing");
+  assert.deepEqual(await run(["0x", [read(5), read(6)], [read(5), read(7)]], 2), [read(5), FAILED], "a broken node only loses its own vote");
 });

@@ -90,12 +90,25 @@ export function decodeTryAggregateResult(hex: string): MulticallResult[] {
   return results;
 }
 
+/** Entries laid end to end and complete, as Solidity writes them: none can point at the data of another. */
+function isCanonicalAnswer(hex: string, count: number): boolean {
+  const clean = hex.replace(/^0x/i, "");
+  const word = (index: number) => parseInt(clean.slice(index * 64, (index + 1) * 64), 16);
+  if (word(0) !== 32 || word(1) !== count) return false;
+  let end = count;
+  for (let i = 0; i < count; i++) {
+    if (word(2 + i) !== end * 32 || word(2 + end + 1) !== 64) return false;
+    end += 3 + Math.ceil(word(2 + end + 2) / 32);
+  }
+  return clean.length === (2 + end) * 64;
+}
+
 /**
  * One moving balance (an interest-bearing token) makes the whole answers of two nodes differ.
  * Each call is then voted on its own, with the same strict majority over every node asked.
  */
 function agreePerCall(count: number, attempts: DispatchAttempt<string>[]): MulticallResult[] {
-  const answers = attempts.map((a) => (a.ok && a.value ? decodeTryAggregateResult(a.value) : []));
+  const answers = attempts.map((a) => (a.ok && a.value && isCanonicalAnswer(a.value, count) ? decodeTryAggregateResult(a.value) : []));
   return Array.from({ length: count }, (_, i) =>
     reachConsensus(answers.map((results) => results[i]), (r) => `${r.success}:${r.returnData}`, { total: attempts.length }).value
       ?? { success: false, returnData: "0x" });

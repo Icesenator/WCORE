@@ -29,6 +29,16 @@ export function getDiscoveryCacheKey(address: string, chainKey: string): string 
   return `disc:${String(address).trim().toLowerCase()}:${normalizeTokenChainKey(chainKey).toLowerCase()}`;
 }
 
+/**
+ * Known tokens come from the code, never from the memory of an earlier reading: that memory is rewritten by every
+ * reading, so a contract corrected or removed in the registry would otherwise be read for ever.
+ * Positions (`defi`) are rebuilt elsewhere and tokens found by a search are kept.
+ */
+export function forgetRetiredKnownTokens(chainKey: string, cached: DiscoveredToken[]): DiscoveredToken[] {
+  const known = new Set((TOKEN_REGISTRY[normalizeTokenChainKey(chainKey)] ?? []).map((token) => token.contract.toLowerCase()));
+  return cached.filter((token) => token?.source !== "registry" || token.defi || known.has(token.contract.toLowerCase()));
+}
+
 export async function discoverTokensForWallet(
   _address: string,
   chainKey: string,

@@ -11,6 +11,7 @@ import {
   encodeCustomBalanceCall,
   formatUnits,
   getErc20Metadata,
+  forgetRetiredKnownTokens,
   getDiscoveryCacheKey,
   getKnownTokensForChain,
   hasExplorerDiscovery,
@@ -198,7 +199,7 @@ export async function getEvmWalletsAssets(
       if (opts.cache && discoveryCacheKey) {
         try {
           const results = await opts.cache.mget([discoveryCacheKey, `${discoveryCacheKey}:block`]);
-          cachedTokens = (results[0] ?? undefined) as DiscoveredToken[] | undefined;
+          cachedTokens = Array.isArray(results[0]) ? forgetRetiredKnownTokens(key, results[0] as DiscoveredToken[]) : undefined;
           cachedBlock = (results[1] ?? undefined) as number | undefined;
         } catch { /* cache miss */ }
       }

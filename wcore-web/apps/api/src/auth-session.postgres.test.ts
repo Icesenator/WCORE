@@ -78,7 +78,8 @@ test("a refresh token used again after a minute ends the whole session; two tabs
   const app = await api();
   const old = session();
   const { cookies: renewed } = await refresh(app, old);
-  assert.equal((await refresh(app, old)).status, 401);
+  // The tabs share their cookies: the late one must leave those the first has just received.
+  assert.deepEqual(await refresh(app, old), { status: 409, cookies: {} });
   assert.equal(await whoami(app, renewed), 200, "a second tab, the same second");
 
   const jti = (jwt.decode(old.wcore_refresh) as { jti: string }).jti;

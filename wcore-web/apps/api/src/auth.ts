@@ -505,6 +505,7 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       // One use only: a second one is refused, and once the minute two tabs may need is over it ends the
       // whole sign-in, whose newer tokens may be in the hands of whoever kept this one.
       let claimed: boolean;
+      let sameMinute = false;
       const ended = payload.sid ? [payload.sid] : [];
       try {
         const sessionEnded = await isRevokedInCache(cacheStore, ended)
@@ -513,13 +514,16 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
         claimed = !sessionEnded && !(await isRevokedInCache(cacheStore, [payload.jti])) && await claimToken(prisma, cacheStore, payload.jti);
         if (!claimed && !sessionEnded && ended.length) {
           const first = await prisma.revokedToken.findUnique({ where: { id: payload.jti }, select: { createdAt: true } });
-          if (first && Date.now() - first.createdAt.getTime() > REUSE_GRACE_MS) await revoke(prisma, cacheStore, ended);
+          sameMinute = first !== null && Date.now() - first.createdAt.getTime() <= REUSE_GRACE_MS;
+          if (first && !sameMinute) await revoke(prisma, cacheStore, ended);
         }
       } catch (e) {
         // Not a verdict on the session: the site keeps it and asks again.
         req.log.error({ err: e }, "refresh could not be recorded");
         return reply.code(503).send({ error: "refresh_unavailable" });
       }
+      // Another tab has just renewed: its new cookies are this tab's too, so they stay, and the site asks again with them.
+      if (sameMinute) return reply.code(409).send({ error: "refresh_already_done" });
       if (!claimed) {
         clearAuthCookies(reply);
         return reply.code(401).send({ error: "token_revoked" });

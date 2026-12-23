@@ -23,6 +23,7 @@ import {
   type IntraScanCache,
   type PricingCache,
   type PricingSourceSet,
+  holdingValue,
 } from "../pricing/index.js";
 import type { CacheStore } from "../cache/index.js";
 import { DISCOVERY_CACHE_TTL_MS } from "../cache/index.js";
@@ -702,13 +703,14 @@ export async function getEvmWalletsAssets(
     }
   }
 
+  const requestedContracts = new Set((opts.customTokens ?? []).map((contract) => contract.trim().toLowerCase()));
   const PRICE_CONCURRENCY = 10;
   await mapWithConcurrencyLimit(tokensToPriceArray, PRICE_CONCURRENCY, async (token) => {
     const pricingContract = token.pricingContract ?? token.contract;
     priceMap.set(tokenVariantKey(token), await priceToken(
       chain,
       token,
-      1,
+      0, // each wallet below puts its own balance on this price
       fxRate,
       sources,
       priceCache,
@@ -716,6 +718,7 @@ export async function getEvmWalletsAssets(
       pricingErrors,
       opts.intraScanCache,
       (opts.forceRefresh && !livePrefetchedPriceContracts.has(pricingContract.toLowerCase())) || chain.key === "GNOSIS",
+      requestedContracts.has(token.contract.toLowerCase()),
     ));
   });
 
@@ -749,14 +752,15 @@ export async function getEvmWalletsAssets(
       const priceInfo = priceMap.get(tokenVariantKey(token));
       if (!priceInfo) continue;
 
-      const priceEur = priceInfo.priceEur;
-      const valueEur = priceEur != null ? roundMoney(balance * priceEur) : null;
+      const { priceEur, valueEur } = holdingValue(balance, priceInfo);
       if (valueEur != null) totalValueEur += valueEur;
 
       tokens.push({
         ...priceInfo,
         balance,
+        priceEur,
         valueEur,
+        ...(priceEur == null ? { priceSource: null } : {}),
         ...stale,
       });
     }

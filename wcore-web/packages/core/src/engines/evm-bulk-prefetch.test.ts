@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getEvmWalletAssets } from "./evm-scan.js";
+import { getEvmWalletsAssets } from "./evm-batch.js";
 import { MemoryPricingCache } from "../pricing/index.js";
 import { gtConfirmMarkerKey } from "../pricing/markers.js";
 
@@ -11,7 +12,7 @@ const TOKEN = "0x1111111111111111111111111111111111111111";
 function scanHarness(batches: {
   onLlama: () => Promise<Map<string, number>>;
   onGt: () => Promise<Map<string, number>>;
-}, priceCache: MemoryPricingCache) {
+}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[] } = {}) {
   const discovery = {
     async discoverTokensForWallet() {
       return [{ contract: TOKEN, symbol: "TKN", name: "Token", decimals: 18 }];
@@ -25,6 +26,7 @@ function scanHarness(batches: {
   };
   const rpc = {
     async getBalance(): Promise<bigint> { return 0n; },
+    async blockNumber(): Promise<bigint> { return 100n; },
     async call(): Promise<string> { return "0x"; },
     async ethCall(): Promise<string> {
       return "0x" + 1_000_000_000_000_000_000n.toString(16).padStart(64, "0");
@@ -40,14 +42,18 @@ function scanHarness(batches: {
     onchainV3: { getTokenPriceUsd: async () => null },
   };
 
-  return getEvmWalletAssets(OWNER, "base", {
+  const opts = {
     dispatcher: dispatcher as never,
     rpc: rpc as never,
     sources: sources as never,
     tokenDiscovery: discovery as never,
     sharedPriceCache: priceCache,
     fxRate: 1,
-  });
+    ...(over.customTokens ? { customTokens: over.customTokens } : {}),
+  };
+  return over.batch
+    ? getEvmWalletsAssets([OWNER], "base", opts).then((scan) => scan.wallets[0]!.assets)
+    : getEvmWalletAssets(OWNER, "base", opts);
 }
 
 /** The prefetch is only useful if the scanned token ends up carrying its price. */
@@ -120,4 +126,22 @@ test("a GeckoTerminal bulk price diverging from DefiLlama by more than 3x is dro
   }, priceCache);
 
   assert.equal(tokenPrice(result as never), 10, "DefiLlama stays when GeckoTerminal disagrees");
+});
+
+test("a token sent by anyone gets no value its pool could not pay, in both scans", async () => {
+  // The wallet holds one token, priced by GeckoTerminal alone: the depth of its pools is unknown.
+  const read = async (price: number, over: { batch?: boolean; customTokens?: string[] }) => {
+    const priceCache = new MemoryPricingCache();
+    priceCache.setMarker(gtConfirmMarkerKey("base", TOKEN), "GT_OK");
+    const result = await scanHarness({ onLlama: async () => new Map(), onGt: async () => new Map([[TOKEN, price]]) }, priceCache, over);
+    const held = result.tokens.find((t) => t.contract.toLowerCase() === TOKEN)!;
+    assert.equal(held.balance, 1, "the token itself is still shown");
+    assert.ok(!result.errors?.some((error) => /TKN/.test(error)), "an unpriced token is not a failure of the scan");
+    return [held.priceEur, held.valueEur, held.priceSource, result.totalValueEur];
+  };
+  for (const batch of [false, true]) {
+    assert.deepEqual(await read(400, { batch }), [400, 400, "gt-batch", 400], `batch ${batch}`);
+    assert.deepEqual(await read(90_000, { batch }), [null, null, null, 0], `batch ${batch}`);
+    assert.deepEqual(await read(90_000, { batch, customTokens: [TOKEN] }), [90_000, 90_000, "gt-batch", 90_000], "asked for by its owner");
+  }
 });

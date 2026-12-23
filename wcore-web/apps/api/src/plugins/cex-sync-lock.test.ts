@@ -54,11 +54,12 @@ describe("CEX sync: one at a time per account", () => {
     const pause = cexSyncPauseKey(user.id, "bitpanda");
     const originalFetch = globalThis.fetch;
     let calls = 0, up = false;
-    globalThis.fetch = (async () => { calls++; return up ? new Response(JSON.stringify({ data: [] })) : new Response("no", { status: 401 }); }) as typeof fetch;
+    globalThis.fetch = (async (url: string | URL | Request) => { if (String(url).includes("bitpanda")) calls++; return up ? new Response(JSON.stringify({ data: [] })) : new Response("no", { status: 401 }); }) as typeof fetch;
     const sync = () => app.inject({ method: "POST", url: `/api/cex/accounts/${id}/sync`, headers: authHeader(user.id) });
     try {
       assert.equal((await sync()).statusCode, 502);
       const asked = calls;
+      assert.ok(asked > 0, "the exchange was called"); // only its calls count: the server probes its chain nodes meanwhile
       const again = await sync();
       assert.deepEqual([again.statusCode, JSON.parse(again.payload)], [429, { error: "sync_failed", message: "sync_too_soon" }]);
       assert.equal(calls, asked, "the exchange is not called during the pause");

@@ -30,6 +30,8 @@ export interface PricingToken {
   peg?: "USD" | "EUR" | string;
   stablePeg?: "USD" | "EUR" | string;
   isNative?: boolean;
+  /** On our own list, or asked for by the caller: nobody else put this token in front of us. */
+  vouched?: boolean;
 }
 
 export interface SourcePrice {
@@ -39,6 +41,8 @@ export interface SourcePrice {
   name?: string;
   marker?: PricingMarker;
   reason?: string;
+  /** What the pool holds in front of the token, in dollars, when the source knows it. */
+  depthUsd?: number;
 }
 
 export type SourcePriceLike = number | SourcePrice | null;
@@ -64,6 +68,8 @@ export interface PricingResult {
   stale?: boolean;
   /** Epoch ms at which the served price was observed (set on stale fallback). */
   priceTs?: number;
+  /** The most a holding can be worth at this price, which comes from a pool (see holdingValue). */
+  maxValueEur?: number;
 }
 
 export interface CachedPrice {
@@ -72,6 +78,7 @@ export interface CachedPrice {
   source?: PriceSource | string;
   symbol?: string;
   name?: string;
+  depthUsd?: number;
 }
 
 export interface PricingCache {

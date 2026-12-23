@@ -16,6 +16,7 @@ import {
   type PricingCache,
   type PricingSourceSet,
   type PricingToken,
+  holdingValue,
 } from "../pricing/index.js";
 import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases } from "./types.js";
 import type { WalletAssetPrice } from "./evm.js";
@@ -365,8 +366,7 @@ async function priceTonToken(
     name,
     decimals,
     balance,
-    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
-    valueEur: priced.priceEur == null ? null : roundMoney(balance * priced.priceEur),
+    ...holdingValue(balance, priced),
     logoUrl,
   };
 }

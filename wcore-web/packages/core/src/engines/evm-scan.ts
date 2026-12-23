@@ -718,7 +718,7 @@ export async function getEvmWalletAssets(
 
   const PRICE_CONCURRENCY = 10;
   tokens.push(...await mapWithConcurrencyLimit(withBalances, PRICE_CONCURRENCY, async ({ known, balance, stale }) => ({
-    ...await priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase())),
+    ...await priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase()), requestedStatus.has(known.contract.toLowerCase())),
     ...stale,
     ...(known.nonFungible ? { nonFungible: true } : {}),
   })));

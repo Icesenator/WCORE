@@ -398,14 +398,14 @@ test("GeckoTerminal lets a traded pool replace a price it reports itself as untr
   });
   const dead = pool("0.2299", "1209", "0.0");
   const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-  const read = async (opts: { simple?: string | null; volume?: string | null; pools?: unknown[]; poolsFail?: () => Response }) => {
+  const read = async (opts: { simple?: string | null; volume?: string | null; reserve?: string; pools?: unknown[]; poolsFail?: () => Response }) => {
     const cache = new MemoryPricingCache();
     let poolCalls = 0;
     const result = await new GeckoTerminalPriceSource(cache, async (input) => {
       const url = String(input);
       if (url.includes("/pools")) { poolCalls++; if (opts.poolsFail) return opts.poolsFail(); return opts.pools ? answer({ data: opts.pools }) : new Response("", { status: 429 }); }
       if (url.includes("/simple/")) return opts.simple === null ? new Response("", { status: 429 }) : answer({ data: { attributes: { token_prices: { [CONTRACT]: opts.simple ?? "0.2299" } } } });
-      return answer({ data: { attributes: { price_usd: "0.2299", symbol: "CYBER", ...(opts.volume === undefined ? {} : { volume_usd: { h24: opts.volume } }) } } });
+      return answer({ data: { attributes: { price_usd: "0.2299", symbol: "CYBER", ...(opts.volume === undefined ? {} : { volume_usd: { h24: opts.volume } }), ...(opts.reserve === undefined ? {} : { total_reserve_in_usd: opts.reserve }) } } });
     }).getTokenPriceUsd(token()) as { priceUsd: number | null };
     return [result.priceUsd, (await cache.getMarker(`GT_OK:base:${CONTRACT}`)) === "GT_OK" ? "GT_OK" : null, poolCalls];
   };
@@ -431,6 +431,10 @@ test("GeckoTerminal lets a traded pool replace a price it reports itself as untr
   for (const volume of ["12.5", null, undefined, "", "n/a"]) {
     assert.deepEqual(await read({ volume, pools: live }), [0.2299, "GT_OK", 0], `volume ${volume}: no extra call`);
   }
+  // Traded or not, all its pools together are below the floor asked of a single one.
+  assert.deepEqual(await read({ volume: "12.5", reserve: "3.2" }), [null, null, 0]);
+  assert.deepEqual(await read({ volume: "12.5", reserve: "3.2", simple: null }), [null, null, 0]);
+  assert.deepEqual(await read({ volume: "12.5", reserve: "217" }), [0.2299, "GT_OK", 0]);
 });
 
 // USDB on Arc (2026-12-23): both endpoints gave $0.00084, the price of a $12 pool, while its deeper pools said $0.56 to $1.

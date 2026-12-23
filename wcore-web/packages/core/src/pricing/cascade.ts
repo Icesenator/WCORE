@@ -1,5 +1,6 @@
 import type { ChainConfig } from "../types.js";
 import { NEED_TRY3, MARKER_TTL_MS, gtMarkerKey } from "./markers.js";
+import { roundUnitPrice } from "./rounding.js";
 import { getTokenStablecoinType, sanitizeStableEur } from "./stablecoins.js";
 import type {
   PriceSource,
@@ -15,6 +16,10 @@ const DEFAULT_PRICE_STALE_MS = 60 * 60 * 1000;
 // STALE_IS_NOT_FRESH: hard upper bound for serving a cached price after every live
 // source failed, independent of the backing store TTL (MemoryPricingCache has none).
 const MAX_STALE_FALLBACK_MS = 6 * 60 * 60 * 1000;
+// Anyone can open a pool and choose its price: a holding is only worth what the pool could pay, with some
+// margin. A depth nobody measured counts as the least the sources ask of a pool.
+const MAX_VALUE_PER_DEPTH = 10;
+const MIN_POOL_DEPTH_USD = 50;
 let _setPriceLogged = false;
 const _symbolOnlyLogged = new Set<string>();
 
@@ -45,6 +50,19 @@ const TOKEN_LLAMA_ALIASES: Record<string, string> = {
   "metal_l2:0x4200000000000000000000000000000000000006": "coingecko:ethereum",
   "manta_pacific:0x4200000000000000000000000000000000000006": "coingecko:ethereum",
 };
+
+/** Price and value of a holding, both null when its price comes from a pool that could never pay that much. */
+export function holdingValue(balance: number, priced: { priceEur: number | null; maxValueEur?: unknown }): { priceEur: number | null; valueEur: number | null } {
+  if (priced.priceEur == null) return { priceEur: null, valueEur: null };
+  const value = balance * priced.priceEur;
+  if (typeof priced.maxValueEur === "number" && value > priced.maxValueEur) return { priceEur: null, valueEur: null };
+  return { priceEur: roundUnitPrice(priced.priceEur), valueEur: Math.round(value * 100) / 100 };
+}
+
+function maxValue({ token, fxRate }: PriceTokenCascadeOptions, source: string | undefined, depthUsd: number | undefined): { maxValueEur?: number } {
+  if (token.vouched || (source && !isUntrustedStalePoolSource(source))) return {};
+  return { maxValueEur: MAX_VALUE_PER_DEPTH * Math.max(depthUsd ?? 0, MIN_POOL_DEPTH_USD) * fxRate };
+}
 
 export async function priceTokenCascade(options: PriceTokenCascadeOptions): Promise<PricingResult> {
   const key = normalizePriceKey(options.token.key);
@@ -107,17 +125,20 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
     }
     if (cached.symbol || cached.name || isBulkPriceSource(cached.source)) {
       trail.push({ source: "cache", status: "hit" });
-      return result(
-        key,
-        cached.priceEur,
-        cached.priceEur / options.fxRate,
-        cached.source ?? "cache",
-        null,
-        trail,
-        undefined,
-        cached.symbol,
-        cached.name,
-      );
+      return {
+        ...result(
+          key,
+          cached.priceEur,
+          cached.priceEur / options.fxRate,
+          cached.source ?? "cache",
+          null,
+          trail,
+          undefined,
+          cached.symbol,
+          cached.name,
+        ),
+        ...maxValue(options, cached.source, cached.depthUsd),
+      };
     }
     // Fresh price without identity from a per-token source: fall through once
     // so market sources can enrich symbol/name and rewrite the cache entry.
@@ -162,13 +183,16 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
     if (jupiterResult) return jupiterResult;
   }
 
+  // GeckoTerminal knows this token's pools and refuses them: reading one of them again proves nothing.
+  const refusedPools = gt?.reason === "gt_untraded_price";
+
   // On-chain V3 before CoinGecko — on-chain pool prices are more reliable
   // than CG fallback for long-tail tokens with stale/incorrect CG data.
-  const onchain = await trySource("onchain-v3", trail, () => options.sources.onchainV3.getTokenPriceUsd(token));
+  const onchain = refusedPools ? null : await trySource("onchain-v3", trail, () => options.sources.onchainV3.getTokenPriceUsd(token));
   const onchainResult = commitSourcePrice(options, key, onchain, trail, nowMs, previousPriceEur);
   if (onchainResult) return onchainResult;
 
-  if (options.sources.zora) {
+  if (options.sources.zora && !refusedPools) {
     const zora = await trySource("zora", trail, () => options.sources.zora!.getTokenPriceUsd(token));
     const zoraResult = commitSourcePrice(options, key, zora, trail, nowMs, previousPriceEur);
     if (zoraResult) return zoraResult;
@@ -298,10 +322,14 @@ function commitSourcePrice(
     source: source.source,
     ...(source.symbol ? { symbol: source.symbol } : {}),
     ...(source.name ? { name: source.name } : {}),
+    ...(source.depthUsd == null ? {} : { depthUsd: source.depthUsd }),
   })).catch((e) => {
     if (!_setPriceLogged) { _setPriceLogged = true; console.error("[cascade] cache.setPrice failed:", e?.message ?? e); }
   });
-  return result(key, priceEur, source.priceUsd, source.source, null, _trail, source.marker, source.symbol, source.name);
+  return {
+    ...result(key, priceEur, source.priceUsd, source.source, null, _trail, source.marker, source.symbol, source.name),
+    ...maxValue(options, source.source, source.depthUsd),
+  };
 }
 
 function normalizeSourcePrice(raw: SourcePriceLike, fallbackSource: PriceSource): SourcePrice | null {

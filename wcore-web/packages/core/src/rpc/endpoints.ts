@@ -124,7 +124,8 @@ function findStoppedNodes(chainKey: string, endpoints: string[], rpc: EvmRpc): P
   const now = Date.now();
   if (endpoints.some((endpoint) => now - (headChecks.get(endpoint)?.ts ?? 0) > IDENTITY_OK_TTL_MS)) {
     const check = Promise.all(endpoints.map((endpoint) => readHeadTime(rpc, endpoint))).then((heads) => {
-      const newest = Math.max(newestHead.get(chainKey) ?? 0, ...heads.map((at) => at ?? 0));
+      // Un bloc daté du futur compte pour maintenant : une horloge en avance ne fait passer personne pour arrêté.
+      const newest = Math.max(newestHead.get(chainKey) ?? 0, ...heads.map((at) => Math.min(at ?? 0, now)));
       newestHead.set(chainKey, newest);
       endpoints.forEach((endpoint, index) => {
         const at = heads[index];

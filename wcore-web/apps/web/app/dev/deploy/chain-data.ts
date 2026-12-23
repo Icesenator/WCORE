@@ -512,7 +512,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0xc5cc4",
     chainName: "zkLink Nova",
     nativeCurrency: { name: "Ethereum", symbol: "ETH", decimals: 18 },
-    rpcUrls: ["https://810180.rpc.thirdweb.com", "https://zklink-nova.api.pocket.network/", "https://rpc.zklink.io"],
+    rpcUrls: ["https://810180.rpc.thirdweb.com", "https://rpc.zklink.io"],
   },
   DBK_CHAIN: {
     chainId: "0x134d8db",

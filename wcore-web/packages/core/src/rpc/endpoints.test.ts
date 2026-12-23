@@ -129,6 +129,8 @@ describe("nodes left behind by their chain", () => {
   test("a node that does not give its latest block, or gives one in the future, proves nothing", async () => {
     assert.deepEqual(await (await open("BASE", 8453)).kept([null, 0, null]), [0, 1, 2]);
     assert.deepEqual(await (await open("BASE", 8453)).kept([-48, 0, 0]), [0, 1, 2]);
+    // Less than an hour ahead, its answer is kept, but it counts as now: the others are two minutes late, not an hour.
+    assert.deepEqual(await (await open("BASE", 8453)).kept([-59 / 60, 2 / 60, 2 / 60]), [0, 1, 2]);
   });
 
   test("a stopped node does not come back when the others fall silent: no balance rather than an old one", async (t) => {

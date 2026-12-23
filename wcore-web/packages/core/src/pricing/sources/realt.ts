@@ -242,7 +242,8 @@ export class RealTPriceSource implements RealTSource {
       } catch { /* API unavailable */ }
     }
 
-    if (symbol.startsWith("REALTOKEN-")) {
+    // A name proves nothing once the registry is there: it holds every contract of RealT.
+    if (symbol.startsWith("REALTOKEN-") && !this.registry) {
       const woo = await this.getWooCommercePrice(token, contract, symbol);
       if (woo) return woo;
     }
@@ -273,7 +274,8 @@ export class RealTPriceSource implements RealTSource {
         signal: AbortSignal.timeout(CATALOGUE_TIMEOUT_MS),
       });
       if (!res.ok) {
-        await this.cataloguePause.start();
+        // A search refused for its own text says nothing of the service.
+        if (![400, 413, 414, 422].includes(res.status)) await this.cataloguePause.start();
         return null;
       }
       rows = (await res.json()) as RealTWooProduct[];
@@ -315,6 +317,7 @@ async function settlesWithin(work: Promise<void>, ms: number): Promise<boolean> 
 
 function buildWooMatchRequirements(token: PricingToken): { search: string; required: string[] } {
   const raw = String(token.name || token.symbol || "");
+  if (raw.length > 160) return { search: "", required: [] }; // the longest names of RealT hold in half of that
   const tokens = normalizeWords(raw).filter((word) => !REAL_TOKEN_STOP_WORDS.has(word));
   const required = Array.from(new Set(tokens));
   const search = required.find((word) => /\d/.test(word) || word.length >= 5) ?? required[0] ?? "";

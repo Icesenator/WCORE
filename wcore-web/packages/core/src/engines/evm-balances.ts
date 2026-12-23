@@ -1,4 +1,4 @@
-import { EvmRpc, RpcDispatcher } from "../rpc/index.js";
+import { CONTRACT_REFUSAL, EvmRpc, RpcDispatcher } from "../rpc/index.js";
 import { rpcHealth } from "../rpc/rpc-health.js";
 import { resolveBalance, type BalanceDecision, type BalanceVote } from "../balances/index.js";
 import type { CacheStore } from "../cache/index.js";
@@ -155,7 +155,8 @@ export async function readNativeBalance(
     const winner = decision.votes.find((v) => v.source === "rpc" && v.endpoint && v.raw === decision.raw);
     if (winner?.endpoint) rpcHealth.recordSuccess(chainKey, winner.endpoint);
   } else if (decision.degraded || decision.source === "none") {
-    for (const ep of endpoints) rpcHealth.recordFailure(chainKey, ep);
+    // Only the nodes that did not answer: neither a contract's refusal nor a disagreement is an outage.
+    for (const a of res.attempts) if (!a.ok && !CONTRACT_REFUSAL.test(String(a.error))) rpcHealth.recordFailure(chainKey, a.endpoint);
   }
 
   // Persist cache on reliable live success, including confirmed zero balances.
@@ -189,9 +190,6 @@ export async function canServeEmptyCache(
 export function isAbiWord(value: string): boolean {
   return /^0x[0-9a-fA-F]{64,}$/.test(String(value).trim());
 }
-
-/** The contract itself cannot answer: a revert, or an Arbitrum Stylus program that is not active (any more). */
-const CONTRACT_REFUSAL = /revert|\bProgram(NeedsUpgrade|NotActivated|Expired)\b/;
 
 export async function readErc20Balance(
   dispatcher: RpcDispatcher,
@@ -274,7 +272,8 @@ export async function readErc20Balance(
     const winner = decision.votes.find((v) => v.source === "rpc" && v.endpoint && v.raw === decision.raw);
     if (winner?.endpoint) rpcHealth.recordSuccess(chainKey, winner.endpoint);
   } else if (decision.degraded || decision.source === "none") {
-    for (const ep of endpoints) rpcHealth.recordFailure(chainKey, ep);
+    // Only the nodes that did not answer: neither a contract's refusal nor a disagreement is an outage.
+    for (const a of res.attempts) if (!a.ok && !CONTRACT_REFUSAL.test(String(a.error))) rpcHealth.recordFailure(chainKey, a.endpoint);
   }
 
   // Persist cache on reliable live success, including confirmed zero balances, never from a

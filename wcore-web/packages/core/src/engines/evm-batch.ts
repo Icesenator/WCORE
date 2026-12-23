@@ -156,7 +156,7 @@ export async function getEvmWalletsAssets(
   let compoundErrors: string[] = [];
   if (!opts.tokenDiscovery) {
     try {
-      const compound = await getCompoundV3Tokens(key, normalizedAddresses[0]!, rpc, effectiveEndpoints[0]!, { cache: opts.cache, signal: opts.signal });
+      const compound = await getCompoundV3Tokens(key, normalizedAddresses[0]!, rpc, effectiveEndpoints, { cache: opts.cache, signal: opts.signal });
       compoundTokens = compound.tokens;
       compoundErrors = compound.errors;
     } catch (error) {
@@ -234,6 +234,7 @@ export async function getEvmWalletsAssets(
           : await discoverTokensForWallet(addr, key, {
               cache: hasCachedDiscovery ? undefined : opts.cache,
               cacheKey: discoveryCacheKey,
+              retry: opts.cache ? { cache: opts.cache, key: `${discoveryCacheKey}:retry` } : undefined,
               errors: wErrors,
               logDiscovery: async () => {
                 const logs = await discoverTokensByTransferLogs({
@@ -246,11 +247,12 @@ export async function getEvmWalletsAssets(
                   maxBlockRange: chunkSize,
                   maxChunksPerDirection: Math.ceil(maxBlocks / chunkSize),
                   skipped: { chainKey: key, blocks: skippedBlocks },
+                  signal: opts.signal,
                 });
                 logCoverage = logs.coverage;
                 return logs;
               },
-              explorerDiscovery: () => discoverTokensFromExplorer(addr, key, undefined, opts.cache),
+              explorerDiscovery: () => discoverTokensFromExplorer(addr, key, undefined, opts.cache, opts.signal),
               trustExplorerWhenClean: hasExplorerDiscovery(key),
               metadata: (contract) => getErc20Metadata({
                 contract,
@@ -412,7 +414,8 @@ export async function getEvmWalletsAssets(
     // The map is keyed by contract AND balance function: a contract it holds must not be counted again.
     const known = new Set([...activeTokenMap.values()].filter((t) => t.balanceSelector || (t.symbol && t.name)).map((t) => t.contract.toLowerCase()));
     for (const c of opts.customTokens) {
-      const contract = c.toLowerCase();
+      const contract = c.trim().toLowerCase();
+      if (!/^0x[0-9a-f]{40}$/.test(contract)) continue; // the same list serves every chain, Solana mints included
       if (excludedContracts.has(contract)) continue;
       if (known.has(contract)) continue; // already read
       const variant = tokenVariantKey({ contract });

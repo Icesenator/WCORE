@@ -88,7 +88,7 @@ export function cacheEntry(decision: BalanceDecision): BalanceCacheEntry {
 
 export function pushBalanceDecisionError(errors: string[], symbol: string, decision: BalanceDecision): void {
   if (!decision.degraded) return;
-  if (decision.source === "none") {
+  if (decision.source === "none" || decision.reason === "live_conflict") {
     errors.push(`[DEGRADED] ${symbol} balance unavailable: ${decision.reason}`);
     return;
   }

@@ -26,6 +26,8 @@ export interface TransferLogDiscoveryParams {
   maxChunksPerDirection?: number;
   /** Segments en vol par direction ; défaut LOG_CHUNK_CONCURRENCY. */
   chunkConcurrency?: number;
+  /** Fin du scan : plus aucune demande après elle. */
+  signal?: AbortSignal;
   /** Blocs non lus depuis la dernière lecture, trop anciens pour `fromBlock` (resumeFromCursor). */
   skipped?: { chainKey: string; blocks: number };
 }
@@ -46,14 +48,16 @@ async function discoverLogsInRange(
   topics: (string | null)[],
   fromBlock: string,
   toBlock: string,
+  signal?: AbortSignal,
 ): Promise<{ contracts: string[]; errors: string[]; ok: boolean }> {
   // Discovery doesn't need consensus — just find contracts. Fallback to next endpoint if one fails.
   const found = new Set<string>();
   const errors: string[] = [];
   const filter = { fromBlock, toBlock, topics };
   for (const endpoint of endpoints) {
+    if (signal?.aborted) break;
     try {
-      const logs = await rpc.call<TransferLog[]>(endpoint, "eth_getLogs", [filter]);
+      const logs = await rpc.call<TransferLog[]>(endpoint, "eth_getLogs", [filter], { signal });
       for (const log of logs ?? []) {
         const contract = normalizeAddress(log.address);
         if (contract) found.add(contract);
@@ -112,7 +116,7 @@ export async function discoverTokensByTransferLogs(params: TransferLogDiscoveryP
         const group = order.slice(i, i + concurrency);
         attempted += group.length;
         const results = await Promise.all(group.map((index) =>
-          discoverLogsInRange(params.dispatcher, params.endpoints, params.rpc, topics, toHex(plan[index]![0]), toHex(plan[index]![1])),
+          discoverLogsInRange(params.dispatcher, params.endpoints, params.rpc, topics, toHex(plan[index]![0]), toHex(plan[index]![1]), params.signal),
         ));
         let groupFailed = false;
         results.forEach((result, j) => {
@@ -128,7 +132,7 @@ export async function discoverTokensByTransferLogs(params: TransferLogDiscoveryP
     } else {
       attempted = 1;
       const result = await discoverLogsInRange(
-        params.dispatcher, params.endpoints, params.rpc, topics, fromBlock, toBlock,
+        params.dispatcher, params.endpoints, params.rpc, topics, fromBlock, toBlock, params.signal,
       );
       topicErrors.push(...result.errors);
       for (const c of result.contracts) topicFound.add(c);

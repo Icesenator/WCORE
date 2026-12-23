@@ -1033,6 +1033,29 @@ describe("gsheetPlugin", () => {
     await app.close();
   });
 
+  test("a big value is believed for a main token at its own address, never for its name alone", async () => {
+    const app = Fastify();
+    const row = (contract: string, priceEur: number, balance: number) => ({ symbol: "WETH", name: "Wrapped Ether", contract, balance, decimals: 18, priceEur, valueEur: priceEur * balance });
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      chainbaseStakingProvider: noChainbaseStakingProvider,
+      scanRunner: async (input) => ({
+        ok: true, chain: input.chain, chainName: "Base", vm: "EVM", timestamp: "2026-06-30T04:22:36.000Z",
+        native: { symbol: "ETH", balance: 0, priceEur: 2000, valueEur: 0 },
+        tokens: [
+          row("0x4200000000000000000000000000000000000006", 2000, 100),
+          row("0x1111111111111111111111111111111111111111", 2000, 100),
+          row("0x2222222222222222222222222222222222222222", 0.9, 10_000_000),
+        ],
+        totalValueEur: 9_400_000, errors: [], degraded: false, fxRate: 0.8781, scanMs: 123,
+      }),
+    });
+    const res = await app.inject({ method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" }, payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "base" } });
+    const body = JSON.parse(res.body);
+    assert.deepEqual(body.tokens.map((t: { valueEur: number | null }) => t.valueEur), [200_000, null, null]);
+    await app.close();
+  });
+
   test("neutralizes implausible long-tail token values without marking the token as scam", async () => {
     const app = Fastify();
     await app.register(gsheetPlugin, {

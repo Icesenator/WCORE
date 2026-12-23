@@ -27,6 +27,9 @@ const DEFAULT_CONFIG: Required<Omit<DispatcherConfig, "signal">> = {
   timeoutMs: 2500,
 };
 
+/** The contract itself cannot answer, the node did: a revert, or an Arbitrum Stylus program that is not active (any more). */
+export const CONTRACT_REFUSAL = /revert|\bProgram(NeedsUpgrade|NotActivated|Expired)\b/;
+
 export interface DispatchAttempt<T> {
   endpoint: string;
   ok: boolean;
@@ -48,7 +51,8 @@ export class RpcDispatcher {
   pickEndpoints(endpoints: ReadonlyArray<string>): string[] {
     const cfg = { ...DEFAULT_CONFIG, ...this.config };
     const healthy = this.health.filterHealthy(endpoints);
-    const pool = healthy.length >= cfg.minRpcs ? healthy : (healthy.length > 0 ? healthy : [...endpoints]);
+    // Under the quorum, blocked nodes complete it: one node alone confirms nothing.
+    const pool = healthy.length >= cfg.minRpcs ? healthy : [...healthy, ...endpoints.filter((e) => !healthy.includes(e))].slice(0, Math.max(cfg.minRpcs, healthy.length));
     return pool.slice(0, Math.max(cfg.minRpcs, Math.min(cfg.maxRpcs, pool.length)));
   }
 
@@ -75,7 +79,7 @@ export class RpcDispatcher {
           this.health.recordSuccess(ep);
           return { endpoint: ep, ok: true, value, durationMs: Date.now() - start };
         } catch (err) {
-          this.health.recordFailure(ep);
+          if (!CONTRACT_REFUSAL.test(String(err))) this.health.recordFailure(ep);
           return {
             endpoint: ep,
             ok: false,

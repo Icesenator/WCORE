@@ -145,3 +145,16 @@ test("chunks cover the whole window without gaps or overlaps for any chunk size"
   assert.equal(one.at(-1)![1], 1_000_099);
   for (let i = 1; i < one.length; i++) assert.equal(one[i][0], one[i - 1][1] + 1);
 });
+
+test("discoverTokensByTransferLogs stops with the scan", async () => {
+  const scan = new AbortController();
+  const signals: Array<AbortSignal | undefined> = [];
+  const rpc = { async call(_e: string, _m: string, _p: unknown[], opts?: { signal?: AbortSignal }) { signals.push(opts?.signal); scan.abort(); throw new Error("aborted"); } };
+  const result = await discoverTokensByTransferLogs({
+    address: OWNER, endpoints: ["https://a.example", "https://b.example", "https://c.example"], dispatcher: {} as never, rpc: rpc as never,
+    fromBlock: "0x1", toBlock: "0x64", maxBlockRange: 10, maxChunksPerDirection: 10, signal: scan.signal,
+  });
+  assert.ok(signals.length <= 4, `${signals.length} calls`);
+  assert.ok(signals.every((signal) => signal === scan.signal));
+  assert.equal(result.coverage?.complete, false);
+});

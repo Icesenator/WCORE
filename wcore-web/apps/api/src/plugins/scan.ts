@@ -7,7 +7,7 @@ import { metrics } from "@wcore/core";
 import { AnyAddress, isAtlasBalanceChain } from "@wcore/shared";
 import type { ChainScan, ScanResult } from "@wcore/shared";
 import { ScanJobParamsSchema, ScanRequestBodySchema, BatchScanRequestBodySchema } from "../schemas.js";
-import { getScanResultCacheKey, scanResultCacheFor, getEngineCacheForScan, hasCachedValue, isRetriableNonEvmResult, shouldCacheAssets, calcCleanChainValue, runWithTimeout, chainCircuitOutcome, applyChainCircuitOutcome, trackChainAnswers } from "./scan-utils.js";
+import { getScanResultCacheKey, scanResultCacheFor, getEngineCacheForScan, hasCachedValue, isRetriableNonEvmResult, saveScanResult, calcCleanChainValue, runWithTimeout, chainCircuitOutcome, applyChainCircuitOutcome, trackChainAnswers } from "./scan-utils.js";
 import { getPostgresScanJobQueue, jobPrincipal, type ScanJobProgress, type ScanJobQueue } from "./scan-job.js";
 import { SCAN_POLL_TOKEN_HEADER, scanPollToken, verifyScanPollToken } from "./scan-poll-token.js";
 import { chargeScanWork, classifyScanError, createScanGate, hasDegradingErrors, isUnreachableScan, scanHistoryHasRoom, scanRequestCost } from "../server-helpers.js";
@@ -226,10 +226,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
           if (chainPromise) {
             chainPromise.then(async (assets) => {
               const finalized = await finalizeDeFiAssets(chain, parsedAddress.data, assets);
-              if (shouldCacheAssets(finalized)) {
-                const scanCacheKey = getScanResultCacheKey(parsedAddress.data, chain);
-                resultCache.set(scanCacheKey, { ...finalized, ts: Date.now() }, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
-              }
+              saveScanResult(resultCache, getScanResultCacheKey(parsedAddress.data, chain), finalized, SCAN_RESULT_CACHE_TTL_MS, true).catch(() => {});
             }).catch(() => {});
           }
           metrics.recordChainTimeout(chain);
@@ -246,10 +243,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
 
     // Cache successful scan results
     for (const result of finalizedRawResults) {
-      if (shouldCacheAssets(result)) {
-        const scanCacheKey = getScanResultCacheKey(parsedAddress.data, result.chain);
-        resultCache.set(scanCacheKey, { ...result, ts: Date.now() }, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
-      }
+      saveScanResult(resultCache, getScanResultCacheKey(parsedAddress.data, result.chain), result, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
     }
 
     rawChains.push(...cachedChains, ...finalizedRawResults);
@@ -471,10 +465,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
             chainPromise.then(async (batchResult) => {
               for (const { address, assets } of batchResult.wallets) {
                 const finalized = await finalizeDeFiAssets(chain, address, assets);
-                if (shouldCacheAssets(finalized)) {
-                  const scanCacheKey = getScanResultCacheKey(address, chain);
-                  resultCache.set(scanCacheKey, { ...finalized, ts: Date.now() }, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
-                }
+                saveScanResult(resultCache, getScanResultCacheKey(address, chain), finalized, SCAN_RESULT_CACHE_TTL_MS, true).catch(() => {});
               }
             }).catch(() => {});
           }
@@ -492,10 +483,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
       for (const { address, assets } of wallets) {
         walletChainResults.get(address)?.set(chain, assets);
         // Write scan result cache so the next batch scan can skip this RPC call
-        if (shouldCacheAssets(assets)) {
-          const scanCacheKey = getScanResultCacheKey(address, chain);
-          resultCache.set(scanCacheKey, { ...assets, ts: Date.now() }, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
-        }
+        saveScanResult(resultCache, getScanResultCacheKey(address, chain), assets, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
       }
     }
 
@@ -571,10 +559,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
           const assets = best ?? ({ chain, chainName: chain, native: { symbol: "NATIVE", balance: 0, priceEur: null, valueEur: null }, tokens: [], errors: ["scan_failed"], totalValueEur: 0, scanMs: 0 } as WalletAssets);
           walletChainResults.get(addr)?.set(chain, assets);
           // Write scan result cache so future scans can skip this (addr, chain) pair
-          if (shouldCacheAssets(assets)) {
-            const scanCacheKey = getScanResultCacheKey(addr, chain);
-            resultCache.set(scanCacheKey, { ...assets, ts: Date.now() }, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
-          }
+          saveScanResult(resultCache, getScanResultCacheKey(addr, chain), assets, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
         }))
       ));
     }
@@ -704,10 +689,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
         recompute();
         if (!await publishLatest() || signal.aborted) return;
 
-        if (shouldCacheAssets(assets)) {
-          const scanCacheKey = getScanResultCacheKey(job.address, chain);
-          resultCache.set(scanCacheKey, { ...assets, ts: Date.now() }, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
-        }
+        saveScanResult(resultCache, getScanResultCacheKey(job.address, chain), assets, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
         const outcome = chainCircuitOutcome({ errors: scanErrors, totalValueEur: assets.totalValueEur, tokens });
         applyChainCircuitOutcome(getCircuitBreaker(chain), { errors: scanErrors, totalValueEur: assets.totalValueEur, tokens }, answers.atFault(chain, [job.address]));
         if (outcome === "failure") console.log(`[scan] ${chain}: failed (errors: ${scanErrors.slice(0, 2).join("; ")})`);
@@ -721,10 +703,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
           if (chainPromise) {
             chainPromise.then(async (assets) => {
               const finalized = await finalizeDeFiAssets(chain, job.address, assets);
-              if (shouldCacheAssets(finalized)) {
-                const scanCacheKey = getScanResultCacheKey(job.address, chain);
-                resultCache.set(scanCacheKey, { ...finalized, ts: Date.now() }, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
-              }
+              saveScanResult(resultCache, getScanResultCacheKey(job.address, chain), finalized, SCAN_RESULT_CACHE_TTL_MS, true).catch(() => {});
             }).catch(() => {});
           }
         }

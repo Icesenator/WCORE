@@ -120,6 +120,8 @@ export function getApiRateLimitBucket(method: string, path: string): ApiRateLimi
   if (cleanPath === null) return "catch_all";
   if (cleanPath.startsWith("/api/scan/async/") && method.toUpperCase() === "GET") return "scan_poll";
   if (cleanPath.startsWith("/api/scan")) return "scan";
+  // Signing out must stay possible when the sign-in allowance of the address is used up.
+  if (cleanPath === "/api/auth/logout") return "catch_all";
   if (cleanPath.startsWith("/api/auth") || cleanPath === "/api/wallets/nonce") return "auth";
   if (cleanPath.startsWith("/api/leaderboard")) return "leaderboard";
   if (cleanPath.startsWith("/api/gm")) {

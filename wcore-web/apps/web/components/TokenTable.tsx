@@ -73,12 +73,13 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
     const isCexAsset = isCexSyntheticContract(t.contract);
     const isDefiAsset = t.flags.includes("DEFI");
     const scam = isCexAsset || isDefiAsset ? { isSuspicious: false, reasons: [] as string[] } : detectScam(t.symbol, t.name, t.balance, t.priceEur, t.contract);
-    const adminIsScam = isCexAsset || isDefiAsset ? false : isAdminBlocked(t.symbol, t.contract) ? true : isAdminApproved(t.symbol, t.contract) ? false : scam.isSuspicious;
+    const carried = (t as { scamReasons?: string[] }).scamReasons;
+    const adminIsScam = isCexAsset || isDefiAsset ? false : isAdminBlocked(t.symbol, t.contract) ? true : isAdminApproved(t.symbol, t.contract) ? false : scam.isSuspicious || carried !== undefined;
     return {
       ...t,
       _isScam: t.contract !== "native" && adminIsScam,
       _hasIssue: !!(!isCexAsset && (t.priceEur == null || (Array.isArray(t.flags) && t.flags.includes("NO_PRICE")) || adminIsScam)),
-      _scamReasons: scam.reasons,
+      _scamReasons: scam.reasons.length > 0 ? scam.reasons : carried ?? [],
     };
   }), [tokens]);
   const healthy = useMemo(() => tokenList.filter(t => !t._hasIssue).sort((a, b) => (b.valueEur ?? -Infinity) - (a.valueEur ?? -Infinity)), [tokenList]);

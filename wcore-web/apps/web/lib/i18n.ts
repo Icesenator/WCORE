@@ -104,6 +104,7 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   walletErrProviderMissing: { en: "Wallet provider not found. Unlock or reinstall your wallet extension.", fr: "Portefeuille introuvable. Déverrouillez ou réinstallez son extension." },
   walletErrExtensionConflict: { en: "Another wallet extension is blocking the connection. Disable it or use WalletConnect.", fr: "Une autre extension de portefeuille bloque la connexion. Désactivez-la ou utilisez WalletConnect." },
   walletErrLoginFailed: { en: "Login failed.", fr: "La connexion a échoué." },
+  walletErrLogoutFailed: { en: "Still signed in: the server did not confirm the logout. Try again.", fr: "Toujours connecté : le serveur n’a pas confirmé la déconnexion. Réessayez." },
   walletErrNonceFailed: { en: "Session expired. Please try again.", fr: "Session expirée. Réessayez." },
   walletErrNetwork: { en: "Network error. Check your connection.", fr: "Erreur réseau. Vérifiez votre connexion." },
   walletErrChainMismatch: { en: "Wrong network selected.", fr: "Mauvais réseau sélectionné." },

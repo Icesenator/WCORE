@@ -32,3 +32,7 @@ export function writeLinkedWallets(
   if (!owner) return;
   storage.setItem(linkedWalletStorageKey(owner), JSON.stringify(wallets));
 }
+
+export function clearLinkedWallets(storage: Pick<Storage, "removeItem">, owner: string | null): void {
+  if (owner) storage.removeItem(linkedWalletStorageKey(owner));
+}

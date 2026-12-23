@@ -1,4 +1,5 @@
 "use client";
+import { activeShareUrl } from "@/lib/share-link";
 import { apiFetch } from "@/lib/api";
 
 import { useEffect, useState, useMemo } from "react";
@@ -35,15 +36,17 @@ export function ScanDetailClient({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [shareUrl, setShareUrl] = useState("");
+  const [revokeFailed, setRevokeFailed] = useState(false);
   const [copyLabel, setCopyLabel] = useState("Copy link");
 
   useEffect(() => {
     apiFetch(`/api/scans/${id}`)
       .then((r) => r.json())
-      .then((d: ScanDetail & { error?: string }) => {
+      .then((d: ScanDetail & { error?: string; shareToken?: string | null; expiresAt?: string | null }) => {
         if (d.error) { setError(d.error); setLoading(false); return; }
         setObservedAt(new Date().toISOString());
         setScan(d);
+        setShareUrl(activeShareUrl(d, window.location.origin));
         setLoading(false);
       })
       .catch(() => { setError("Failed to load scan"); setLoading(false); });
@@ -109,7 +112,7 @@ export function ScanDetailClient({ id }: { id: string }) {
                 <div className="flex min-w-0 gap-1">
                   <input value={shareUrl} readOnly className="text-xs rounded border border-border bg-bg px-2 py-1 text-muted min-w-0 w-40 max-w-full" onClick={(e) => (e.target as HTMLInputElement).select()} />
                   <button onClick={() => { navigator.clipboard.writeText(shareUrl); setCopyLabel("Copied!"); setTimeout(() => setCopyLabel("Copy link"), 2000); }} className="rounded-lg border border-accent/30 px-2 py-1 text-xs text-accent hover:bg-accent/10 transition">{copyLabel}</button>
-                  <button onClick={async () => { await apiFetch(`/api/scans/${id}/share`, { method: "DELETE" }); setShareUrl(""); }} className="rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-400 hover:bg-red-400/10 transition">✕</button>
+                  <button title={revokeFailed ? "The link is still public. Try again." : "Remove the public link"} onClick={async () => { const res = await apiFetch(`/api/scans/${id}/share`, { method: "DELETE" }).catch(() => null); setRevokeFailed(!res?.ok); if (res?.ok) setShareUrl(""); }} className="rounded-lg border border-red-400/30 px-2 py-1 text-xs text-red-400 hover:bg-red-400/10 transition">{revokeFailed ? "✕ Still public, retry" : "✕"}</button>
                 </div>
               ) : (
                 <button title="Create a public link (shows the full wallet address)" onClick={async () => { if (!window.confirm(SHARE_SCAN_ADDRESS_WARNING)) return; try { const res = await apiFetch(`/api/scans/${id}/share`, { method: "POST" }); const d = await res.json() as { url?: string }; if (d.url) setShareUrl(d.url); } catch (_e) { console.error("Failed to share scan:", _e); /* noop */ } }} className="flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/10 transition">🔗 Share</button>

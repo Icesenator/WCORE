@@ -35,9 +35,9 @@ describe("exposition", () => {
 });
 
 describe("Gravity Alpha (registre verifie)", () => {
-  it("fermeture passee avec G natif positif => P0 FUNDS_STRANDED, sources officielles, 1625 distinct de 127001", () => {
+  it("fermeture passee avec G natif positif => P0 RECOVERY_WINDOW_OPEN, sources officielles, 1625 distinct de 127001", () => {
     const a = evaluateChain(gravity, [native({ chainKey: "gravity", asset: "G", balanceObservedAt: Date.parse("2026-11-01T08:44:09Z") })], NOW)!;
-    expect(a.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(a.code).toBe("RECOVERY_WINDOW_OPEN");
     expect(a.severity).toBe("P0");
     expect(a.chainId).toBe(1625);
     expect(gravity.successorChainId).toBe(127001);
@@ -50,8 +50,16 @@ describe("Gravity Alpha (registre verifie)", () => {
     const bdUsdc = bindingDeadline(gravity, [native({ asset: "USDC", kind: "ERC20" })], Date.parse("2026-10-20T00:00:00Z"))!;
     expect(bdUsdc.kind).toBe("NON_NATIVE_BRIDGE_LAST");
   });
-  it("recuperation non etablie : jamais RECOVERY_WINDOW_OPEN", () => {
-    expect(gravity.recoveryAfterShutdown).toBe("UNKNOWN");
+  // Aide Galxe relue le 23/12/2026 : portail de reclamation ouvert, sans date limite publiee.
+  it("reclamation ouverte par le portail officiel, dans les deux langues, sans date limite inventee", () => {
+    expect(gravity.recoveryAfterShutdown).toBe("AVAILABLE");
+    for (const note of [gravity.recoveryNote, gravity.recoveryNoteEn]) expect(note).toMatch(/app\.galxe\.com\/sunset.*Ethereum/);
+    expect(gravity.deadlines.some((d) => d.kind === "CLAIM_END")).toBe(false);
+  });
+  it("recuperation non etablie : fonds bloques, jamais RECOVERY_WINDOW_OPEN", () => {
+    const a = evaluateChain({ ...gravity, recoveryAfterShutdown: "UNKNOWN" }, [native({ chainKey: "gravity", asset: "G", balanceObservedAt: NOW - H })], NOW)!;
+    expect(a.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(a.severity).toBe("P0");
   });
 });
 

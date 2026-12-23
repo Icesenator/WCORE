@@ -86,16 +86,19 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     successorChainId: 127001,
     deadlines: [
       { kind: "NON_NATIVE_BRIDGE_LAST", at: "2026-10-23T00:00:00Z", sourceIds: ["galxe-l1-live"], assets: ["USDT", "USDC", "ETH"] },
-      { kind: "BRIDGE_WITHDRAW_LAST", at: "2026-10-26T03:00:00Z", sourceIds: ["galxe-l1-live", "galxe-bridge-g"], assets: ["G"] },
+      { kind: "BRIDGE_WITHDRAW_LAST", at: "2026-10-26T03:00:00Z", sourceIds: ["galxe-l1-live"], assets: ["G"] },
       { kind: "UNSTAKE_LAST", at: "2026-10-26T03:00:00Z", sourceIds: ["galxe-l1-live"], assets: ["G"] },
       { kind: "NETWORK_SHUTDOWN", at: "2026-11-01T00:00:00Z", sourceIds: ["galxe-l1-live"] },
     ],
     sources: {
-      "galxe-l1-live": { url: "https://help.galxe.com/en/articles/16010489-gravity-l1-mainnet-is-now-live", publisher: "Galxe Help Center", official: true, retrievedAt: "2026-11-07T11:40:00Z" },
-      "galxe-bridge-g": { url: "https://help.galxe.com/en/articles/16305612-how-to-bridge-g-tokens-from-gravity-alpha-to-gravity-l1-mainnet", publisher: "Galxe Help Center", official: true, retrievedAt: "2026-11-07T11:42:00Z" },
+      "galxe-l1-live": { url: "https://help.galxe.com/en/articles/16010489-gravity-l1-mainnet-is-now-live", publisher: "Galxe Help Center", official: true, retrievedAt: "2026-12-23T05:45:00Z" },
+      "galxe-claim": { url: "https://help.galxe.com/en/articles/18361711-galxe-is-integrating-into-gravity-what-you-need-to-know", publisher: "Galxe Help Center", official: true, retrievedAt: "2026-12-23T05:45:00Z" },
     },
-    recoveryAfterShutdown: "UNKNOWN",
-    lastVerifiedAt: "2026-11-07T11:42:00Z",
+    // AVAILABLE : portail de reclamation ouvert depuis la fermeture (aide officielle et portail relus le 23/12/2026).
+    recoveryAfterShutdown: "AVAILABLE",
+    recoveryNote: "Réseau arrêté le 01/11/2026. Les réclamations sont ouvertes sur app.galxe.com/sunset, seule page officielle selon l'aide de Galxe : le G et le WG restés sur Gravity Alpha, le G qui y était mis en staking et les fonds Smart Savings se réclament sur Ethereum, sans délai d'attente, une adresse à la fois ; les frais de réseau sont à payer. Aucune date limite n'est publiée à ce jour. Les autres jetons restés dans un portefeuille (USDT, USDC, ETH…) ne sont pas couverts.",
+    recoveryNoteEn: "Network halted on 2026-11-01. Claims are open at app.galxe.com/sunset, the only official page according to Galxe's help center: G and WG left on Gravity Alpha, G staked there and Smart Savings funds are claimed on Ethereum, with no waiting period, one address at a time; you pay the network fees. No deadline has been published to date. Other tokens left in a wallet (USDT, USDC, ETH…) are not covered.",
+    lastVerifiedAt: "2026-12-23T05:45:00Z",
   },
   {
     chainKey: "abstract",

@@ -267,7 +267,7 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   customTokenVisible: { en: "(visible to all users)", fr: "(visible par tous les utilisateurs)" },
   gmWaiting: { en: "Waiting for on-chain confirmation…", fr: "En attente de la confirmation on-chain…" },
   gmDoneToday: { en: "GM already done today", fr: "GM déjà fait aujourd'hui" },
-  gmSendTitle: { en: "On-chain GM for this chain (~$0.05 tip)", fr: "GM on-chain sur cette chaîne (pourboire d'environ 0,05 $)" },
+  gmSendTitle: { en: "Send on-chain GM on this chain (~$0.05 tip)", fr: "Envoyer un GM on-chain sur cette chaîne (pourboire d'environ 0,05 $)" },
   gmWindingDown: { en: "{chain} winding down {date}", fr: "{chain} ferme le {date}" },
   gmFeesPlatform: { en: "Fees Platform", fr: "Frais plateforme" },
   gmFeesEarned: { en: "Fees Earned", fr: "Frais gagnés" },

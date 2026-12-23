@@ -1872,8 +1872,8 @@ describe("applyStakedPriceMirrors", () => {
   });
 
   test("registry pricing takes precedence over conflicting inline pricing", () => {
-    const SKAITO = "0x548d3b444da39686d1a6f1544781d154e7cd1ef7";
-    const KAITO = "0x98d0baa52b2d063e780de12f615f963fe8537553";
+    const SDAYS = "0x8a337e3f2b63e869b085354ce28dd5902a5db038";
+    const DAYS = "0xb58372a5bb18e10229e680d8bcc4201ca3c98301";
     const result = applyStakedPriceMirrors({
       ok: true,
       chain: "BASE",
@@ -1882,8 +1882,8 @@ describe("applyStakedPriceMirrors", () => {
       timestamp: "2026-07-17T12:00:00.000Z",
       native: { symbol: "ETH", balance: 0, priceEur: null, valueEur: null },
       tokens: [
-        { symbol: "KAITO", name: "KAITO", contract: KAITO, balance: 2, decimals: 18, priceEur: 4, valueEur: 8, source: "underlying-feed" },
-        { symbol: "sKAITO", name: "Staked KAITO", contract: SKAITO, balance: 3, decimals: 18, priceEur: 99, valueEur: 297, source: "direct-feed", defi: { type: "vault_share", liquidityStatus: "unknown", pricing: { mode: "direct", sign: "asset" } } },
+        { symbol: "DAYS", name: "Days", contract: DAYS, balance: 2, decimals: 18, priceEur: 4, valueEur: 8, source: "underlying-feed" },
+        { symbol: "SDAYS", name: "Staked Days", contract: SDAYS, balance: 3, decimals: 18, priceEur: 99, valueEur: 297, source: "direct-feed", defi: { type: "vault_share", liquidityStatus: "unknown", pricing: { mode: "direct", sign: "asset" } } },
       ],
       totalValueEur: 305,
       errors: [],
@@ -1892,11 +1892,11 @@ describe("applyStakedPriceMirrors", () => {
       scanMs: 1,
     });
 
-    const skaito = (result.tokens as Array<Record<string, unknown>>)[1];
-    assert.equal(skaito?.name, "Staked KAITO [Flex]");
-    assert.equal(skaito?.priceEur, 4);
-    assert.equal(skaito?.valueEur, 12);
-    assert.equal(skaito?.source, `staked-mirror:${KAITO}`);
+    const sdays = (result.tokens as Array<Record<string, unknown>>)[1];
+    assert.equal(sdays?.name, "Staked Days [Flex]");
+    assert.equal(sdays?.priceEur, 4);
+    assert.equal(sdays?.valueEur, 12);
+    assert.equal(sdays?.source, "staked-mirror:DAYS");
   });
 
   test("inline direct and none pricing keep existing values while adding liquidity suffixes", () => {

@@ -38,7 +38,8 @@ const entries: DeFiPositionRegistryEntry[] = [
     underlying: "0x98d0baa52b2d063e780de12f615f963fe8537553",
     liquidityStatus: "flex",
     confidence: "high",
-    pricing: { mode: "mirror_underlying", sign: "asset" },
+    // ERC-4626 vault: one sKAITO was worth 1.204 KAITO on 2026-12-23, so it has its own quote.
+    pricing: { mode: "direct", sign: "asset" },
   },
   {
     chain: "OPTIMISM",

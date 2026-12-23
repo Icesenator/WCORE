@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getCosmosWalletAssets } from "./cosmos.js";
 import { MemoryCacheStore } from "../cache/memory-cache.js";
-import type { PricingSourceSet } from "../pricing/index.js";
+import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
 import { getChain } from "../chains/index.js";
 
 const OWNER = "cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxuuq9rsa";
@@ -749,4 +749,32 @@ test("getCosmosWalletAssets keeps cached delegations when a relay answers 200 wi
   assert.ok(result.errors.some(e => e === "[DEGRADED] delegations: using cached fallback"), result.errors.join(" | "));
   assert.deepEqual(await cache.get(`del:cosmos_hub:${OWNER}`), [{ validator: "cosmosvaloper1abc", amount: "2000000" }]);
   assert.ok(result.native.balance >= 3, `staked amount should come from the cache, got ${result.native.balance}`);
+});
+
+test("a unit price keeps its precision, for the native coin and for a token", async () => {
+  // OSMO on the Hub, by its official channel. Rounded to the cent, a coin worth 0.0347 was
+  // reported at 0.03, and anything below half a cent at 0.
+  const osmo = "ibc/14F9BC3E44B8A9C1BE1FB08980FAB87034C9905EF17CF2F5008FC085218811CC";
+  const sources: PricingSourceSet = {
+    defillama: { getTokenPriceUsd: async () => 0.0347, getNativePriceUsd: async () => 0.0043 },
+    dexscreener: { getTokenPriceUsd: async () => null },
+    geckoterminal: { getTokenPriceUsd: async () => null },
+    coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null },
+    jupiter: { getTokenPriceUsd: async () => null },
+    onchainV3: { getTokenPriceUsd: async () => null },
+  };
+  const fetchImpl = async (url: string) => {
+    const body = url.includes("/balances/")
+      ? { balances: [{ denom: "uatom", amount: "1000000000" }, { denom: osmo, amount: "1000000000" }] }
+      : url.includes("/ibc/") ? { denom: { base: "uosmo", trace: [{ port_id: "transfer", channel_id: "channel-141" }] }, denom_trace: { base_denom: "uosmo", path: "transfer/channel-141" } } : {};
+    return { ok: true, status: 200, json: async () => body } as Response;
+  };
+
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: fetchImpl as never, sources, sharedPriceCache: new MemoryPricingCache(), fxRate: 1 });
+
+  assert.equal(result.native.priceEur, 0.0043);
+  assert.equal(result.native.valueEur, 4.3);
+  const token = result.tokens.find((t) => t.denom === osmo);
+  assert.equal(token?.priceEur, 0.0347);
+  assert.equal(token?.valueEur, 34.7);
 });

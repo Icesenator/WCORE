@@ -19,6 +19,7 @@ import {
 import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases } from "./types.js";
 import type { WalletAssetPrice } from "./evm.js";
 import type { CacheStore } from "../cache/index.js";
+import { roundUnitPrice } from "../pricing/rounding.js";
 
 const TONAPI_BASE = "https://tonapi.io/v2";
 const TONCENTER_BASE = "https://toncenter.com/api/v2";
@@ -322,7 +323,7 @@ async function priceTonNative(
   return {
     symbol: token.symbol ?? "TON",
     balance: numericBalance,
-    priceEur: priced.priceEur == null ? null : roundMoney(priced.priceEur),
+    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
     valueEur,
   };
 }
@@ -356,7 +357,7 @@ async function priceTonToken(
     name,
     decimals,
     balance,
-    priceEur: priced.priceEur == null ? null : roundMoney(priced.priceEur),
+    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
     valueEur: priced.priceEur == null ? null : roundMoney(balance * priced.priceEur),
     logoUrl,
   };

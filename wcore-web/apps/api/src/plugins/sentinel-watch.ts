@@ -56,7 +56,7 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const NET = "mainnet|network|chain|rollup|l2";
 const END = `deprecat\\w*|retir(?:e[sd]?|ing)|${DOWN}`;
 const STRICT_KEYWORDS = new RegExp(
-  `\\b(${STOP}|will${SEP}be${SEP}(?:deprecated|retired|decommissioned)|(?:${NET})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${END})|(?:${END})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${NET}))\\b`, "gi");
+  `\\b(${STOP}|will${SEP}be${SEP}(?:deprecated|retired|decommissioned|shut${SEP}?down)|(?:${NET})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${END})|(?:${END})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${NET}))\\b`, "gi");
 
 // Contenu HTML echappe d'un flux : seules les balises (&lt;p&gt;...) sont decodees ; un « &lt; » de texte brut
 // (« versions < 2.0 ») reste echappe, pour ne pas etre pris pour le debut d'une balise.

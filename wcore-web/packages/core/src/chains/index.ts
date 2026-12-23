@@ -25,6 +25,7 @@ for (const [overrideKey, override] of Object.entries(WEB_CHAIN_OVERRIDES)) {
   if (!base) continue;
   merged[overrideKey] = { ...base, RPC: { ...base.RPC, ...override.RPC }, CHAIN: { ...base.CHAIN, ...override.CHAIN } };
   if (override.API) merged[overrideKey].API = { ...base.API, ...override.API };
+  if (override.FLAGS) merged[overrideKey].FLAGS = { ...base.FLAGS, ...override.FLAGS };
 }
 for (const [key, chain] of Object.entries(merged)) {
   const endpoints = chain.RPC?.ENDPOINTS;

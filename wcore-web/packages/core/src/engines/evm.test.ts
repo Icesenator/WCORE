@@ -13,6 +13,12 @@ import { MemoryCacheStore } from "../cache/memory-cache.js";
 const OWNER = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
 const CUSTOM = "0x9999999999999999999999999999999999999999";
 
+test("pushBalanceDecisionError reports a balance the nodes contradict as unavailable, so that it is not kept as a sure one", () => {
+  const errors: string[] = [];
+  pushBalanceDecisionError(errors, "SYND", { raw: 0n, source: "rpc", confidence: 0.5, degraded: true, reason: "live_conflict", votes: [] });
+  assert.deepEqual(errors, ["[DEGRADED] SYND balance unavailable: live_conflict"]);
+});
+
 test("pushBalanceDecisionError reports unavailable balances with no reliable source", () => {
   const errors: string[] = [];
 

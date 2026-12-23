@@ -1,8 +1,11 @@
 "use client";
 
 import { Logo } from "./Logo";
+import { useOptionalPreferences } from "./PreferencesProvider";
+import { TRANSLATIONS } from "@/lib/i18n";
 
 export function LogoSpinner({ className = "h-12 w-12" }: { className?: string }) {
+  const language = useOptionalPreferences()?.language ?? "en";
   return (
     <div className="flex flex-col items-center justify-center gap-3">
       <div className="relative">
@@ -13,7 +16,7 @@ export function LogoSpinner({ className = "h-12 w-12" }: { className?: string })
           <Logo className={`${className} text-accent`} />
         </div>
       </div>
-      <span className="text-xs text-muted animate-pulse">Loading WCORE...</span>
+      <span className="text-xs text-muted animate-pulse">{TRANSLATIONS.loadingWcore?.[language]}</span>
     </div>
   );
 }

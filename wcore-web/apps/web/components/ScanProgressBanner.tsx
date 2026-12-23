@@ -1,7 +1,8 @@
 "use client";
 import { LogoSpinner } from "./LogoSpinner";
 import { ChainIcon } from "./ChainIcon";
-import type { ScanProgressDisplay } from "./scan-progress";
+import { usePreferences } from "./PreferencesProvider";
+import type { ScanProgressDisplay, ScanProgressLabel } from "./scan-progress";
 
 export function ScanProgressBanner({
   elapsed,
@@ -18,13 +19,15 @@ export function ScanProgressBanner({
   scanProgressDisplay: ScanProgressDisplay;
   activeScanChains: Map<string, Set<string>>;
 }) {
+  const { t } = usePreferences();
+  const label = (x: ScanProgressLabel) => t(x.key).replace("{n}", String(x.n)).replace("{total}", String(x.total));
   return (
     <div className="mb-4 rounded-lg border border-accent/30 bg-accent/5 px-4 py-3">
       <div className="mb-3 flex items-center gap-3">
         <LogoSpinner className="h-7 w-7 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-accent whitespace-nowrap">Scanning portfolio</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-accent whitespace-nowrap">{t("scanningPortfolio")}</p>
             {activeScanChains.size > 0 ? (
               <div className="flex flex-wrap items-center gap-0.5">
                 {scanChains.map((ch) => (
@@ -36,7 +39,7 @@ export function ScanProgressBanner({
             ) : null}
             <span className="text-xs tabular-nums text-muted whitespace-nowrap">{elapsed}s</span>
           </div>
-          {scanningAddr ? <p className="mt-0.5 truncate text-[11px] text-muted">Current: {scanningAddr}</p> : null}
+          {scanningAddr ? <p className="mt-0.5 truncate text-[11px] text-muted">{t("scanCurrentBatch").replace("{x}", scanningAddr)}</p> : null}
         </div>
       </div>
       <div className="flex items-center gap-3">
@@ -50,10 +53,10 @@ export function ScanProgressBanner({
       </div>
       <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted">
         <span className="inline-block w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
-        <span>{scanProgressDisplay.primaryLabel}</span>
-        {scanProgressDisplay.secondaryLabel ? <span>· {scanProgressDisplay.secondaryLabel}</span> : null}
+        <span>{label(scanProgressDisplay.primary)}</span>
+        {scanProgressDisplay.secondary ? <span>· {label(scanProgressDisplay.secondary)}</span> : null}
         {/* eslint-disable-next-line react-hooks/purity */}
-        {scanningSince ? <span className="ml-auto tabular-nums">current {Math.round((Date.now()-scanningSince)/1000)}s</span> : null}
+        {scanningSince ? <span className="ml-auto tabular-nums">{t("scanCurrentSeconds").replace("{n}", String(Math.round((Date.now()-scanningSince)/1000)))}</span> : null}
       </div>
     </div>
   );

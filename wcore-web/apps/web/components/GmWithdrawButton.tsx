@@ -89,7 +89,7 @@ export function GmWithdrawButton({
   });
   // Authoritative balance read from the wallet RPC (any value, including 0).
   const [walletBalance, setWalletBalance] = useState<string | null>(null);
-  const { formatValue, language, eurUsd } = usePreferences();
+  const { formatValue, language, eurUsd, t } = usePreferences();
   const backendBalance = balanceKind === "platform" ? contract?.platformBalance : contract?.creatorBalance;
   const balance = resolveGmBalance({ walletBalance, backendBalance, cachedBalance });
 
@@ -177,7 +177,7 @@ export function GmWithdrawButton({
   const amountStr = amount > 0 && amount < 0.000001 ? amount.toExponential(4) : amount.toFixed(6);
   const valueEur = nativeValueEur(amount, nativePriceEurProp, fetchedPrice, eurUsd);
   const withdrawing = withdrawingId === contract.id;
-  const label = isPlatform ? "Fees Platform" : "Fees Earned";
+  const label = isPlatform ? t("gmFeesPlatform") : t("gmFeesEarned");
   const colorClass = isPlatform
     ? "text-amber-400/80 border-amber-400/15 hover:bg-amber-400/5"
     : "text-emerald-400/80 border-emerald-400/15 hover:bg-emerald-400/5";
@@ -215,7 +215,7 @@ export function GmWithdrawButton({
         // its receipt arrives: withdrawingId holds one id, so starting B must not re-enable A.
         disabled={withdrawingId !== null || refreshing}
         className={`${compact ? "rounded border px-2 py-0.5 text-[11px]" : "rounded border px-3 py-1 text-xs"} font-semibold disabled:opacity-50 transition ${colorClass} ${className}`}
-        title={isBalanceUnavailable ? `Click to switch to ${contract.chainKey.replace(/_/g, " ")} network and refresh balance` : `Withdraw ${amountStr} ${symbol}`}
+        title={isBalanceUnavailable ? t("gmSwitchNetworkTitle").replace("{chain}", contract.chainKey.replace(/_/g, " ")) : t("gmWithdrawTitle").replace("{amount}", `${amountStr} ${symbol}`)}
       >
         {refreshing ? (
           <Logo className={`h-3 w-3 ${isPlatform ? "text-amber-400/80" : "text-emerald-400/80"} animate-spin inline-block`} />

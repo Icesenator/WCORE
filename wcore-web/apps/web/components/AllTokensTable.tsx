@@ -90,7 +90,7 @@ export function AllTokensTable({
           onClick={() => setVisibleCount((c) => c + ROW_INCREMENT)}
           className="w-full py-2 text-xs text-accent hover:bg-accent/5 transition border-t border-border/30"
         >
-          + {Math.min(ROW_INCREMENT, rows.length - visibleCount)} more ({rows.length - visibleCount} hidden)
+          {t("moreRows").replace("{n}", String(Math.min(ROW_INCREMENT, rows.length - visibleCount))).replace("{total}", String(rows.length - visibleCount))}
         </button>
       ) : null}
     </div>

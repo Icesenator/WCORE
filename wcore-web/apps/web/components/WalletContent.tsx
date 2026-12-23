@@ -18,6 +18,7 @@ import { lastKnownKey } from "@/lib/refresh-outcome";
 
 const ValueDistribution = dynamic(() => import("@/components/ValueDistribution").then(m => ({ default: m.ValueDistribution })), { ssr: false });
 import { usePreferences } from "@/components/PreferencesProvider";
+import { withCount } from "@/lib/i18n";
 import { useWallet } from "@/components/ConnectButton";
 import { useGmContracts } from "@/hooks/useGmContracts";
 import { adjustForScams, useScamOverrideSync } from "./scam-detector";
@@ -245,7 +246,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
       {scanOrch.showToast ? (
         <div className="mb-4 rounded-lg border border-accent/30 bg-accent/10 px-4 py-2.5 flex items-center gap-2 animate-pulse">
           <CircleCheck className="inline-block h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
-          <span className="text-xs text-fg">{scanOrch.toastMsg}</span>
+          <span className="text-xs text-fg">{t("scanCompleteToast").replace("{chains}", String(scanOrch.toast.chains)).replace("{tokens}", String(scanOrch.toast.tokens))}</span>
         </div>
       ) : null}
 
@@ -254,7 +255,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
           {totalEur > prevTotal ? <TrendingUp className="inline-block h-5 w-5 shrink-0 text-accent" aria-hidden="true" /> : <TrendingDown className="inline-block h-5 w-5 shrink-0 text-red-400" aria-hidden="true" />}
           <div className="text-sm">
             <span className="text-fg">{totalEur > prevTotal ? "+" : ""}{formatValue(totalEur - prevTotal)}</span>
-            <span className="text-muted ml-1">since last scan ({formatValue(prevTotal)})</span>
+            <span className="text-muted ml-1">{t("walletSinceLastScan").replace("{v}", formatValue(prevTotal))}</span>
           </div>
         </div>
       ) : null}
@@ -336,7 +337,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                 }`}
               >
                 <Link2 className="inline-block h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
-                <span>{chainFilterActive ? `${chainFilter.length} chain${chainFilter.length > 1 ? "s" : ""}` : t("walletAllChains")}</span>
+                <span>{chainFilterActive ? withCount(t("chainCount"), chainFilter.length) : t("walletAllChains")}</span>
                 <span className="text-[11px] opacity-50">{chainDropdownOpen ? <ChevronUp className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <ChevronDown className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />}</span>
               </button>
               {chainDropdownOpen ? (
@@ -391,19 +392,19 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                 className="rounded-lg border border-border/60 bg-transparent px-2.5 py-1.5 text-xs text-fg placeholder:text-muted outline-none focus:border-accent/50 w-28 sm:w-36"
               />
               {assetFilter ? (
-                <button onClick={() => setAssetFilter("")} aria-label="Clear" className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted hover:text-fg"><X className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></button>
+                <button onClick={() => setAssetFilter("")} aria-label={t("clear")} className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted hover:text-fg"><X className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></button>
               ) : null}
             </div>
 
             {filterActive ? (
               <button onClick={() => { setChainFilter([]); setAssetFilter(""); }} className="rounded-lg border border-accent/30 px-2 py-1 text-[11px] text-accent hover:bg-accent/10 transition">
-                Clear
+                {t("clear")}
               </button>
             ) : null}
 
             {filterActive ? (
               <span className="text-[11px] text-muted ml-auto tabular-nums">
-                {filteredResults.flatMap(w => w.chains).reduce((s, c) => s + c.totals.tokenCount, 0)} tokens · {formatValue(filteredTotalEur)}
+                {withCount(t("tokenCount"), filteredResults.flatMap(w => w.chains).reduce((s, c) => s + c.totals.tokenCount, 0))} · {formatValue(filteredTotalEur)}
               </span>
             ) : null}
           </div>
@@ -427,7 +428,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
               {isCexWallet ? (
                 <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent">CEX</span>
               ) : (
-                <span className="text-xs text-muted font-mono cursor-pointer hover:text-fg relative group" title="Click to copy" onClick={async (e) => { try { await navigator.clipboard.writeText(wallet.address); const el = e.currentTarget; el.setAttribute('data-copied', '1'); setTimeout(() => el.removeAttribute('data-copied'), 1500); } catch { /* noop */ } }}>{wallet.address.slice(0, 10)}...<span className="absolute -top-5 left-1/2 -translate-x-1/2 hidden group-data-[copied]:block text-[11px] text-accent whitespace-nowrap">Copié !</span></span>
+                <span className="text-xs text-muted font-mono cursor-pointer hover:text-fg relative group" title={t("clickToCopy")} onClick={async (e) => { try { await navigator.clipboard.writeText(wallet.address); const el = e.currentTarget; el.setAttribute('data-copied', '1'); setTimeout(() => el.removeAttribute('data-copied'), 1500); } catch { /* noop */ } }}>{wallet.address.slice(0, 10)}...<span className="absolute -top-5 left-1/2 -translate-x-1/2 hidden group-data-[copied]:block text-[11px] text-accent whitespace-nowrap">{t("copied")}</span></span>
               )}
               {!isCexWallet && wallet.chains.length > 0 ? [...new Set(wallet.chains.map((c) => c.vm))].map((vm) => (<VmBadge key={vm} vm={vm} />)) : null}
               <span className="text-xs text-muted ml-auto">{formatValue(wallet.totalEur)}</span>
@@ -435,7 +436,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
             {wallet.error && wallet.error !== "scan_failed" ? (
               <div className="text-xs text-red-400 mb-2">
                 {wallet.error.includes("Upgrade") || wallet.error.includes("too_many") ? (
-                  <span>{wallet.error} <Link href="/pricing" className="text-accent hover:underline">Upgrade</Link></span>
+                  <span>{wallet.error} <Link href="/pricing" className="text-accent hover:underline">{t("upgrade")}</Link></span>
                 ) : wallet.error}
               </div>
             ) : null}
@@ -457,7 +458,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                       <button
                         onClick={() => { const next = new Set(expandedWallets); void (next.has(wallet.address) ? next.delete(wallet.address) : next.add(wallet.address)); setExpandedWallets(next); }}
                         className="text-[11px] text-muted hover:text-fg transition"
-                      >{isExpanded ? "− Hide" : `+ ${zeroChains.length} scanned chain${zeroChains.length > 1 ? "s" : ""} at 0 €`}</button>
+                      >{isExpanded ? `− ${t("hide")}` : withCount(t("zeroChainsShow"), zeroChains.length)}</button>
                     ) : null}
                     {wallet.chains.length === 0 && !wallet.error ? (
                       <p className="text-xs text-muted py-2">{t("noAssets")}</p>
@@ -471,8 +472,8 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
         })}
         {filteredResults.length === 0 && filterActive ? (
           <div className="rounded-lg border border-border/30 bg-card/50 px-4 py-8 text-center">
-            <p className="text-sm text-muted">No assets match this filter</p>
-            <button onClick={() => { setChainFilter([]); setAssetFilter(""); }} className="mt-2 text-xs text-accent hover:underline">Clear filters</button>
+            <p className="text-sm text-muted">{t("noAssetsForFilter")}</p>
+            <button onClick={() => { setChainFilter([]); setAssetFilter(""); }} className="mt-2 text-xs text-accent hover:underline">{t("clearFilters")}</button>
           </div>
         ) : null}
           </>

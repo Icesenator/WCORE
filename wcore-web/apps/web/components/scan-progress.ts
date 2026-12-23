@@ -8,10 +8,13 @@ export type ScanProgressDisplayInput = {
   deepScan: boolean;
 };
 
+/** A text of lib/i18n and the two numbers it shows. */
+export type ScanProgressLabel = { key: "scanChainChecks" | "scanWalletsDone" | "scanPreparing"; n: number; total: number };
+
 export type ScanProgressDisplay = {
   percent: number;
-  primaryLabel: string;
-  secondaryLabel: string | null;
+  primary: ScanProgressLabel;
+  secondary: ScanProgressLabel | null;
 };
 
 function percent(done: number, total: number): number {
@@ -23,19 +26,20 @@ function percent(done: number, total: number): number {
 
 export function getScanProgressDisplay(input: ScanProgressDisplayInput): ScanProgressDisplay {
   const walletDone = Math.min(Math.ceil(input.walletDone), input.walletTotal);
+  const wallets: ScanProgressLabel = { key: "scanWalletsDone", n: walletDone, total: input.walletTotal };
   const overallChainTotal = input.overallChainTotal ?? input.currentChainTotal;
   if (input.deepScan && overallChainTotal > 0 && walletDone < input.walletTotal) {
     const overallChainDone = Math.min(Math.ceil(input.overallChainDone ?? input.currentChainDone), overallChainTotal);
     return {
       percent: percent(overallChainDone, overallChainTotal),
-      primaryLabel: `${overallChainDone}/${overallChainTotal} chain checks`,
-      secondaryLabel: `${walletDone}/${input.walletTotal} wallets`,
+      primary: { key: "scanChainChecks", n: overallChainDone, total: overallChainTotal },
+      secondary: wallets,
     };
   }
 
   return {
     percent: percent(walletDone, input.walletTotal),
-    primaryLabel: input.walletTotal > 0 ? `${walletDone}/${input.walletTotal} wallets` : "Preparing scan...",
-    secondaryLabel: null,
+    primary: input.walletTotal > 0 ? wallets : { key: "scanPreparing", n: 0, total: 0 },
+    secondary: null,
   };
 }

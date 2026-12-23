@@ -2,6 +2,8 @@
 import { VmBadge } from "@/components/ChainCard";
 import { detectChainType } from "@wcore/shared";
 import { getCexProviderMeta, parseCexWalletAddress } from "@/lib/cex-display";
+import { withCount } from "@/lib/i18n";
+import { usePreferences } from "./PreferencesProvider";
 
 export function WalletSelector({
   addresses,
@@ -26,6 +28,7 @@ export function WalletSelector({
   onRefreshWallet: (addr: string) => void;
   formatValue: (v: number) => string;
 }) {
+  const { t } = usePreferences();
   const selectorWallets = [
     ...addresses.map((address) => ({ address, isCex: false as const })),
     ...displayResultsAdjusted
@@ -38,13 +41,13 @@ export function WalletSelector({
     <div className="mb-4 rounded-xl border border-border/60 bg-card/80 backdrop-blur shadow-sm p-4">
       <div className="flex items-center justify-between mb-3">
         <span className="text-[11px] font-medium uppercase tracking-wider text-muted">
-          {totalCount} wallet{totalCount > 1 ? "s" : ""}
+          {withCount(t("walletCount"), totalCount)}
         </span>
         <button
           type="button"
           onClick={() => setEnabledAddresses(enabledAddresses.length === totalCount ? [] : selectorWallets.map((w) => w.address))}
           className="rounded-full border border-border/60 px-2.5 py-0.5 text-[11px] text-muted hover:text-fg hover:border-accent/30 transition"
-        >{enabledAddresses.length === totalCount ? "Deselect all" : `${enabledAddresses.length}/${totalCount} selected`}</button>
+        >{enabledAddresses.length === totalCount ? t("deselectAll") : withCount(t("selectedOf"), enabledAddresses.length).replace("{total}", String(totalCount))}</button>
       </div>
       {(["EVM", "SVM", "COSMOS", "TON", "CEX"] as const).map(vm => {
         const vmAddresses = selectorWallets.filter((wallet) => {
@@ -78,7 +81,7 @@ export function WalletSelector({
                        data-refresh
                        onClick={(e) => { e.stopPropagation(); e.preventDefault(); setRefreshingWallet(addr); setTimeout(() => setRefreshingWallet(null), 3000); onRefreshWallet(addr); }}
                       className={`ml-0.5 rounded-full p-0.5 text-[11px] transition w-4 h-4 flex items-center justify-center ${refreshingWallet === addr ? "text-accent bg-accent/20 animate-spin" : "text-accent hover:bg-accent/10"}`}
-                      title="Re-scan"
+                      title={t("rescan")}
                     >↻</span>
                   )}
                 </button>

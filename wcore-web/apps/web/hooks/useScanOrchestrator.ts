@@ -153,7 +153,7 @@ export function useScanOrchestrator({
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [retryingTimedOut, setRetryingTimedOut] = useState(false);
   const [showToast, setShowToast] = useState(false);
-  const [toastMsg, setToastMsg] = useState("");
+  const [toast, setToast] = useState({ chains: 0, tokens: 0 });
   const [_scanStartTime, setScanStartTime] = useState<number | null>(null);
   const [scanDuration, setScanDuration] = useState<number>(0);
   const [elapsed, setElapsed] = useState(0);
@@ -299,7 +299,7 @@ export function useScanOrchestrator({
       let completedJobs = 0;
       const scanOneJob = async (job: ScanOrchestratorJob): Promise<void> => {
         const addressesForJob = job.tasks.map(t => t.addr);
-        setScanningAddr(`${job.vm} batch ${completedJobs + 1}/${jobs.length}`);
+        setScanningAddr(`${job.vm} ${completedJobs + 1}/${jobs.length}`);
         setScanningSince(Date.now());
         setActiveScanChains(prev => {
           const next = new Map(prev);
@@ -357,7 +357,7 @@ export function useScanOrchestrator({
         } finally {
           if (!c && myRunId === scanRunIdRef.current) {
             completedJobs++;
-            setScanningAddr(`${job.vm} batch ${completedJobs}/${jobs.length}`);
+            setScanningAddr(`${job.vm} ${completedJobs}/${jobs.length}`);
             setActiveScanChains(prev => {
               const next = new Map(prev);
               for (const addr of addressesForJob) {
@@ -412,7 +412,7 @@ export function useScanOrchestrator({
         }));
         const chainCount = new Set(updated.flatMap(u => u.chains.map(c => c.chainKey))).size;
         const tokenCount = updated.flatMap(u => u.chains).reduce((s, c) => s + c.totals.tokenCount, 0);
-        setToastMsg(`Scan complete · ${chainCount} chains · ${tokenCount} tokens`);
+        setToast({ chains: chainCount, tokens: tokenCount });
         setShowToast(true);
         setTimeout(() => setShowToast(false), 4000);
       }
@@ -580,7 +580,7 @@ export function useScanOrchestrator({
     setRefreshingAll,
     retryingTimedOut,
     showToast,
-    toastMsg,
+    toast,
     scanDuration,
     elapsed,
     scanTrigger,

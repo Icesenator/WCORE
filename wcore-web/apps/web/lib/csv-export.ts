@@ -92,12 +92,14 @@ function stringifyCsv(rows: Array<Array<string | number>>): string {
 }
 
 function csvCell(value: string | number): string {
-  const raw = neutralizeFormula(String(value));
+  const raw = typeof value === "number" ? String(value) : neutralizeFormula(value);
   if (/[",\n\r]/.test(raw)) return `"${raw.replace(/"/g, '""')}"`;
   return raw;
 }
 
-function neutralizeFormula(value: string): string {
+function neutralizeFormula(text: string): string {
+  // A spreadsheet may split on ";" or tab whatever the quotes: no text may start a cell of its own.
+  const value = text.replace(/[;\t\r\n]+/g, " ").trimStart();
   if (/^[=+@|]/.test(value)) return `'${value}`;
   if (/^-/.test(value) && !/^-\d+(\.\d*)?$/.test(value)) return `'${value}`;
   return value;

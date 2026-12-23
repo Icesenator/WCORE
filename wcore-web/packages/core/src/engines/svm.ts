@@ -341,7 +341,7 @@ export async function getSvmWalletAssets(
   async function priceWorker(): Promise<void> {
     while (true) {
       const idx = nextIndex++;
-      if (idx >= tokenQueue.length) return;
+      if (idx >= tokenQueue.length || opts.signal?.aborted) return;
       const ta = tokenQueue[idx]!;
       const meta = tokenMeta.get(ta.mint) || _svmMetaCache.get(ta.mint);
       const metaDecimals = meta && meta.decimals > 0 ? meta.decimals : undefined;
@@ -378,6 +378,7 @@ export async function getSvmWalletAssets(
   }
 
   await Promise.all(Array.from({ length: Math.min(PRICING_CONCURRENCY, tokenQueue.length) }, () => priceWorker()));
+  if (opts.signal?.aborted) errors.push(`[DEGRADED] ${key.toLowerCase()} pricing stopped: the caller has left`);
   tokens.push(...pricedTokens.filter(Boolean));
 
   const pricingMs = Date.now() - pricingStart;

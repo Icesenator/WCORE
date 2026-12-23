@@ -412,3 +412,12 @@ test("Elysium OVRA virtual-airdrop token is a blocked contract, a same-name toke
   assert.notEqual(other.level, "scam", "la regle porte sur le contrat, pas sur le nom");
   assert.ok(SCAM_RULES_VERSION >= 41);
 });
+
+test("a well-known ticker does not hide a confirmed honeypot", () => {
+  assert.ok(SCAM_RULES_VERSION >= 42);
+  const fake = "0x00000000000000000000000000000000000000f1";
+  assert.equal(detectScam("USDC", "USD Coin", 100, 1, fake, { goPlus: { available: true, isHoneypot: true } }).level, "scam");
+  assert.equal(detectScam("WETH", "Wrapped Ether", 1, 1500, fake, { gt: { available: true, isHoneypot: true } } as never).level, "scam");
+  // The other contract flags are common on real stablecoins (USDT is flagged for its blacklist and its fee).
+  assert.equal(detectScam("USDT", "Tether USD", 100, 1, "0xdac17f958d2ee523a2206206994597c13d831ec7", { goPlus: { available: true, isHoneypot: false, isBlacklisted: true, slippageModifiable: true } }).level, "clean");
+});

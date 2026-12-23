@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "@wcore/db";
 import {
   CustomTokenAddBodySchema,
+  MAX_CUSTOM_TOKENS,
   ResourceIdParamsSchema,
   ScansQuerySchema,
   ScanShareBodySchema,
@@ -30,6 +31,9 @@ export async function walletPlugin(app: FastifyInstance, deps: WalletPluginDeps)
     if (!req.user) return reply.code(401).send({ error: "not_authenticated" });
     const ctParsed = CustomTokenAddBodySchema.safeParse(req.body);
     if (!ctParsed.success || !validateCustomToken(ctParsed.data.contract)) return reply.code(400).send({ error: "invalid_contract" });
+    if (await prisma.customToken.count({ where: { userId: req.user.id } }) >= MAX_CUSTOM_TOKENS) {
+      return reply.code(409).send({ error: "too_many_tokens", message: `Max ${MAX_CUSTOM_TOKENS} custom tokens per account.` });
+    }
     try {
       const token = await prisma.customToken.create({
         data: { userId: req.user.id, contract: ctParsed.data.contract.trim().toLowerCase(), label: ctParsed.data.label?.trim() || null, chainType: ctParsed.data.chainType },

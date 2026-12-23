@@ -107,7 +107,8 @@ function normalizeEvmAddress(address: string): string | null {
 function hexToUtf8(hex: string): string | null {
   try {
     if (!hex) return null;
-    return Buffer.from(hex, "hex").toString("utf8").replace(/\0+$/u, "") || null;
+    // Control characters never belong in a symbol or a name, and PostgreSQL refuses NUL in JSON.
+    return Buffer.from(hex, "hex").toString("utf8").replace(/\p{Cc}/gu, "") || null;
   } catch {
     return null;
   }

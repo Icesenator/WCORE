@@ -24,6 +24,7 @@ import { createLifiAdapter } from "./bridge/lifi.js";
 import { createRelayAdapter } from "./bridge/relay.js";
 import { registryChains } from "./bridge/coverage.js";
 import { sentinelPlugin, startSentinelScheduler, type SentinelDeps } from "./plugins/sentinel.js";
+import { MAX_CUSTOM_TOKENS } from "./schemas.js";
 import { createSentinelStore, exposuresForUser, type WalletScanReader } from "./plugins/sentinel-store.js";
 import { safeFetch } from "./lib/safe-http.js";
 import { walletPlugin } from "./plugins/wallet.js";
@@ -436,8 +437,6 @@ app.get("/api/me/plan", async (req, reply) => {
 });
 
 // --- Helpers for plugins ---
-
-const MAX_CUSTOM_TOKENS = 100;
 
 async function resolveCustomTokens(userId: string | undefined, requestTokens: unknown): Promise<string[]> {
   const tokens = new Set<string>();

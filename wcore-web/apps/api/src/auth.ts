@@ -19,6 +19,7 @@ import {
   LinkedWalletAddBodySchema,
   WalletIdParamsSchema,
   LinkedWalletPatchBodySchema,
+  MAX_LINKED_WALLETS,
 } from "./schemas.js";
 import { buildPerChainGmPoints } from "./gamification/gm-points.js";
 import { apiConfig } from "./config.js";
@@ -144,6 +145,17 @@ const _siweAllowedDomains = new Set<string>(
  * reserves au proprietaire connecte. Sans cela, n'importe qui pouvait lire, sans connexion,
  * les wallets d'un utilisateur et la valeur en euros de ses derniers scans (audit du 10/11/2026).
  */
+export function profileInclude(isOwner: boolean) {
+  const badges = { include: { badge: true } } as const;
+  if (!isOwner) return { badges };
+  return {
+    badges,
+    // The stored result of a scan can weigh megabytes and is never shown here.
+    scans: { orderBy: { createdAt: "desc" }, take: 10, select: { chains: true, totalEur: true, tokenCount: true, createdAt: true } },
+    wallets: { orderBy: { createdAt: "asc" } },
+  } as const;
+}
+
 export function profileView(user: Record<string, unknown> & { address: string }, viewerAddress: string | null | undefined) {
   const isOwner = typeof viewerAddress === "string" && viewerAddress.toLowerCase() === String(user.address).toLowerCase();
   const badges = (user["badges"] as Array<Record<string, unknown>> | undefined) ?? [];
@@ -534,11 +546,7 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     if (!req.user) return reply.code(401).send({ error: "not_authenticated" });
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      include: {
-        badges: { include: { badge: true } },
-        scans: { orderBy: { createdAt: "desc" }, take: 10 },
-        wallets: { orderBy: { createdAt: "asc" } },
-      },
+      include: profileInclude(true),
     });
     if (!user) return reply.code(404).send({ error: "user_not_found" });
     return profileView(user as unknown as Record<string, unknown> & { address: string }, user.address);
@@ -548,11 +556,7 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     const { address } = ProfileParamsSchema.parse(req.params);
     const user = await prisma.user.findUnique({
       where: { address: address.toLowerCase() },
-      include: {
-        badges: { include: { badge: true } },
-        scans: { orderBy: { createdAt: "desc" }, take: 10 },
-        wallets: { orderBy: { createdAt: "asc" } },
-      },
+      include: profileInclude(req.user?.address?.toLowerCase() === address.toLowerCase()),
     });
     if (!user) return { error: "user_not_found" };
     return profileView(user as unknown as Record<string, unknown> & { address: string }, req.user?.address);
@@ -671,6 +675,9 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
         return { wallet: existing };
       }
 
+      if (await prisma.linkedWallet.count({ where: { userId: req.user.id } }) >= MAX_LINKED_WALLETS) {
+        return reply.code(409).send({ error: "too_many_wallets", message: `Max ${MAX_LINKED_WALLETS} wallets per account.` });
+      }
       const wallet = await prisma.linkedWallet.create({
         data: {
           userId: req.user.id,

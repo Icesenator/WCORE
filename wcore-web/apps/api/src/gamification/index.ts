@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { PrismaClient } from "@wcore/db";
 import { GM_FACTORIES, canonicalChainKey } from "@wcore/shared";
-import { getChainMaxLogRange, getPrimaryRpcEndpoint, getRpcEndpoints, warmDynamicRpcEndpoints } from "@wcore/core";
+import { getChainMaxLogRange, getPrimaryRpcEndpoint, getRpcEndpoints, readBoundedJson, warmDynamicRpcEndpoints } from "@wcore/core";
 import { encodeFunctionData, decodeFunctionResult, parseAbi } from "viem";
 import { registerGmRoutes } from "./gm-routes.js";
 import { registerGmOnchainRoutes } from "./gm-onchain.js";
@@ -50,7 +50,7 @@ async function rpcFetch(rpcs: string[], body: unknown, chainKey?: string): Promi
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) continue;
-      const data = await res.json() as { result?: unknown; error?: unknown };
+      const data = await readBoundedJson(res, 2 * 1024 * 1024) as { result?: unknown; error?: unknown };
       if (!data.error) return data;
       lastError = "rpc_response_error";
     } catch (e) {

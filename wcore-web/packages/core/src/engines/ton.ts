@@ -202,7 +202,7 @@ export async function getTonWalletAssets(
   async function priceWorker(): Promise<void> {
     while (true) {
       const idx = nextIndex++;
-      if (idx >= jettons.length) return;
+      if (idx >= jettons.length || opts.signal?.aborted) return;
       const j = jettons[idx]!;
       const decimals = Number(j.jetton?.decimals ?? 9);
       const symbol = String(j.jetton?.symbol ?? j.jetton.address.slice(0, 8));
@@ -219,6 +219,7 @@ export async function getTonWalletAssets(
 
   const pricingStart = Date.now();
   await Promise.all(Array.from({ length: Math.min(PRICING_CONCURRENCY, jettons.length) }, () => priceWorker()));
+  if (opts.signal?.aborted) errors.push("[DEGRADED] ton pricing stopped: the caller has left");
   const tokens = pricedTokens.filter(Boolean);
   const pricingMs = Date.now() - pricingStart;
 

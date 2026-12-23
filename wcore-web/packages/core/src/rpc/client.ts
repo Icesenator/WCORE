@@ -8,6 +8,10 @@ import {
   type JsonRpcRequest,
   type JsonRpcResponse,
 } from "./types.js";
+import { readBoundedJson } from "./bounded-json.js";
+
+/** Far above the largest honest answer (a wide batch or a full page of logs). */
+const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
 export interface RpcCallOptions {
   timeoutMs?: number;
@@ -90,12 +94,13 @@ export class RpcClient {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        redirect: "error",
         signal: ctrl.signal,
       });
       if (!res.ok) {
         throw new RpcCallError(`HTTP ${res.status}`, endpoint);
       }
-      return (await res.json()) as JsonRpcResponse | JsonRpcResponse[];
+      return (await readBoundedJson(res, MAX_RESPONSE_BYTES)) as JsonRpcResponse | JsonRpcResponse[];
     } catch (err) {
       if (err instanceof RpcCallError) throw err;
       throw new RpcCallError((err as Error).message ?? "fetch failed", endpoint, err);

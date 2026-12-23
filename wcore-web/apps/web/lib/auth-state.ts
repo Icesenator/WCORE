@@ -41,3 +41,8 @@ export function resolveRehydratedAuth(
 export function shouldHandleAuthExpired(eventGeneration: number, currentGeneration: number): boolean {
   return eventGeneration === currentGeneration;
 }
+
+/** One key per signed-in account, and one for every visitor without a session. */
+export function sessionScopeKey(address: string | null, authStep: string): string {
+  return address && authStep === "authenticated" ? address.toLowerCase() : "signed-out";
+}

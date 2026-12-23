@@ -2,6 +2,7 @@ export * from "./types.js";
 export * from "./consensus.js";
 export * from "./health.js";
 export * from "./client.js";
+export { readBoundedJson } from "./bounded-json.js";
 export * from "./dispatcher.js";
 export * from "./multicall.js";
 export * from "./endpoints.js";

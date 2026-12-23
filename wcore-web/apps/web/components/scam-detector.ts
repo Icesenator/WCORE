@@ -87,11 +87,13 @@ export function adjustForScams<T extends { native?: any; tokens?: any[]; totals?
       ? { ...c.native, valueEur: 0, priceEur: 0 }
       : c.native;
     const adjustedTokens = (c.tokens ?? []).map(t => {
-      const scam = detectScam(t.symbol, t.name, t.balance, t.priceEur, t.contract).isSuspicious;
+      const verdict = detectScam(t.symbol, t.name, t.balance, t.priceEur, t.contract);
+      const scam = verdict.isSuspicious;
       const blocked = isAdminBlocked(t.symbol, t.contract);
       const approved = isAdminApproved(t.symbol, t.contract);
       const isScam = blocked ? true : approved ? false : scam;
-      return isScam ? { ...t, valueEur: 0, priceEur: 0 } : t;
+      // Without its price the token may look clean: the verdict travels with the row.
+      return isScam ? { ...t, valueEur: 0, priceEur: 0, scamReasons: verdict.reasons } : t;
     });
     const adjustedValue = (adjustedNative?.valueEur ?? 0) + adjustedTokens.reduce((s, t) => s + (t.valueEur ?? 0), 0);
     return { ...c, native: adjustedNative, tokens: adjustedTokens, totals: { ...c.totals, valueEur: adjustedValue } };

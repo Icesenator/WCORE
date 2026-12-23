@@ -1,3 +1,4 @@
+import { SessionScope } from "@/components/SessionScope";
 import { ScansClient } from "./ScansClient";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export default async function ScansPage({ searchParams }: { searchParams: Promis
       <h1 className="mb-2 text-2xl font-bold">Scan History</h1>
       <p className="mb-8 text-sm text-muted">View your past wallet scans across all chains.</p>
 
-      <ScansClient page={page} />
+      <SessionScope><ScansClient page={page} /></SessionScope>
     </main>
   );
 }

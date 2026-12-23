@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryCacheStore, type CacheStore } from "@wcore/core";
-import { chargeScanWork, consumeScanBudget, SCAN_HISTORY_DAILY_ITEMS, SCAN_IP_LIMIT_FACTOR, scanHistoryHasRoom, DEEP_SCAN_COST_FACTOR, scanRequestCost } from "./server-helpers.js";
+import { chargeScanWork, createScanGate, consumeScanBudget, SCAN_HISTORY_DAILY_ITEMS, SCAN_IP_LIMIT_FACTOR, scanHistoryHasRoom, DEEP_SCAN_COST_FACTOR, scanRequestCost } from "./server-helpers.js";
 
 test("scanRequestCost counts chain-checks, not requests", () => {
   assert.equal(scanRequestCost(1), 1);
@@ -82,4 +82,27 @@ test("scanHistoryHasRoom bounds what one account, and one address, store in a da
   assert.equal(await room("a", "203.0.113.8"), false, "the account's limit follows it");
   for (let i = 0; i < 4; i++) await room(`other-${i}`);
   assert.equal(await room("late"), false, "the address has its own limit");
+});
+
+test("scanRequestCost counts the custom tokens read on each chain", () => {
+  assert.equal(scanRequestCost(20, 1, false, 9), 20);
+  assert.equal(scanRequestCost(20, 1, false, 100), 220);
+  assert.ok(scanRequestCost(120, 20, false, 100) <= 5000, "the widest batch of a signed-in user still fits");
+});
+
+test("createScanGate bounds the scans of the whole process, and says when its queue is full", async () => {
+  const gate = createScanGate(2, 1);
+  let running = 0;
+  let peak = 0;
+  let open: () => void = () => undefined;
+  const door = new Promise<void>((resolve) => { open = resolve; });
+  const scan = () => gate.run(async () => { running += 1; peak = Math.max(peak, running); await door; running -= 1; });
+  assert.equal(gate.isFull(), false);
+  const all = [scan(), scan(), scan()];
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(gate.isFull(), true);
+  open();
+  await Promise.all(all);
+  assert.equal(peak, 2);
+  assert.equal(gate.isFull(), false);
 });

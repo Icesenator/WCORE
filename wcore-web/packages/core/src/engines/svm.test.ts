@@ -1061,3 +1061,17 @@ test("Solana NFTs: mint facts do not spend the quota of the hosts that serve tok
   assert.equal(result.tokens.length, 0, "every NFT is left out, also when the first host asked is down");
   assert.equal(asked.filter((endpoint) => endpoint.endsWith(".solana.com")).length, 0);
 });
+
+test("getSvmWalletAssets prices no further token once the caller has left", async () => {
+  const ctrl = new AbortController();
+  let asked = 0;
+  const none = { getTokenPriceUsd: async () => { asked += 1; ctrl.abort(); return null; }, getNativePriceUsd: async () => null };
+  const sources = { defillama: none, dexscreener: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: none } as never;
+  const mint = (i: number) => `7atgF8KQo4wJrD5ATGX7t1V2zVvykPJbFfNeVf1i${String(i).padStart(4, "1").replace(/0/g, "z")}`;
+  const value = Array.from({ length: 500 }, (_, i) => ({ pubkey: `acc${i}`, account: { data: { parsed: { info: { mint: mint(i), tokenAmount: { amount: "5000000", decimals: 6 } } } } } }));
+  let served = false;
+  const rpc = mockRpc({ getBalance: () => ({ value: 1 }), getTokenAccountsByOwner: () => { const first = !served; served = true; return { value: first ? value : [] }; } });
+  const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources, fxRate: 1, signal: ctrl.signal, priceCache: new MemoryPricingCache() });
+  assert.ok(asked < 100, `${asked} price calls`);
+  assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] solana pricing stopped")), result.errors.slice(0, 3).join(" | "));
+});

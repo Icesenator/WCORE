@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@wcore/db";
 import {
+  MAX_TICKETS_LISTED,
+  MAX_TICKETS_PER_DAY,
   SupportTicketCreateBodySchema,
   TicketsQuerySchema,
   TicketIdParamsSchema,
@@ -17,6 +19,8 @@ export async function supportPlugin(app: FastifyInstance, prisma: PrismaClient) 
     const ticketParsed = SupportTicketCreateBodySchema.safeParse(req.body);
     if (!ticketParsed.success) return reply.code(400).send({ error: "title and description are required" });
     const { title, description, type } = ticketParsed.data;
+    const today = await prisma.ticket.count({ where: { userId: req.user.id, createdAt: { gt: new Date(Date.now() - 24 * 3600_000) } } });
+    if (today >= MAX_TICKETS_PER_DAY) return reply.code(429).send({ error: "too_many_tickets", message: `Max ${MAX_TICKETS_PER_DAY} tickets per day.` });
     const ticket = await prisma.ticket.create({
       data: {
         userId: req.user.id,
@@ -37,6 +41,7 @@ export async function supportPlugin(app: FastifyInstance, prisma: PrismaClient) 
       where,
       include: { user: { select: { address: true } } },
       orderBy: { createdAt: "desc" },
+      take: MAX_TICKETS_LISTED,
     });
     return { tickets };
   });

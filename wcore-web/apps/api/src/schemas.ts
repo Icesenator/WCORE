@@ -343,3 +343,8 @@ export const BridgeStatusQuerySchema = z
   })
   .refine((q) => (q.provider === "lifi" ? q.txHash !== undefined : q.requestId !== undefined), { message: "missing_reference" });
 
+/** Rows one account may keep: far above any honest use, low enough for the routes that read them all. */
+export const MAX_LINKED_WALLETS = 200;
+export const MAX_CUSTOM_TOKENS = 100;
+export const MAX_TICKETS_PER_DAY = 20;
+export const MAX_TICKETS_LISTED = 500;

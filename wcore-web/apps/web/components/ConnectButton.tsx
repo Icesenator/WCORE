@@ -1,7 +1,9 @@
 "use client";
 import { advanceAuthGeneration, getApiUrl, apiFetch, getAuthGeneration } from "@/lib/api";
 import { classifyWalletSignError, walletErrorLabel } from "@/lib/wallet-errors";
-import { resolveRehydratedAuth, shouldHandleAuthExpired, type AuthStep } from "@/lib/auth-state";
+import { resolveRehydratedAuth, sessionScopeKey, shouldHandleAuthExpired, type AuthStep } from "@/lib/auth-state";
+import { clearLinkedWallets } from "@/lib/linked-wallet-storage";
+import { requestLogout } from "@/lib/logout";
 import { useEip6963Providers, type Eip6963ProviderEntry, type Eip6963Provider } from "@/hooks/useEip6963Providers";
 import { findProviderForAddress } from "@/lib/wallet-provider-rehydrate";
 import { X, ChevronDown } from "lucide-react";
@@ -293,15 +295,21 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const openPicker = useCallback(() => setPickOpen(true), []);
   const closePicker = useCallback(() => setPickOpen(false), []);
 
-  const disconnect = useCallback(() => {
+  const disconnect = useCallback(async () => {
     authGenerationRef.current = advanceAuthGeneration();
+    setError("");
+    if (!await requestLogout()) { setError("logout_failed"); return; }
+    try { clearLinkedWallets(localStorage, localStorage.getItem("wcore_address")); } catch { /* storage unavailable */ }
     wagmiDisconnect();
     setAddress(null);
     setRawProvider(null);
     localStorage.removeItem("wcore_address");
     setAuthStep("idle");
-    fetch(`${API_URL}/api/auth/logout`, { method: "POST", credentials: "include" }).catch(() => {});
   }, [wagmiDisconnect, setAuthStep]);
+
+  // Tells the components outside this context (Sentinel alerts) that the session is no longer the same.
+  const scope = sessionScopeKey(address, authStep);
+  useEffect(() => { window.dispatchEvent(new Event("wcore-auth-changed")); }, [scope]);
 
   const clearError = useCallback(() => setError(""), []);
 

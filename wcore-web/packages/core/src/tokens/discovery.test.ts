@@ -200,3 +200,19 @@ test("discoverTokensForWallet survives cache write failure", async () => {
   assert.equal(metadataCalls, 1);
   assert.ok(result.length > 0);
 });
+
+test("discoverTokensForWallet resolves a bounded number of unknown contracts, says so, and does not remember the partial list", async () => {
+  const contracts = Array.from({ length: 2000 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`);
+  const errors: string[] = [];
+  const saved: string[] = [];
+  let resolved = 0;
+  await discoverTokensForWallet("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "BASE", {
+    errors,
+    cache: { get: async () => undefined, set: async (key: string) => { saved.push(key); } } as never,
+    logDiscovery: async () => ({ contracts, errors: [] }),
+    metadata: async (contract) => { resolved += 1; return { token: { contract, symbol: "X", name: "X", decimals: 18, source: "logs" }, errors: [] }; },
+  });
+  assert.equal(resolved, 500);
+  assert.ok(errors.some((error) => /1500 .*unread/.test(error)), errors.join(" | "));
+  assert.deepEqual(saved, []);
+});

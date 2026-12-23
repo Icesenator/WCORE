@@ -4,8 +4,9 @@ import { exposuresFromScans, type ExposureInput, type ScanResult } from "@wcore/
 export interface WalletScanReader {
   walletScan: {
     findMany(args: {
-      where: { userId: string }; orderBy: { createdAt: "desc" }; distinct: ["address"]; take: number; select: { result: true };
-    }): Promise<{ result: unknown }[]>;
+      where: { userId: string }; orderBy: { createdAt: "desc" }; distinct: ["address"]; take: number; select: { id: true };
+    }): Promise<{ id: string }[]>;
+    findMany(args: { where: { id: { in: string[] } }; select: { result: true } }): Promise<{ result: unknown }[]>;
   };
 }
 
@@ -15,9 +16,13 @@ export interface WalletScanReader {
  */
 export async function exposuresForUser(db: WalletScanReader, userId: string, chainKeys: string[]): Promise<ExposureInput[]> {
   if (!userId) return [];
-  const rows = await db.walletScan.findMany({
-    where: { userId }, orderBy: { createdAt: "desc" }, distinct: ["address"], take: 50, select: { result: true },
-  }).catch(() => [] as { result: unknown }[]);
+  // Prisma applies `distinct` in memory: only the ids go through it, never every stored result.
+  const latest = await db.walletScan.findMany({
+    where: { userId }, orderBy: { createdAt: "desc" }, distinct: ["address"], take: 50, select: { id: true },
+  }).catch(() => [] as { id: string }[]);
+  if (latest.length === 0) return [];
+  const rows = await db.walletScan.findMany({ where: { id: { in: latest.map((row) => row.id) } }, select: { result: true } })
+    .catch(() => [] as { result: unknown }[]);
   const scans = rows.map((r) => r.result as ScanResult).filter((r) => !!r && Array.isArray((r as { chains?: unknown }).chains));
   return exposuresFromScans(scans, chainKeys);
 }

@@ -35,6 +35,9 @@ export function forgetWrongKnownContracts(chainKey: string, cached: DiscoveredTo
   return wrong ? cached.filter((token) => !wrong.includes(String(token?.contract).toLowerCase())) : cached;
 }
 
+/** Same limit as the explorer's list. */
+const MAX_LOG_CONTRACTS = 500;
+
 export async function discoverTokensForWallet(
   _address: string,
   chainKey: string,
@@ -111,6 +114,11 @@ export async function discoverTokensForWallet(
     toResolve.push(key);
   }
 
+  // Any contract can emit a transfer that names the wallet: past this number the rest is left
+  // unread, said so, and the partial list is not remembered.
+  const unread = toResolve.splice(MAX_LOG_CONTRACTS).length;
+  if (unread > 0) context.errors?.push(`[DEGRADED] log discovery: ${unread} contracts left unread`);
+
   for (let i = 0; i < toResolve.length; i += METADATA_CONCURRENCY) {
     const group = toResolve.slice(i, i + METADATA_CONCURRENCY);
     const metas = await Promise.all(group.map((key) => context.metadata!(key)));
@@ -120,7 +128,7 @@ export async function discoverTokensForWallet(
     }
   }
 
-  if (cache && cacheKey) {
+  if (cache && cacheKey && unread === 0) {
     try { await cache.set(cacheKey, tokens, DISCOVERY_CACHE_TTL_MS); } catch { /* noop */ }
   }
 

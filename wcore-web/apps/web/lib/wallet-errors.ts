@@ -31,6 +31,7 @@ export const WALLET_ERROR_KEYS: Record<string, string> = {
   wallet_extension_conflict: "walletErrExtensionConflict",
   no_wallet_detected: "noWalletDetected",
   login_failed: "walletErrLoginFailed",
+  logout_failed: "walletErrLogoutFailed",
   nonce_failed: "walletErrNonceFailed",
   network_error: "walletErrNetwork",
   chain_id_mismatch: "walletErrChainMismatch",

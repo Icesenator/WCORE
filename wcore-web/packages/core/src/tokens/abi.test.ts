@@ -88,3 +88,9 @@ test("formatUnits: beyond 255 decimals a balance is worth nothing, and is not co
   assert.equal(formatUnits(5n * 10n ** 254n, 255), 0.5);
   assert.equal(formatUnits(1n, Number.NaN), 0);
 });
+
+test("decodeStringResult keeps control characters out of a token's name", () => {
+  const text = Buffer.from("US\u0000D\u0007C\n", "utf8").toString("hex");
+  const word = (n: number) => n.toString(16).padStart(64, "0");
+  assert.equal(decodeStringResult("0x" + word(32) + word(text.length / 2) + text.padEnd(64, "0")), "USDC");
+});

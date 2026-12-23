@@ -1,3 +1,4 @@
+import { readBoundedJson } from "./bounded-json.js";
 import { getChain } from "../chains/index.js";
 import { isAtlasBalanceChain } from "@wcore/shared";
 import { getRpcUrls, loadChainlist } from "../chainlist.js";
@@ -220,10 +221,11 @@ async function validatesChainId(endpoint: string, expectedChainId: number): Prom
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
+      redirect: "error",
       signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return false;
-    const data = await res.json() as { result?: string };
+    const data = await readBoundedJson(res, 64 * 1024) as { result?: string };
     return Number.parseInt(data.result ?? "", 16) === expectedChainId;
   } catch {
     return false;

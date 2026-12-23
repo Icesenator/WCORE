@@ -432,3 +432,10 @@ test("a well-known ticker does not hide a confirmed honeypot", () => {
   // The other contract flags are common on real stablecoins (USDT is flagged for its blacklist and its fee).
   assert.equal(detectScam("USDT", "Tether USD", 100, 1, "0xdac17f958d2ee523a2206206994597c13d831ec7", { goPlus: { available: true, isHoneypot: false, isBlacklisted: true, slippageModifiable: true } }).level, "clean");
 });
+
+test("LayerBank's own lSTONE stays when GoPlus calls it a honeypot, a copy of its ticker does not", () => {
+  const honeypot = { goPlus: { available: true, isHoneypot: true } };
+  const check = (contract: string) => detectScam("lSTONE", "LayerBank STONE", 1, 1_500, contract, honeypot).level;
+  assert.equal(check("0xE5C40a3331d4Fb9A26F5e48b494813d977ec0A8E"), "clean");
+  assert.equal(check("0x00000000000000000000000000000000000000aa"), "scam");
+});

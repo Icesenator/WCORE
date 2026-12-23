@@ -1,4 +1,5 @@
 import { chainList, getChain } from "../chains/index.js";
+import { findOfficialIbcVoucher } from "./cosmos-ibc-channels.js";
 import { cacheKey } from "@wcore/shared";
 import { linkAbortSignal } from "../abort.js";
 import type { ChainConfig } from "../types.js";
@@ -174,7 +175,7 @@ export async function getCosmosWalletAssets(
   }
 
   const balancesStart = Date.now();
-  const balResult = await fetchCosmosBalances(fetchFn, restUrl, address, errors);
+  const balResult = await fetchCosmosBalances(fetchFn, () => answering, restUrl, address, errors);
   let balances = balResult.items;
   const balFailed = balResult.failed;
   /** The endpoints that did not give these balances: an empty answer needs another one to confirm it. */
@@ -253,8 +254,9 @@ export async function getCosmosWalletAssets(
       nativeBalance = cachedBalance;
       errors.push("[DEGRADED] native balance: using cached fallback");
     } else if (cachedBalance > 0) {
-      emptyBankResponseCorroborated ??= await corroborateCosmosEmptyBalances(rawFetch, otherRestUrls, address, opts.signal);
-      if (emptyBankResponseCorroborated) {
+      // The wallet may hold other coins: another node is asked about this one. The staked part counts too.
+      emptyBankResponseCorroborated ??= await corroborateCosmosEmptyBalances(rawFetch, otherRestUrls, address, opts.signal, nativeDenom);
+      if (emptyBankResponseCorroborated && stakingComplete) {
         cache.set(nativeCacheKey, { balance: nativeRawAmount }, 86400_000).catch(() => {});
       } else {
         nativeBalance = cachedBalance;
@@ -285,7 +287,7 @@ export async function getCosmosWalletAssets(
       const identity = await resolveCosmosTokenIdentity(fetchFn, restUrl, cosmosChain, denom, errors, cache, key);
       if (!identity) continue;
       const balance = rawAmountToNumber(bal.amount, identity.decimals);
-      pricedTokens[idx] = await priceCosmosToken(cosmosChain, denom, identity.symbol, identity.decimals, balance, fxRate, sources, priceCache, errors, opts.intraScanCache, identity.pricingChain);
+      pricedTokens[idx] = await priceCosmosToken(denom, identity, balance, fxRate, sources, priceCache, errors, opts.intraScanCache);
 
       if (cache && rawAmountToBigInt(bal.amount) > 0n) {
         const tokenCacheKey = `token:${key.toLowerCase()}:${denom}:${address}`;
@@ -339,43 +341,61 @@ function cosmosErrorEnvelope(json: unknown, fields: string[]): string | null {
   return body.error !== undefined ? "relay error envelope" : "response without the expected list";
 }
 
+/** Unless told otherwise a node gives 100 denoms, by name: the native coin is often not among them. */
+const BALANCES_PAGE_SIZE = 1000;
+const BALANCES_MAX_READS = 20;
+
 async function fetchCosmosBalances(
   fetchFn: typeof fetch,
+  answeringNode: () => number,
   restUrl: string,
   address: string,
   errors: string[],
 ): Promise<{ items: BankBalance[]; failed: boolean }> {
   try {
-    const url = `${restUrl}/cosmos/bank/v1beta1/balances/${encodeURIComponent(address)}`;
-    const res = await fetchFn(url, { headers: { accept: "application/json" } });
-    if (!res.ok) {
-      errors.push(`balances HTTP ${res.status}`);
-      return { items: [], failed: true };
+    let items: BankBalance[] = [];
+    let nextPage = "";
+    let node = 0;
+    for (let read = 0; read < BALANCES_MAX_READS; read++) {
+      const url = `${restUrl}/cosmos/bank/v1beta1/balances/${encodeURIComponent(address)}?pagination.limit=${BALANCES_PAGE_SIZE}${nextPage}`;
+      const res = await fetchFn(url, { headers: { accept: "application/json" } });
+      if (!res.ok) {
+        errors.push(`balances HTTP ${res.status}`);
+        return { items: [], failed: true };
+      }
+      if (nextPage && answeringNode() !== node) {
+        // Another node took over in the middle. Its list may not be the same one: read it from the start.
+        items = [];
+        nextPage = "";
+        continue;
+      }
+      node = answeringNode();
+      const json = (await res.json()) as { balances?: Array<{ denom?: string; amount?: string }>; pagination?: { next_key?: string | null } };
+      const envelope = cosmosErrorEnvelope(json, ["balances"]) ?? (nextPage && json.balances?.length === 0 ? "announced page is empty" : null);
+      if (envelope) {
+        errors.push(`balances error: ${envelope}`);
+        return { items: [], failed: true };
+      }
+      for (const b of json.balances ?? []) items.push({ denom: String(b.denom ?? ""), amount: String(b.amount ?? "0") });
+      const nextKey = json.pagination?.next_key;
+      if (!nextKey) return { items, failed: false };
+      nextPage = `&pagination.key=${encodeURIComponent(nextKey)}`;
     }
-    const json = (await res.json()) as { balances?: Array<{ denom?: string; amount?: string }> };
-    const envelope = cosmosErrorEnvelope(json, ["balances"]);
-    if (envelope) {
-      errors.push(`balances error: ${envelope}`);
-      return { items: [], failed: true };
-    }
-    return {
-      items: (json.balances ?? []).map((b) => ({
-        denom: String(b.denom ?? ""),
-        amount: String(b.amount ?? "0"),
-      })),
-      failed: false
-    };
+    errors.push("balances error: list without end");
+    return { items: [], failed: true };
   } catch (error) {
     errors.push(`balances fetch: ${error instanceof Error ? error.message : String(error)}`);
     return { items: [], failed: true };
   }
 }
 
+/** Another node confirms that the wallet is empty or, when `denom` is given, that it holds none of it. */
 async function corroborateCosmosEmptyBalances(
   fetchImpl: typeof fetch,
   alternateRestUrls: string[],
   address: string,
   signal?: AbortSignal,
+  denom?: string,
 ): Promise<boolean> {
   const restUrl = alternateRestUrls[0];
   if (!restUrl) return false;
@@ -383,12 +403,14 @@ async function corroborateCosmosEmptyBalances(
   const timeout = setTimeout(() => ctrl.abort(), 3000);
   const unlink = linkAbortSignal(signal, ctrl);
   try {
-    const res = await fetchImpl(`${restUrl}/cosmos/bank/v1beta1/balances/${encodeURIComponent(address)}`, {
+    const url = `${restUrl}/cosmos/bank/v1beta1/balances/${encodeURIComponent(address)}`;
+    const res = await fetchImpl(denom ? `${url}/by_denom?denom=${encodeURIComponent(denom)}` : url, {
       headers: { accept: "application/json" },
       signal: ctrl.signal,
     });
     if (!res.ok) return false;
-    const json = await res.json() as { balances?: BankBalance[] };
+    const json = await res.json() as { balances?: BankBalance[]; balance?: BankBalance };
+    if (denom) return typeof json.balance?.amount === "string" && rawAmountToBigInt(json.balance.amount) === 0n;
     return Array.isArray(json.balances) && !json.balances.some((balance) => rawAmountToBigInt(balance.amount) > 0n);
   } catch {
     return false;
@@ -537,36 +559,28 @@ async function priceCosmosNative(
 }
 
 async function priceCosmosToken(
-  chain: ChainConfig,
   denom: string,
-  symbol: string,
-  decimals: number,
+  identity: CosmosTokenIdentity,
   balance: number,
   fxRate: number,
   sources: PricingSourceSet,
   cache: PricingCache,
   errors: string[],
   intraScanCache?: IntraScanCache,
-  pricingChain: ChainConfig = chain,
 ): Promise<CosmosWalletToken> {
-  const token: PricingToken = {
-    key: `${chain.key.toLowerCase()}:${denom}`,
-    contract: denom,
-    symbol,
-    name: symbol,
-    chain: pricingChain,
-    isStable: isStableCosmosSymbol(symbol),
-  };
-  const priced = await priceTokenCascade({ token, fxRate, cache, sources, allowCoinGeckoTokenFallback: true, intraScanCache });
-  if (priced.reason) errors.push(`${symbol} price: ${priced.reason}`);
+  const { coin, symbol, decimals } = identity;
+  // Without a proven origin no price is looked for, so none is missing: this is not an error.
+  const priced = coin ? await priceTokenCascade({ token: coin, fxRate, cache, sources, intraScanCache }) : undefined;
+  if (priced?.reason) errors.push(`${symbol} price: ${priced.reason}`);
+  const priceEur = priced?.priceEur ?? null;
   return {
     denom,
     symbol,
     name: symbol,
     decimals,
     balance,
-    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
-    valueEur: priced.priceEur == null ? null : roundMoney(balance * priced.priceEur),
+    priceEur: priceEur == null ? null : roundUnitPrice(priceEur),
+    valueEur: priceEur == null ? null : roundMoney(balance * priceEur),
   };
 }
 
@@ -610,7 +624,8 @@ async function readStakingWithFallback(
 interface CosmosTokenIdentity {
   decimals: number;
   symbol: string;
-  pricingChain: ChainConfig;
+  /** What the token is proven to be. A denom is only a name, and any chain can issue a "uatom". */
+  coin?: PricingToken;
 }
 
 async function resolveCosmosTokenIdentity(
@@ -622,11 +637,11 @@ async function resolveCosmosTokenIdentity(
   cache?: import("../cache/index.js").CacheStore,
   chainKey?: string,
 ): Promise<CosmosTokenIdentity | null> {
-  const direct = findCosmosDenomIdentity(denom, chain);
-  if (direct) return direct;
+  const voucher = findOfficialIbcVoucher(chain.key, denom);
+  if (voucher) return { decimals: voucher.decimals, symbol: String(voucher.coin.symbol), coin: voucher.coin };
   if (!denom.startsWith("ibc/")) {
     const decimals = microDenomDecimals(denom);
-    if (decimals != null) return { decimals, symbol: denom, pricingChain: chain };
+    if (decimals != null) return { decimals, symbol: denom };
     errors.push(`${denom.slice(0, 16)}: decimals_unknown (non-standard denom)`);
     return null;
   }
@@ -640,11 +655,12 @@ async function resolveCosmosTokenIdentity(
   const identity = findCosmosDenomIdentity(resolved.baseDenom, chain);
   if (identity) return identity;
   const decimals = microDenomDecimals(resolved.baseDenom);
-  if (decimals != null) return { decimals, symbol: cosmosSymbolFromDenom(resolved.baseDenom), pricingChain: chain };
+  if (decimals != null) return { decimals, symbol: cosmosSymbolFromDenom(resolved.baseDenom) };
   errors.push(`${denom.slice(0, 12)}: decimals_unknown (${resolved.baseDenom})`);
   return null;
 }
 
+/** Scale and symbol of the chain that uses this denom: a likeness, which proves no origin. */
 function findCosmosDenomIdentity(denom: string, destinationChain: ChainConfig): CosmosTokenIdentity | null {
   const candidates = [destinationChain, ...chainList.filter((candidate) => candidate.vm === "COSMOS" && candidate.key !== destinationChain.key)];
   for (const candidate of candidates) {
@@ -654,7 +670,6 @@ function findCosmosDenomIdentity(denom: string, destinationChain: ChainConfig): 
     return {
       decimals: decimals ?? candidate.CHAIN?.NATIVE_DECIMALS ?? 6,
       symbol: candidate.DENOM_SYMBOLS?.[denom] ?? (nativeMatch ? candidate.CHAIN?.NATIVE_SYMBOL : undefined) ?? cosmosSymbolFromDenom(denom),
-      pricingChain: candidate,
     };
   }
   return null;
@@ -662,10 +677,6 @@ function findCosmosDenomIdentity(denom: string, destinationChain: ChainConfig): 
 
 function cosmosSymbolFromDenom(denom: string): string {
   return /^u[a-z]+$/.test(denom) ? denom.slice(1).toUpperCase() : denom;
-}
-
-function isStableCosmosSymbol(symbol: string): boolean {
-  return /^(?:USD|USDC|USDC\.E|USDT|DAI|USDE|USDS|EURC|EUROC|EURS)$/i.test(symbol);
 }
 
 /**
@@ -683,6 +694,9 @@ function microDenomDecimals(denom: string): number | null {
   if (/^stu[a-z]+$/.test(denom)) return 6;
   return null;
 }
+
+/** Chain (its first node) -> route that gave the last base denom. Seven of our chains refuse the newer one. */
+const answeringDenomRoute = new Map<string, number>();
 
 /**
  * Resolves an IBC hash to its base denom.
@@ -720,12 +734,15 @@ async function resolveIbcBaseDenom(
   ];
 
   let reason = "no base denom";
-  for (const route of routes) {
+  const first = answeringDenomRoute.get(restUrl) ?? 0;
+  for (const index of [first, 1 - first]) {
+    const route = routes[index]!;
     try {
       const res = await fetchFn(`${restUrl}/${route.path}`, { headers: { accept: "application/json" } });
       if (!res.ok) { reason = `denom lookup HTTP ${res.status}`; continue; }
       const base = route.pick(await res.json());
       if (base) {
+        answeringDenomRoute.set(restUrl, index);
         if (cacheKey && cache) cache.set(cacheKey, base, IBC_DENOM_CACHE_TTL_MS).catch(() => {});
         return { baseDenom: base, reason: "" };
       }

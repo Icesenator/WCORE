@@ -1,11 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { getCosmosWalletAssets } from "./cosmos.js";
 import { MemoryCacheStore } from "../cache/index.js";
 import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
 
 const ADDRESS = "cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxuuq9rsa";
-const IBC_DENOM = "ibc/0025F8A87464A471E66B234C4F93AEC5B4DA3D42D7986451A059273426290DD5";
+/** The denom a chain gives to a token received through `path`: the digest of that path. */
+const voucher = (path: string) => `ibc/${createHash("sha256").update(path).digest("hex").toUpperCase()}`;
+
+/** Came through a channel nobody vouches for: only the node can tell what it is. */
+const IBC_DENOM = voucher("transfer/channel-999/untrn");
 const HASH = IBC_DENOM.slice(4);
 
 const NEW_ROUTE = `/ibc/apps/transfer/v1/denoms/${HASH}`;
@@ -56,46 +61,6 @@ test("an IBC denom resolves through the current denoms route", async () => {
   assert.equal(token.decimals, 6, "untrn is a micro-denom, so 6 decimals");
   assert.equal(token.balance, 1, "1000000 untrn is 1 NTRN");
   assert.equal(token.symbol, "NTRN");
-});
-
-test("an IBC token uses its origin chain price mapping", async () => {
-  const requestedIds: Array<string | undefined> = [];
-  const sources: PricingSourceSet = {
-    defillama: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null },
-    dexscreener: { getTokenPriceUsd: async () => null },
-    geckoterminal: { getTokenPriceUsd: async () => null },
-    coingecko: {
-      getNativePriceUsd: async () => null,
-      getTokenPriceUsd: async (_token, geckoId) => {
-        requestedIds.push(geckoId);
-        return geckoId === "neutron-3" ? 0.5 : null;
-      },
-    },
-    jupiter: { getTokenPriceUsd: async () => null },
-    onchainV3: { getTokenPriceUsd: async () => null },
-  };
-
-  const { assets } = await scan({
-    newRoute: () => json({ denom: { base: "untrn", trace: [] } }),
-  }, sources);
-
-  const token = assets.tokens.find((t) => t.denom === IBC_DENOM);
-  assert.ok(token);
-  assert.equal(token.symbol, "NTRN");
-  assert.equal(token.priceEur, 0.5);
-  assert.ok(requestedIds.includes("neutron-3"));
-});
-
-test("an IBC stablecoin uses the resolved symbol and peg price", async () => {
-  const { assets } = await scan({
-    newRoute: () => json({ denom: { base: "uusdc", trace: [] } }),
-  });
-
-  const token = assets.tokens.find((t) => t.denom === IBC_DENOM);
-  assert.ok(token);
-  assert.equal(token.symbol, "USDC");
-  assert.equal(token.priceEur, 1);
-  assert.equal(token.valueEur, 1);
 });
 
 test("an IBC denom still resolves on chains that only expose denom_traces", async () => {
@@ -183,4 +148,170 @@ test("a resolved IBC denomination is not looked up again on the next scan", asyn
   const token = second.tokens.find((t) => t.denom === IBC_DENOM);
   assert.ok(token, "the token must still be reported from cache");
   assert.equal(token.decimals, 6);
+});
+
+// ── Origin of a voucher ────────────────────────────────────────────────
+
+const OSMO_ADDRESS = "osmo1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpq8k7k";
+
+/** Prices by DefiLlama identifier only. `asked` records every request, whatever the source. */
+function pricesById(prices: Record<string, number>) {
+  const asked: string[] = [];
+  const byId = (source: string) => async (token: { contract?: string | null }, id?: string) => {
+    asked.push(`${source} ${id ?? token.contract}`);
+    return source === "defillama" && id && prices[id] != null ? prices[id]! : null;
+  };
+  const sources = {
+    defillama: { getNativePriceUsd: byId("defillama"), getTokenPriceUsd: byId("defillama") },
+    dexscreener: { getTokenPriceUsd: byId("dexscreener") },
+    geckoterminal: { getTokenPriceUsd: byId("geckoterminal") },
+    coingecko: { getNativePriceUsd: byId("coingecko"), getTokenPriceUsd: byId("coingecko") },
+    jupiter: { getTokenPriceUsd: byId("jupiter") },
+    onchainV3: { getTokenPriceUsd: byId("onchain") },
+  } as unknown as PricingSourceSet;
+  return { sources, asked };
+}
+
+/** Reads a wallet holding `denoms` (1 000 000 units each); `bases` is what the node says of a hash. */
+async function readWallet(
+  chain: string,
+  denoms: string[],
+  opts: { prices?: Record<string, number>; bases?: Record<string, string>; priceCache?: MemoryPricingCache } = {},
+) {
+  const lookups: string[] = [];
+  const fetchImpl = (async (url: string) => {
+    if (url.includes("/bank/v1beta1/balances/")) return json({ balances: denoms.map((denom) => ({ denom, amount: "1000000" })) });
+    if (!url.includes("/ibc/apps/transfer/")) return json({ delegation_responses: [], unbonding_responses: [], total: [] });
+    lookups.push(url);
+    const base = opts.bases?.[`ibc/${url.split("/").pop()}`];
+    return base ? json({ denom: { base }, denom_trace: { base_denom: base } }) : json({}, 501);
+  }) as unknown as typeof fetch;
+  const { sources, asked } = pricesById(opts.prices ?? {});
+  const assets = await getCosmosWalletAssets(OSMO_ADDRESS, chain, { fetchImpl, fxRate: 1, sources, sharedPriceCache: opts.priceCache ?? new MemoryPricingCache() });
+  const token = (denom: string) => assets.tokens.find((t) => t.denom === denom);
+  return { assets, token, lookups, asked };
+}
+
+test("a voucher that came through an official channel is recognised by its hash, no node being asked", async () => {
+  const ntrn = voucher("transfer/channel-569/untrn");
+  assert.equal(ntrn, "ibc/0025F8A87464A471E66B234C4F93AEC5B4DA3D42D7986451A059273426290DD5");
+
+  const { token, lookups } = await readWallet("COSMOS_HUB", [ntrn], { prices: { "coingecko:neutron-3": 0.5 } });
+
+  assert.equal(token(ntrn)?.symbol, "NTRN");
+  assert.equal(token(ntrn)?.decimals, 6);
+  assert.equal(token(ntrn)?.balance, 1);
+  assert.equal(token(ntrn)?.priceEur, 0.5, "it is worth the coin of its home chain");
+  assert.deepEqual(lookups, []);
+});
+
+test("the dollar of Noble keeps its peg", async () => {
+  const usdc = voucher("transfer/channel-750/uusdc");
+
+  const { token } = await readWallet("OSMOSIS", [usdc]);
+
+  assert.equal(token(usdc)?.symbol, "USDC");
+  assert.equal(token(usdc)?.priceEur, 1);
+});
+
+test("a voucher that only bears the name of a known coin has a balance and no price", async () => {
+  const atom = voucher("transfer/channel-999/uatom");
+  const usdc = voucher("transfer/channel-999/uusdc");
+
+  const { assets, token, asked } = await readWallet("OSMOSIS", [atom, usdc], {
+    bases: { [atom]: "uatom", [usdc]: "uusdc" },
+    prices: { "coingecko:cosmos": 5, "coingecko:usd-coin": 1 },
+  });
+
+  assert.equal(token(atom)?.symbol, "ATOM");
+  assert.equal(token(atom)?.balance, 1);
+  assert.equal(token(atom)?.priceEur, null);
+  assert.equal(token(usdc)?.balance, 1);
+  assert.equal(token(usdc)?.priceEur, null);
+  assert.equal(assets.totalValueEur, 0);
+  assert.deepEqual(asked.filter((request) => !request.endsWith("coingecko:osmosis") && !request.endsWith(" osmosis")), [], "no source is asked about them");
+  assert.deepEqual(assets.errors.filter((e) => /^(?:ATOM|USDC) price/.test(e)), [], "nothing failed: there is no price to wait for");
+});
+
+test("another channel to the same chain is not the official one", async () => {
+  // Hub channel-436 carries 2 000 billion "KAVA"; the official channel is 277.
+  const fake = voucher("transfer/channel-436/ukava");
+  const real = voucher("transfer/channel-277/ukava");
+
+  const { token } = await readWallet("COSMOS_HUB", [fake, real], { bases: { [fake]: "ukava" }, prices: { "coingecko:kava": 0.05 } });
+
+  assert.equal(token(fake)?.priceEur, null);
+  assert.equal(token(real)?.priceEur, 0.05);
+});
+
+test("the coins of Terra Classic are not those of Terra", async () => {
+  // Same denom, another chain: read by its name, the old LUNA was worth 700 times its price.
+  const lunc = voucher("transfer/channel-72/uluna");
+  const ustc = voucher("transfer/channel-72/uusd");
+  const luna = voucher("transfer/channel-251/uluna");
+
+  const { token } = await readWallet("OSMOSIS", [lunc, ustc, luna], {
+    bases: { [lunc]: "uluna", [ustc]: "uusd", [luna]: "uluna" },
+    prices: { "coingecko:terra-luna": 0.0000365, "coingecko:terrausd": 0.00305, "coingecko:terra-luna-2": 0.03 },
+  });
+
+  assert.deepEqual([token(lunc)?.symbol, token(lunc)?.priceEur], ["LUNC", 0.0000365]);
+  assert.deepEqual([token(ustc)?.symbol, token(ustc)?.priceEur], ["USTC", 0.00305]);
+  assert.deepEqual([token(luna)?.symbol, token(luna)?.priceEur], ["LUNA", 0.03]);
+});
+
+test("the dollars of Axelar have their own name and price", async () => {
+  const usdc = voucher("transfer/channel-208/uusdc");
+  const usdt = voucher("transfer/channel-208/uusdt");
+
+  const { token } = await readWallet("OSMOSIS", [usdc, usdt], {
+    bases: { [usdc]: "uusdc", [usdt]: "uusdt" },
+    prices: { "coingecko:axlusdc": 0.9995, "coingecko:axelar-usdt": 0.999 },
+  });
+
+  assert.deepEqual([token(usdc)?.symbol, token(usdc)?.priceEur], ["axlUSDC", 0.9995]);
+  assert.deepEqual([token(usdt)?.symbol, token(usdt)?.priceEur], ["axlUSDT", 0.999]);
+});
+
+test("a price remembered under the voucher, from the time it was found by name, is not served", async () => {
+  const lunc = voucher("transfer/channel-72/uluna");
+  const atom = voucher("transfer/channel-999/uatom");
+  const priceCache = new MemoryPricingCache();
+  for (const denom of [lunc, atom]) {
+    priceCache.setPrice(`osmosis:${denom}`.toLowerCase(), { priceEur: 0.03, ts: Date.now(), source: "coingecko", symbol: "LUNA" });
+    priceCache.setPrice(`osmosis:${denom}`, { priceEur: 0.03, ts: Date.now(), source: "coingecko", symbol: "LUNA" });
+  }
+
+  const { token } = await readWallet("OSMOSIS", [lunc, atom], { bases: { [lunc]: "uluna", [atom]: "uatom" }, priceCache });
+
+  assert.equal(token(lunc)?.priceEur, null);
+  assert.equal(token(atom)?.priceEur, null);
+});
+
+test("a bare denom named after the coin of another chain is not that coin", async () => {
+  const { token } = await readWallet("OSMOSIS", ["uatom"], { prices: { "coingecko:cosmos": 5 } });
+
+  assert.equal(token("uatom")?.balance, 1);
+  assert.equal(token("uatom")?.priceEur, null);
+});
+
+test("the lookup route a chain refuses is not asked again for every voucher", async () => {
+  // Seven of our nine chains refuse the current route on all their nodes.
+  const denoms = Array.from({ length: 30 }, (_, i) => voucher(`transfer/channel-999/u${"abcdefghijklmnopqrstuvwxyzabcd"[i]}${i < 26 ? "x" : "y"}`));
+  let refused = 0;
+  const fetchImpl = (async (url: string) => {
+    if (url.includes("/bank/v1beta1/balances/")) return json({ balances: denoms.map((denom) => ({ denom, amount: "1000000" })) });
+    if (url.includes("/transfer/v1/denoms/")) { refused += 1; return json({}, 501); }
+    if (url.includes("/transfer/v1/denom_traces/")) return json({ denom_trace: { base_denom: "ufoo" } });
+    return json({ delegation_responses: [], unbonding_responses: [], total: [] });
+  }) as unknown as typeof fetch;
+  const { sources } = pricesById({});
+  const read = () => getCosmosWalletAssets(OSMO_ADDRESS, "INJECTIVE", { fetchImpl, fxRate: 1, sources, sharedPriceCache: new MemoryPricingCache() });
+
+  assert.equal((await read()).tokens.length, 30);
+  const first = refused;
+  assert.equal((await read()).tokens.length, 30);
+
+  assert.ok(first > 0, "precondition: the current route is asked first");
+  assert.equal(refused, first, "the second read goes straight to the route that answers");
 });

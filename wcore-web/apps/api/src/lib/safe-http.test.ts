@@ -113,6 +113,24 @@ test("safeFetch passes a legitimate endpoint through untouched", async () => {
   assert.equal(seen, "https://mainnet.base.org/");
 });
 
+test("safeFetch connects only to an address it has checked, even when the name changes in between", async () => {
+  const { createServer } = await import("node:http");
+  let reached = 0;
+  const server = createServer((_req, res) => { reached++; res.end("inside"); }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    const { port } = server.address() as { port: number };
+    let asked = 0;
+    const flips = async () => [{ address: ++asked === 1 ? "93.184.216.34" : "127.0.0.1", family: 4 }];
+    await assert.rejects(
+      safeFetch(`http://rebind.example.com:${port}/`, undefined, { resolveAddresses: flips }),
+      (e: unknown) => e instanceof UnsafeUrlError && /dns_rebind_127\.0\.0\.1/.test(e.message),
+    );
+    assert.equal(asked, 2, "the connection asked again");
+    assert.equal(reached, 0);
+  } finally { server.close(); }
+});
+
 test("safeFetch rejects a redirect to a private address before following it", async () => {
   const seen: string[] = [];
   const fetchImpl = (async (input: URL) => {

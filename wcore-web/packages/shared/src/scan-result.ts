@@ -12,6 +12,8 @@ export const TokenAsset = z.object({
   valueEur: z.number().nullable(),
   flags: z.array(z.string()).default([]),
   logoUrl: z.string().optional(),
+  /** The contract is one of our known tokens of that chain. */
+  listed: z.boolean().optional(),
 });
 export type TokenAsset = z.infer<typeof TokenAsset>;
 

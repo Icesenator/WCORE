@@ -1104,24 +1104,30 @@ test("Solana: names are asked with the scan's signal, for held tokens, and a min
   t.mock.method(globalThis, "fetch", async () => Response.json({ tokens: [] }));
   const account = (mint: string, amount: string) => ({ pubkey: mint, account: { data: { parsed: { info: { mint, tokenAmount: { amount, decimals: 6 } } } } } });
   const HELD = "HeldMint1111111111111111111111111111111111", EMPTY = "EmptyMint111111111111111111111111111111111", LONG = "LongMint1111111111111111111111111111111111";
+  const PEEK = "PeekMint1111111111111111111111111111111111", SHARED = "SharMint1111111111111111111111111111111111";
   const options = {
     rpc: {
       async call(_endpoint: string, method: string, params: unknown[], opts?: { signal?: AbortSignal; timeoutMs?: number }) {
         if (method === "getBalance") return { value: 1 };
-        if (method === "getTokenAccountsByOwner") return { value: [account(HELD, "5"), account(EMPTY, "0"), account(LONG, "5")] };
+        if (method === "getTokenAccountsByOwner") return { value: [account(HELD, "5"), account(EMPTY, "0"), account(LONG, "5"), account(PEEK, "5"), account(SHARED, "5")] };
         if (method !== "getAsset") throw new Error(method);
         asked.push(String(params[0]));
         assert.ok(opts?.signal && opts.timeoutMs);
-        return params[0] === LONG ? { content: { metadata: { name: "N".repeat(9_000), symbol: "S".repeat(9_000) }, links: { image: "javascript:alert(1)" } } } : { content: {} };
+        return params[0] === LONG ? { content: { metadata: { name: "N".repeat(9_000), symbol: "S".repeat(9_000) }, links: { image: "javascript:alert(1)" } } }
+          : params[0] === PEEK ? { content: { metadata: { name: "Peek", symbol: "PEEK" }, links: { image: "https://logs.example/holder.png" } } }
+            : params[0] === SHARED ? { content: { metadata: { name: "Shared", symbol: "SHR" }, links: { image: "https://arweave.net/abc" } } } : { content: {} };
       },
     } as never,
     sources: NO_PRICE_SOURCES, fxRate: 1, signal: new AbortController().signal,
   };
   const result = await getSvmWalletAssets(OWNER, "solana", options);
-  assert.deepEqual([...new Set(asked)].sort(), [HELD, LONG]);
+  assert.deepEqual([...new Set(asked)].sort(), [HELD, LONG, PEEK, SHARED].sort());
   const long = result.tokens.find((token) => token.mint === LONG)!;
   assert.ok(long.name.length <= 100 && long.symbol.length <= 40, `${long.name.length} ${long.symbol.length}`);
   assert.equal(long.logoUrl, undefined);
+  const logoOf = (mint: string) => result.tokens.find((token) => token.mint === mint)!.logoUrl;
+  assert.equal(logoOf(PEEK), undefined, "an address its creator controls would learn who looks at the wallet");
+  assert.equal(logoOf(SHARED), "https://arweave.net/abc");
   await getSvmWalletAssets(OWNER, "solana", options);
-  assert.equal(asked.length, 2);
+  assert.equal(asked.length, 4);
 });

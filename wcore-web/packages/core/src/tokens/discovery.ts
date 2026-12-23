@@ -27,6 +27,17 @@ export async function getKnownTokensForChain(chainKey: string): Promise<Discover
   return cloneTokens(TOKEN_REGISTRY[key] ?? []);
 }
 
+const listedByChain = new Map<string, Set<string>>();
+
+/** True for a contract of our own list of that chain, as opposed to one found in a wallet. */
+export function isListedToken(chainKey: string | undefined, contract: string): boolean {
+  if (!chainKey) return false;
+  const key = normalizeTokenChainKey(chainKey);
+  let listed = listedByChain.get(key);
+  if (!listed) listedByChain.set(key, listed = new Set((TOKEN_REGISTRY[key] ?? []).map((token) => token.contract.toLowerCase())));
+  return listed.has(contract.toLowerCase());
+}
+
 export function getDiscoveryCacheKey(address: string, chainKey: string): string {
   return `disc:${String(address).trim().toLowerCase()}:${normalizeTokenChainKey(chainKey).toLowerCase()}`;
 }

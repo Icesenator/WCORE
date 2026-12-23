@@ -18,7 +18,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryCacheStore, metrics } from "@wcore/core";
-import { applyPostAuthRateLimit, PRICE_RATE_LIMIT, SCAN_POLL_RATE_LIMIT, type PostAuthRateLimitDeps } from "./server-helpers.js";
+import { applyPostAuthRateLimit, PRICE_RATE_LIMIT, SCAN_POLL_RATE_LIMIT, SHEET_RATE_LIMIT, type PostAuthRateLimitDeps } from "./server-helpers.js";
 
 const baseDeps: Omit<PostAuthRateLimitDeps, "sharedCache"> = {
   metrics,
@@ -188,6 +188,22 @@ describe("nonce requests are capped per IP across targets", () => {
       if (reply.statusCode === null) accepted++;
     }
     assert.equal(accepted, cap, "every distinct target is accepted until the per-IP cap, then rejected");
+  });
+
+  test("the sheet, known by its token, does not share the count of anonymous callers at its address", async () => {
+    const cache = new MemoryCacheStore();
+    const deps = { ...baseDeps, sharedCache: cache, isSheetCaller: (req: { headers: Record<string, unknown> }) => req.headers["x-gsheet-token"] === "good" };
+    await cache.set("rate_limit:catch_all:ip:10.0.0.11", baseDeps.rateLimits.catchAll, 60_000);
+    const ask = async (url: string, token: string) => {
+      const reply = makeReply();
+      await applyPostAuthRateLimit({ method: "POST", url, ip: "10.0.0.11", headers: { "x-gsheet-token": token } } as never, reply as never, deps as never);
+      return reply.statusCode;
+    };
+    assert.equal(await ask("/api/gsheet/scan", "wrong"), 429);
+    assert.equal(await ask("/api/gsheet/scan", "good"), null);
+    assert.equal(await ask("/api/defi/anything", "good"), 429, "only on the routes of the sheet");
+    await cache.set("rate_limit:gsheet", SHEET_RATE_LIMIT, 60_000);
+    assert.equal(await ask("/api/gsheet/scan", "good"), 429, "with a cap of its own");
   });
 
   test("the per-target cap still applies to one address", async () => {

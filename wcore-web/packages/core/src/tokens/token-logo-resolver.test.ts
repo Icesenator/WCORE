@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MemoryCacheStore } from "../cache/memory-cache.js";
-import { resolveTokenLogoAsync, resetTokenLogoResolverStateForTests } from "./token-logo-resolver.js";
+import { resolveTokenLogoAsync, resolveTokenLogoCachedOrFallback, resetTokenLogoResolverStateForTests } from "./token-logo-resolver.js";
 
 const H = "0xcf5104d094e3864cfcbda43b82e1cefd26a016eb";
 
@@ -54,7 +54,12 @@ test("resolveTokenLogoAsync falls back to DexScreener imageUrl when Blockscout m
   const fetchImpl = async (input: string | URL | Request) => {
     const url = String(input);
     if (url.includes("blockscout")) return new Response(JSON.stringify({}), { status: 200 });
-    return new Response(JSON.stringify({ pairs: [{ info: { imageUrl: "https://dd.dexscreener.com/ds-data/tokens/ethereum/0xabc.png" } }] }), { status: 200 });
+    const image = (name: string) => ({ info: { imageUrl: `https://dd.dexscreener.com/ds-data/tokens/${name}.png` } });
+    return new Response(JSON.stringify({ pairs: [
+      { chainId: "ethereum", baseToken: { address: "0xother" }, quoteToken: { address: "0xabc" }, ...image("other-side") },
+      { chainId: "pulsechain", baseToken: { address: "0xabc" }, ...image("other-chain") },
+      { chainId: "ethereum", baseToken: { address: "0xABC" }, ...image("ethereum/0xabc") },
+    ] }), { status: 200 });
   };
 
   const result = await resolveTokenLogoAsync({
@@ -66,6 +71,15 @@ test("resolveTokenLogoAsync falls back to DexScreener imageUrl when Blockscout m
   });
 
   assert.equal(result, "https://dd.dexscreener.com/ds-data/tokens/ethereum/0xabc.png");
+});
+
+test("the logo of a well-known symbol is given to a listed contract only", async () => {
+  const usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", fake = "0x" + "ab".repeat(20);
+  const logo = (contract?: string, chainKey = "ETHEREUM") => resolveTokenLogoCachedOrFallback({ symbol: "USDC", chainKey, contract });
+  assert.match((await logo(usdc))!, /coinmarketcap/);
+  assert.match((await logo())!, /coinmarketcap/, "a native coin has no contract");
+  assert.doesNotMatch((await logo(fake)) ?? "", /coinmarketcap|cryptocurrency-icons/);
+  assert.equal(await logo(fake, "NO_SUCH_CHAIN"), undefined);
 });
 
 test("resolveTokenLogoAsync negative-caches misses and returns fallback", async () => {

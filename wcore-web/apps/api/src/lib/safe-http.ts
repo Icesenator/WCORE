@@ -8,6 +8,7 @@
 // resolves to, rather than calling fetch directly.
 
 import { lookup } from "node:dns/promises";
+import { isIP, type LookupFunction } from "node:net";
 
 // Hostnames that never need a DNS round-trip to be rejected.
 const PRIVATE_HOSTNAME = /^(localhost|.*\.local|.*\.internal|.*\.localhost)$/i;
@@ -128,10 +129,8 @@ export function assertPublicHttp(rawUrl: string): URL {
  * IPv4 address, so a name publishing one public A record next to a private AAAA record
  * passed, and it was dead code besides: nothing ever called it.
  *
- * Residual risk, deliberately not papered over: the connection performs its own
- * resolution, so a record that flips between this check and the fetch is still possible.
- * Closing that needs the connection pinned to the address validated here, which the
- * global fetch cannot express without adopting a custom HTTP dispatcher.
+ * The connection resolves the name again, and a record can change in between: safeFetch makes
+ * the same check on the addresses the connection is about to use (see checkedDispatcher).
  */
 export type ResolveAddresses = (hostname: string) => Promise<Array<{ address: string }>>;
 
@@ -140,20 +139,48 @@ const defaultResolve: ResolveAddresses = (hostname) => lookup(hostname, { all: t
 export async function assertResolvesPublic(url: URL, resolveAddresses: ResolveAddresses = defaultResolve): Promise<void> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) return; // literal, already judged
+  await publicAddresses(host, url.toString(), resolveAddresses);
+}
 
+async function publicAddresses(host: string, url: string, resolveAddresses: ResolveAddresses): Promise<Array<{ address: string }>> {
   let addresses: Array<{ address: string }>;
   try {
     addresses = await resolveAddresses(host);
   } catch {
-    throw new UnsafeUrlError("dns_lookup_failed", url.toString());
+    throw new UnsafeUrlError("dns_lookup_failed", url);
   }
-  if (addresses.length === 0) throw new UnsafeUrlError("dns_no_addresses", url.toString());
+  if (addresses.length === 0) throw new UnsafeUrlError("dns_no_addresses", url);
   for (const { address } of addresses) {
     if (isPrivateAddress(address)) {
-      throw new UnsafeUrlError(`dns_rebind_${address}`, url.toString());
+      throw new UnsafeUrlError(`dns_rebind_${address}`, url);
     }
   }
+  return addresses;
 }
+
+/**
+ * An HTTP agent that connects only to addresses it has just checked. Node bundles the client behind
+ * its fetch without exporting it: the class is taken from the default agent, which loading
+ * `Response` creates (Node 22 and 24; safe-http.test.ts fails if a later version changes that).
+ */
+function checkedDispatcher(resolveAddresses: ResolveAddresses): unknown {
+  void Response;
+  const agent = (globalThis as unknown as Record<symbol, { constructor: new (options: unknown) => unknown } | undefined>)[Symbol.for("undici.globalDispatcher.1")];
+  if (!agent) return undefined;
+  const checkedLookup: LookupFunction = (host, options, callback) => {
+    publicAddresses(host, host, resolveAddresses).then(
+      (addresses) => {
+        const found = addresses.map(({ address }) => ({ address, family: isIP(address) }));
+        if (options.all) callback(null, found);
+        else callback(null, found[0]!.address, found[0]!.family);
+      },
+      (error: Error) => callback(error, "", 0),
+    );
+  };
+  return new agent.constructor({ connect: { lookup: checkedLookup } });
+}
+
+let sharedDispatcher: unknown;
 
 /**
  * The single outbound HTTP entry point for operator- and chain-supplied URLs.
@@ -167,13 +194,16 @@ export async function safeFetch(
   opts?: { resolveAddresses?: ResolveAddresses; fetchImpl?: typeof fetch },
 ): Promise<Response> {
   const fetchImpl = opts?.fetchImpl ?? fetch;
+  const dispatcher = opts?.fetchImpl ? undefined
+    : opts?.resolveAddresses ? checkedDispatcher(opts.resolveAddresses) : (sharedDispatcher ??= checkedDispatcher(defaultResolve));
   let url = assertPublicHttp(rawUrl);
   let requestInit = init;
   const visited = new Set([redirectKey(url)]);
 
   for (let redirects = 0; ; redirects++) {
     await assertResolvesPublic(url, opts?.resolveAddresses);
-    const response = await fetchImpl(url, { ...requestInit, redirect: "manual" });
+    const response = await fetchImpl(url, { ...requestInit, redirect: "manual", ...(dispatcher ? { dispatcher } : {}) } as RequestInit)
+      .catch((error: unknown) => { throw error instanceof Error && error.cause instanceof UnsafeUrlError ? error.cause : error; });
     if (![301, 302, 303, 307, 308].includes(response.status)) return response;
 
     const location = response.headers.get("location");

@@ -413,6 +413,17 @@ test("Elysium OVRA virtual-airdrop token is a blocked contract, a same-name toke
   assert.ok(SCAM_RULES_VERSION >= 41);
 });
 
+test("a Cosmos token without an official price is judged by its name, like any other", () => {
+  assert.ok(SCAM_RULES_VERSION >= 43);
+  const ibc = "ibc/" + "A".repeat(64), factory = "factory/osmo1abc/ualloy";
+  assert.notEqual(detectScam("CLAIM", "Claim airdrop at free-atom.xyz", 5, null, ibc).level, "clean");
+  assert.notEqual(detectScam("CLAIM", "Claim airdrop at free-atom.xyz", 5, null, factory).level, "clean");
+  // The engine prices official vouchers only; an ordinary name stays clean, whatever its supply or length.
+  assert.equal(detectScam("ATOM", "Cosmos Hub", 5, 4, ibc).level, "clean");
+  assert.equal(detectScam("STARS", "Stargaze", 5_000_000, null, ibc).level, "clean");
+  assert.equal(detectScam("ALLOY", "Alloyed coin network", 5_000_000, null, factory).level, "clean");
+});
+
 test("a well-known ticker does not hide a confirmed honeypot", () => {
   assert.ok(SCAM_RULES_VERSION >= 42);
   const fake = "0x00000000000000000000000000000000000000f1";

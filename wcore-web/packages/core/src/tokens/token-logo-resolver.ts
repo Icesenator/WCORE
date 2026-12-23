@@ -1,4 +1,6 @@
 import type { CacheStore } from "../cache/index.js";
+import { getChain } from "../chains/index.js";
+import { isListedToken } from "./discovery.js";
 import { getSpothqLogoUrl, getSymbolLogoUrl, getTrustWalletLogoUrl } from "./token-logos.js";
 
 const BLOCKED_LOGO_HOSTS = new Set(["coin-images.coingecko.com"]);
@@ -77,7 +79,7 @@ export async function resolveTokenLogoAsync(params: TokenLogoResolverParams): Pr
     return blockscout;
   }
 
-  const dex = await fetchDexScreenerLogo(contract, fetchImpl);
+  const dex = await fetchDexScreenerLogo(chainKey, contract, fetchImpl);
   if (dex) {
     if (cache && key) cache.set(key, dex, POSITIVE_TTL_MS).catch(() => {});
     return dex;
@@ -88,6 +90,8 @@ export async function resolveTokenLogoAsync(params: TokenLogoResolverParams): Pr
 }
 
 function fallbackLogo(symbol: string, chainKey?: string, contract?: string): string | undefined {
+  // Any contract can take a well-known symbol: its logo goes to the contracts of our lists only.
+  if (contract && !isListedToken(chainKey, contract)) return getTrustWalletLogoUrl(chainKey, contract);
   return getSymbolLogoUrl(symbol) ?? getTrustWalletLogoUrl(chainKey, contract) ?? getSpothqLogoUrl(symbol);
 }
 
@@ -105,13 +109,17 @@ async function fetchBlockscoutLogo(chainKey: string | undefined, contract: strin
   }
 }
 
-async function fetchDexScreenerLogo(contract: string | undefined, fetchImpl: typeof fetch): Promise<string | undefined> {
-  if (!contract) return undefined;
+async function fetchDexScreenerLogo(chainKey: string | undefined, contract: string | undefined, fetchImpl: typeof fetch): Promise<string | undefined> {
+  const chain = chainKey ? getChain(chainKey) : undefined;
+  const slug = chain?.CHAIN?.DEX_SLUG;
+  if (!contract || !slug) return undefined;
   try {
     const resp = await fetchImpl(`https://api.dexscreener.com/latest/dex/tokens/${contract.toLowerCase()}`);
     if (!resp.ok) return undefined;
-    const data = await resp.json() as { pairs?: Array<{ info?: { imageUrl?: unknown } }> };
-    const image = data.pairs?.find((pair) => isUsableLogoUrl(pair.info?.imageUrl))?.info?.imageUrl;
+    const data = await resp.json() as { pairs?: Array<{ chainId?: string; baseToken?: { address?: string }; info?: { imageUrl?: unknown } }> };
+    // Anyone can open a pool: the picture is the base token's, on the chain of the pool.
+    const image = data.pairs?.find((pair) => pair.chainId === slug && pair.baseToken?.address?.toLowerCase() === contract.toLowerCase()
+      && isUsableLogoUrl(pair.info?.imageUrl))?.info?.imageUrl;
     return isUsableLogoUrl(image) ? image : undefined;
   } catch {
     return undefined;

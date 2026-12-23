@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
 import { TEST_JWT_SECRET as JWT_SECRET } from "../test-secret.js";
 import { app, prisma, sharedCache } from "../server.js";
-import { CEX_SYNC_LOCK_TTL_MS, cexSyncLockKey } from "./cex.js";
+import { CEX_SYNC_LOCK_TTL_MS, cexSyncLockKey, cexSyncPauseKey } from "./cex.js";
 
 const OWNER = "0x3700000000000000000000000000000000000003";
 
@@ -44,6 +44,34 @@ describe("CEX sync: one at a time per account", () => {
       assert.equal(await sharedCache.get(cexSyncLockKey(account.id)), "running", "the lock of the running sync is left alone");
     } finally {
       await sharedCache.delete(cexSyncLockKey(account.id));
+    }
+  });
+
+  test("an account just synced, or just refused by its exchange, is not asked again at once", async () => {
+    const { user } = await freshAccount();
+    const created = await app.inject({ method: "POST", url: "/api/cex/accounts", headers: authHeader(user.id), payload: { provider: "bitpanda", apiKey: "test-api-key-0000" } });
+    const id = (JSON.parse(created.payload) as { account: { id: string } }).account.id;
+    const pause = cexSyncPauseKey(user.id, "bitpanda");
+    const originalFetch = globalThis.fetch;
+    let calls = 0, up = false;
+    globalThis.fetch = (async () => { calls++; return up ? new Response(JSON.stringify({ data: [] })) : new Response("no", { status: 401 }); }) as typeof fetch;
+    const sync = () => app.inject({ method: "POST", url: `/api/cex/accounts/${id}/sync`, headers: authHeader(user.id) });
+    try {
+      assert.equal((await sync()).statusCode, 502);
+      const asked = calls;
+      const again = await sync();
+      assert.deepEqual([again.statusCode, JSON.parse(again.payload)], [429, { error: "sync_failed", message: "sync_too_soon" }]);
+      assert.equal(calls, asked, "the exchange is not called during the pause");
+      await sharedCache.delete(pause);
+      up = true;
+      assert.equal((await sync()).statusCode, 200);
+      const done = calls;
+      const quiet = await sync();
+      assert.deepEqual([quiet.statusCode, JSON.parse(quiet.payload)], [200, { ok: true, rows: 0, totalEur: 0 }], "the fresh result is given again");
+      assert.equal(calls, done);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await sharedCache.delete(pause);
     }
   });
 
@@ -87,6 +115,7 @@ describe("CEX sync: one at a time per account", () => {
         }
         return new Response(JSON.stringify({ data: [] }), { status: 200 });
       }) as typeof fetch;
+      await sharedCache.delete(cexSyncPauseKey(user.id, "bitpanda"));
       try {
         const res = await app.inject({ method: "POST", url: `/api/cex/accounts/${id}/sync`, headers: authHeader(user.id) });
         assert.equal(res.statusCode, answer === 200 ? 409 : 502, res.payload.slice(0, 200));
@@ -104,6 +133,7 @@ describe("CEX sync: one at a time per account", () => {
     const res = await app.inject({ method: "POST", url: `/api/cex/accounts/${account.id}/sync`, headers: authHeader(user.id) });
     assert.equal(res.statusCode, 502, res.payload.slice(0, 200));
     assert.equal(await sharedCache.get(cexSyncLockKey(account.id)), undefined);
+    await sharedCache.delete(cexSyncPauseKey(user.id, account.provider));
     const again = await app.inject({ method: "POST", url: `/api/cex/accounts/${account.id}/sync`, headers: authHeader(user.id) });
     assert.equal(again.statusCode, 502, "a new sync may start once the previous one is over");
   });

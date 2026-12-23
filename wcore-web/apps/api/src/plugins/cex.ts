@@ -161,7 +161,7 @@ async function fetchBinanceRows(creds: BinanceCredentials): Promise<RawCexRow[]>
   const url = `${getCexRelayUrl("binance")}/binance/account`;
   const data = await fetchJson(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-relay-token": relayToken },
     body: JSON.stringify({ token: relayToken, apiKey: creds.apiKey, apiSecret: creds.apiSecret }),
   }) as RelayBuckets & { ok?: boolean; error?: string };
   if (!data?.ok) throw new Error(`Relay error: ${String(data?.error ?? "unknown").slice(0, 300)}`);
@@ -174,7 +174,7 @@ async function fetchBybitRows(creds: BybitCredentials): Promise<RawCexRow[]> {
   const url = `${getCexRelayUrl("bybit")}/bybit/account`;
   const data = await fetchJson(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-relay-token": relayToken },
     body: JSON.stringify({ token: relayToken, apiKey: creds.apiKey, apiSecret: creds.apiSecret }),
   }) as BybitBuckets & { ok?: boolean; error?: string };
   if (!data?.ok) throw new Error(`Bybit relay error: ${String(data?.error ?? "unknown").slice(0, 300)}`);
@@ -187,7 +187,7 @@ async function fetchCoinbaseRows(creds: CoinbaseCredentials): Promise<RawCexRow[
   const url = `${getCexRelayUrl("coinbase")}/coinbase/account`;
   const data = await fetchJson(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-relay-token": relayToken },
     body: JSON.stringify({ token: relayToken, apiKey: creds.apiKey, apiSecret: creds.apiSecret }),
   }) as CoinbaseBuckets & { ok?: boolean; error?: string };
   if (!data?.ok) throw new Error(`Coinbase relay error: ${String(data?.error ?? "unknown").slice(0, 300)}`);
@@ -200,7 +200,7 @@ async function fetchOkxRows(creds: OkxCredentials): Promise<RawCexRow[]> {
   const url = `${getCexRelayUrl("okx")}/okx/account`;
   const data = await fetchJson(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-relay-token": relayToken },
     body: JSON.stringify({ token: relayToken, apiKey: creds.apiKey, apiSecret: creds.apiSecret, apiPassphrase: creds.apiPassphrase }),
   }) as OkxBuckets & { ok?: boolean; error?: string };
   if (!data?.ok) throw new Error(`OKX relay error: ${String(data?.error ?? "unknown").slice(0, 300)}`);
@@ -496,6 +496,13 @@ export function describeCexSyncFailure(raw: string): string {
  */
 export const CEX_SYNC_LOCK_TTL_MS = 3 * 60_000;
 export const cexSyncLockKey = (accountId: string) => `cex_sync:${accountId}`;
+/**
+ * Exchanges and the relay see one address for every user: after an attempt, the same user does not
+ * reach the same exchange again for this long, whatever the attempt gave. The key is not the
+ * account's, so deleting and creating it again changes nothing.
+ */
+const CEX_SYNC_PAUSE_MS = 20_000;
+export const cexSyncPauseKey = (userId: string, provider: string) => `cex_sync_pause:${userId}:${provider}`;
 
 export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
   const { prisma } = deps;
@@ -632,6 +639,12 @@ export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
     // plus ; le seul chemin est /api/gsheet/kraken/balances, a la demande du classeur.
     // Aucune ecriture du compte : son dernier etat reste lisible.
     if (account.provider === "kraken") return reply.code(409).send({ error: "sync_failed", message: "kraken_sync_via_gsheet_only" });
+    const pauseKey = cexSyncPauseKey(account.userId, account.provider);
+    if (await syncLocks.get(pauseKey)) {
+      if (account.lastSyncStatus !== "ok") return reply.code(429).send({ error: "sync_failed", message: "sync_too_soon" });
+      const kept = await prisma.cexHolding.findMany({ where: { accountId: account.id }, select: { valueEur: true } });
+      return { ok: true, rows: kept.length, totalEur: kept.reduce((sum, h) => sum + (h.valueEur ?? 0), 0) };
+    }
     const syncLock = cexSyncLockKey(account.id);
     const owner = randomBytes(16).toString("hex");
     if (!(await syncLocks.add(syncLock, owner, CEX_SYNC_LOCK_TTL_MS))) {
@@ -641,6 +654,7 @@ export async function cexPlugin(app: FastifyInstance, deps: CexPluginDeps) {
     // Read under the lock: the fence below refuses to overwrite a sync committed after this point.
     let fence: Date | null = account.lastSyncAt;
     try {
+      await syncLocks.set(pauseKey, true, CEX_SYNC_PAUSE_MS);
       fence = (await prisma.cexAccount.findUnique({ where: { id }, select: { lastSyncAt: true } }))?.lastSyncAt ?? null;
       const rows = account.provider === "binance"
         ? await fetchBinanceRows(decryptJson<BinanceCredentials>(account.encryptedCredentials))

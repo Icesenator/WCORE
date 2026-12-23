@@ -15,6 +15,8 @@ import {
 } from "./scan-utils.js";
 import { listenerCount } from "node:events";
 import { detectScam, type WalletAssets } from "@wcore/core";
+import { buildChainScan } from "../server-helpers.js";
+import { applyDeFiPositionMirrorsToWalletAssets } from "./gsheet.js";
 import type { ChainScan } from "@wcore/shared";
 
 // Minimal in-memory cache for tests
@@ -198,6 +200,17 @@ describe("calcCleanChainValue", () => {
   it("never returns negative", () => {
     const chain = makeChainScan({ native, totals: { valueEur: 1000, tokenCount: 1, pricedCount: 1 }, tokens: [{ contract: "0x1", symbol: "SCAM", name: "Scam", decimals: 18, balance: 1000, priceEur: 1, priceSource: "pricing-cascade", valueEur: 1000, flags: [] }] as any[] });
     assert.equal(calcCleanChainValue(chain, mockDetectScam as any), 0);
+  });
+  it("removes a suspicious row, and it alone, from a total built with a coin, a DeFi position and a debt", () => {
+    const row = (symbol: string, valueEur: number, extra: object = {}) => ({ contract: `0x${symbol}`, symbol, name: symbol, balance: 1, decimals: 18, priceEur: Math.abs(valueEur), valueEur, ...extra });
+    const defi = { protocol: "aave-v3", type: "supply" };
+    const assets = { chain: "BASE", chainName: "Base", native: { symbol: "ETH", balance: 1, priceEur: 1000.11, valueEur: 1000.11 }, errors: [], scanMs: 1,
+      tokens: [row("USDC", 100.22), row("aUSDC", 50.33, { defi }), row("vDebt", -20.44, { defi }), row("SCAM", 900.55)], totalValueEur: 0 } as unknown as WalletAssets;
+    // The total is the one the scan makes: the step on DeFi positions, then the answer.
+    const chain = buildChainScan("BASE", applyDeFiPositionMirrorsToWalletAssets("BASE", "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", assets));
+    assert.deepEqual(chain.tokens.map((t) => t.flags.includes("DEFI")), [false, true, true, false]);
+    assert.equal(chain.totals.valueEur, 2030.77);
+    assert.equal(calcCleanChainValue(chain, mockDetectScam as any), 1130.22);
   });
   it("preserves a legitimate net DeFi debt", () => {
     const chain = makeChainScan({

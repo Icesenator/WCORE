@@ -647,6 +647,71 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     lastVerifiedAt: "2026-12-23T07:47:53Z",
   },
   {
+    chainKey: "constellation",
+    chainId: "main2",
+    name: "Constellation",
+    status: "WINDING_DOWN",
+    // 2026-12-23 : annonce officielle du 17/12/2026 lue en entier. Le reseau (Hypergraph) s'arrete le 17/01/2027 a 00:00 UTC ; le bridge
+    // officiel reste ouvert un an comme portail de reclamation sur Base (« Claims close permanently on January 17, 2028 », sans heure).
+    // PLANNED : le portail ouvre a l'arret, la fiche est a relire ce jour-la. Reseau non suivi par WCORE et sans numero EVM : « main2 »
+    // est son identifiant dans le portefeuille officiel Stargazer (source/constants/index.ts), dont le chainId 1 est deja celui d'Ethereum.
+    deadlines: [
+      { kind: "NETWORK_SHUTDOWN", at: "2027-01-17T00:00:00Z", sourceIds: ["constellation-shutdown"] },
+      { kind: "CLAIM_END", at: "2028-01-17T00:00:00Z", sourceIds: ["constellation-shutdown"], approximate: true },
+    ],
+    sources: {
+      "constellation-shutdown": { url: "https://constellationnetwork.io/blog/hypergraph-shutdown-move-to-base/", publisher: "Constellation (blog officiel, 17/12/2026)", publisherEn: "Constellation (official blog, 2026-12-17)", official: true, retrievedAt: "2026-12-23T09:11:00Z" },
+    },
+    recoveryAfterShutdown: "PLANNED",
+    recoveryNote: "DAG, DOR, USDC.dag et UP : à envoyer vers Base par le bridge officiel avant l'arrêt du 17/01/2027 à 00:00 UTC. Ce qui restera se réclamera sur Base par ce même bridge, avec le même portefeuille, jusqu'au 17/01/2028, d'après l'annonce. Jetons sur une plateforme : les retirer d'abord vers son propre portefeuille. L'annonce ne dit rien des autres jetons du réseau.",
+    recoveryNoteEn: "DAG, DOR, USDC.dag and UP: send them to Base through the official bridge before the shutdown of 2027-01-17 at 00:00 UTC. Whatever is left will be claimable on Base through the same bridge, with the same wallet, until 2028-01-17, according to the announcement. Tokens on an exchange: withdraw them to your own wallet first. The announcement does not mention the network's other tokens.",
+    lastVerifiedAt: "2026-12-23T09:11:00Z",
+  },
+  {
+    chainKey: "acala",
+    chainId: 787,
+    name: "Acala",
+    status: "WINDING_DOWN",
+    // 2026-12-23 : referendum 195 (execute le 14/11/2026) et guide de retrait officiel lus en entier. « The exit window runs until Feb 10,
+    // 2027, and Acala then stops producing blocks », « unbounding LDOT before Jan 12, 2027 », sans heure : debut de journee UTC retenu.
+    // LDOT verrouille pour un validateur : avant le 16/12/2026 d'apres le referendum (le guide ecrit 2027, apres l'arret : coquille).
+    // UNKNOWN : « we will do our best to return remaining external assets [...] though not every asset can be returned » n'est ni une
+    // reclamation ouverte, ni une procedure a suivre. 787 = eth_chainId lu sur le noeud officiel (EVM+). Reseau non suivi par WCORE.
+    deadlines: [
+      { kind: "UNSTAKE_LAST", at: "2027-01-12T00:00:00Z", sourceIds: ["acala-withdrawal-guide", "acala-referendum"], assets: ["LDOT"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-02-10T00:00:00Z", sourceIds: ["acala-withdrawal-guide", "acala-referendum"], approximate: true },
+    ],
+    sources: {
+      "acala-withdrawal-guide": { url: "https://wiki.acala.network/withdrawal-guide", publisher: "Acala (wiki officiel, guide de retrait)", publisherEn: "Acala (official wiki, withdrawal guide)", official: true, retrievedAt: "2026-12-23T09:11:00Z" },
+      "acala-referendum": { url: "https://acala.subsquare.io/democracy/referenda/195", publisher: "Acala (référendum 195, adopté)", publisherEn: "Acala (referendum 195, passed)", official: true, retrievedAt: "2026-12-23T09:11:00Z" },
+    },
+    recoveryAfterShutdown: "UNKNOWN",
+    recoveryNote: "DOT, USDC, USDT et autres jetons venus d'ailleurs : à sortir avant le 10/02/2027. À l'arrêt, l'équipe dit qu'elle fera de son mieux pour rendre ce qui reste sur le même compte de Polkadot Asset Hub, mais que tout ne pourra pas l'être. LDOT : demander le déblocage avant le 12/01/2027 (28 jours d'attente) ; verrouillé pour un validateur précis, il fallait le faire avant le 16/12/2026. ACA ne peut pas être retiré : il reste sur Acala.",
+    recoveryNoteEn: "DOT, USDC, USDT and other tokens that came from elsewhere: move them out before 2027-02-10. At the shutdown, the team says it will do its best to return what is left to the same account on Polkadot Asset Hub, but that not every asset can be returned. LDOT: request the unbonding before 2027-01-12 (28-day wait); when locked for a specific validator, this had to be done before 2026-12-16. ACA cannot be withdrawn: it stays on Acala.",
+    lastVerifiedAt: "2026-12-23T09:11:00Z",
+  },
+  {
+    chainKey: "karura",
+    chainId: 686,
+    name: "Karura",
+    status: "WINDING_DOWN",
+    // 2026-12-23 : referendum 137 (execute) et guide de retrait officiel, commun avec Acala, lus en entier. « The exit window runs until Feb
+    // 10, 2027, and Karura then stops producing blocks », « LKSM holders shall unbond before Feb 2, 2027 », sans heure : debut de
+    // journee UTC retenu. UNKNOWN : meme retour « au mieux » que pour Acala. 686 = eth_chainId lu sur le noeud officiel (EVM+).
+    deadlines: [
+      { kind: "UNSTAKE_LAST", at: "2027-02-02T00:00:00Z", sourceIds: ["karura-withdrawal-guide", "karura-referendum"], assets: ["LKSM"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-02-10T00:00:00Z", sourceIds: ["karura-withdrawal-guide", "karura-referendum"], approximate: true },
+    ],
+    sources: {
+      "karura-withdrawal-guide": { url: "https://wiki.acala.network/withdrawal-guide", publisher: "Acala (wiki officiel, guide de retrait)", publisherEn: "Acala (official wiki, withdrawal guide)", official: true, retrievedAt: "2026-12-23T09:11:00Z" },
+      "karura-referendum": { url: "https://karura.subsquare.io/democracy/referenda/137", publisher: "Karura (référendum 137, adopté)", publisherEn: "Karura (referendum 137, passed)", official: true, retrievedAt: "2026-12-23T09:11:00Z" },
+    },
+    recoveryAfterShutdown: "UNKNOWN",
+    recoveryNote: "KSM et autres jetons venus d'ailleurs : à sortir avant le 10/02/2027. À l'arrêt, l'équipe dit qu'elle fera de son mieux, en dernier recours, pour rendre ce qui reste sur le compte du détenteur de Kusama Asset Hub. LKSM : demander le déblocage avant le 02/02/2027 (7 jours d'attente). KAR ne peut pas être retiré : il reste sur Karura.",
+    recoveryNoteEn: "KSM and other tokens that came from elsewhere: move them out before 2027-02-10. At the shutdown, the team says it will do its best, as a last resort, to return what is left to the holder's account on Kusama Asset Hub. LKSM: request the unbonding before 2027-02-02 (7-day wait). KAR cannot be withdrawn: it stays on Karura.",
+    lastVerifiedAt: "2026-12-23T09:11:00Z",
+  },
+  {
     chainKey: "fantom",
     chainId: 250,
     name: "Fantom Opera",

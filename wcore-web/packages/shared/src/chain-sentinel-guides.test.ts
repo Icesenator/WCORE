@@ -33,6 +33,16 @@ describe("guides de recuperation", () => {
     expect(g.eligibility!.some((i) => /Safe, PlunderSwap, WZIL/.test(i.fr) && /case by case/.test(i.en))).toBe(true);
   });
 
+  it("Constellation, Acala et Karura : le guide mene a l'outil officiel et dit ce qui ne sort pas", () => {
+    const urls = (key: string) => { const g = RECOVERY_GUIDES[key]!; return g.links.map((l) => g.sources[l.sourceId]!.url); };
+    expect(urls("constellation")).toContain("https://bridge.constellationnetwork.io/");
+    expect(RECOVERY_GUIDES.constellation!.opensAt).toMatchObject({ at: "2027-01-17T00:00:00Z" });
+    for (const [key, coin] of [["acala", "ACA"], ["karura", "KAR"]] as const) {
+      expect(urls(key)).toContain("https://wiki.acala.network/withdrawal-guide");
+      expect(RECOVERY_GUIDES[key]!.eligibility!.some((i) => i.fr.includes(`${coin} ne peut pas être retiré`) && i.en.includes(`${coin} cannot be withdrawn`))).toBe(true);
+    }
+  });
+
   it("une fiche dont l'etat de recuperation a change ne recoit pas le guide perime", () => {
     const lisk = VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "lisk")!;
     expect(recoveryGuideFor({ ...lisk, recoveryAfterShutdown: "AVAILABLE" })).toBeNull();

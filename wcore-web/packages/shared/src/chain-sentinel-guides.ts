@@ -37,6 +37,7 @@ const READ_20261220 = "2026-12-20T13:45:00Z"; // Abstract : hub relu en mode lim
 const READ_20261223 = "2026-12-23T03:50:00Z"; // BOB et Stride
 const READ_GRAVITY = "2026-12-23T05:45:00Z"; // portail de reclamation ouvert
 const READ_ECLIPSE = "2026-12-23T07:47:53Z"; // avis de fermeture
+const READ_2027 = "2026-12-23T09:11:00Z"; // Constellation, Acala et Karura : fermetures de janvier et fevrier 2027
 const READ_ZILLIQA = "2026-12-23T06:45:00Z"; // reseau gele, reclamation pas encore ouverte
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
@@ -255,6 +256,86 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
       notice: { url: "https://docs.eclipse.xyz/eclipse-mainnet-winddown-notice", publisher: "Eclipse (documentation officielle, avis de fermeture)", publisherEn: "Eclipse (official documentation, winddown notice)", official: true, retrievedAt: READ_ECLIPSE },
     },
     verifiedAt: READ_ECLIPSE,
+  },
+  constellation: {
+    appliesWhen: "PLANNED",
+    links: [
+      { sourceId: "bridge", labelFr: "Bridge officiel vers Base, futur portail de réclamation", labelEn: "Official bridge to Base, future claim portal" },
+      { sourceId: "announcement", labelFr: "Annonce officielle (dates et contrats sur Base)", labelEn: "Official announcement (dates and Base contracts)" },
+    ],
+    steps: [
+      { fr: "DAG, DOR, USDC.dag et UP dans son propre portefeuille : les envoyer vers Base sur bridge.constellationnetwork.io avant le 17 janvier 2027 à 00:00 UTC.", en: "DAG, DOR, USDC.dag and UP in your own wallet: send them to Base at bridge.constellationnetwork.io before 17 January 2027 at 00:00 UTC.", sourceIds: ["announcement", "bridge"] },
+      { fr: "Staking délégué : retirer d'abord ses positions. L'attente de 21 jours est supprimée, le déblocage est immédiat.", en: "Delegated staking: withdraw your positions first. The 21-day wait has been removed, unlocking is immediate.", sourceIds: ["announcement"] },
+      { fr: "Jetons sur une plateforme : les retirer vers son propre portefeuille, puis les envoyer vers Base.", en: "Tokens on an exchange: withdraw them to your own wallet, then send them to Base.", sourceIds: ["announcement"] },
+      { fr: "Après l'arrêt : le solde restant se réclamerait sur Base par le même bridge, en signant un message avec le même portefeuille, jusqu'au 17 janvier 2028.", en: "After the shutdown: the remaining balance would be claimable on Base through the same bridge, by signing a message with the same wallet, until 17 January 2028.", sourceIds: ["announcement"] },
+    ],
+    eligibility: [
+      { fr: "L'annonce cite DAG, DOR, USDC.dag et UP ; elle ne dit rien des autres jetons du réseau.", en: "The announcement covers DAG, DOR, USDC.dag and UP; it does not mention the network's other tokens.", sourceIds: ["announcement"] },
+      { fr: "DAG sur Ink : convertible vers Base par le même bridge, du 17 janvier 2027 au 17 janvier 2028.", en: "DAG on Ink: convertible to Base through the same bridge, from 17 January 2027 to 17 January 2028.", sourceIds: ["announcement"] },
+    ],
+    opensAt: { at: "2027-01-17T00:00:00Z", sourceIds: ["announcement"] },
+    feesAndRisks: [
+      { fr: "Il n'existe ni nouveau jeton ni échange de jetons : comparer le contrat reçu sur Base à celui de l'annonce.", en: "There is no new token and no token swap: compare the contract received on Base with the one in the announcement.", sourceIds: ["announcement"] },
+      { fr: "L'équipe n'écrit pas en privé et ne demande jamais la phrase secrète, qui ne se saisit sur aucun bridge.", en: "The team does not send private messages and never asks for your seed phrase, which must not be entered on any bridge.", sourceIds: ["announcement"] },
+    ],
+    sources: {
+      announcement: { url: "https://constellationnetwork.io/blog/hypergraph-shutdown-move-to-base/", publisher: "Constellation (blog officiel, 17/12/2026)", publisherEn: "Constellation (official blog, 2026-12-17)", official: true, retrievedAt: READ_2027 },
+      bridge: { url: "https://bridge.constellationnetwork.io/", publisher: "Constellation (bridge officiel, lié depuis l'annonce)", publisherEn: "Constellation (official bridge, linked from the announcement)", official: true, retrievedAt: READ_2027 },
+    },
+    verifiedAt: READ_2027,
+  },
+  acala: {
+    appliesWhen: "UNKNOWN",
+    links: [
+      { sourceId: "guide", labelFr: "Guide officiel de retrait, jeton par jeton", labelEn: "Official withdrawal guide, asset by asset" },
+      { sourceId: "app", labelFr: "Application officielle Acala", labelEn: "Official Acala app" },
+    ],
+    steps: [
+      { fr: "LDOT : demander le déblocage en DOT avant le 12 janvier 2027, car il prend 28 jours. Verrouillé pour un validateur précis, il en fallait 28 de plus : la date officielle, le 16 décembre 2026, est passée.", en: "LDOT: request the unbonding to DOT before 12 January 2027, as it takes 28 days. When locked for a specific validator, 28 more days were needed: the official date, 16 December 2026, has passed.", sourceIds: ["guide", "referendum"] },
+      { fr: "Positions sur Euphrates (farm.acala.network) et liquidités (tDOT et autres pools) : en sortir d'abord.", en: "Positions on Euphrates (farm.acala.network) and liquidity (tDOT and other pools): exit them first.", sourceIds: ["guide"] },
+      { fr: "lcDOT : le retirer en DOT sur farm.acala.network/withdraw, ou l'échanger sur Acala Swap.", en: "lcDOT: withdraw it to DOT at farm.acala.network/withdraw, or swap it on Acala Swap.", sourceIds: ["guide"] },
+      { fr: "DOT, USDC, USDT et autres jetons transférables : les envoyer vers Polkadot ou Polkadot Asset Hub avant le 10 février 2027.", en: "DOT, USDC, USDT and other bridgeable tokens: send them to Polkadot or Polkadot Asset Hub before 10 February 2027.", sourceIds: ["guide", "referendum"] },
+    ],
+    eligibility: [
+      { fr: "ACA ne peut pas être retiré : il reste sur Acala après l'arrêt.", en: "ACA cannot be withdrawn: it stays on Acala after the shutdown.", sourceIds: ["referendum"] },
+      { fr: "Ce qui restera à l'arrêt : l'équipe dit qu'elle fera de son mieux pour le rendre sur le même compte de Polkadot Asset Hub, mais que tout ne pourra pas l'être. Ne pas compter dessus.", en: "Whatever is left at the shutdown: the team says it will do its best to return it to the same account on Polkadot Asset Hub, but that not every asset can be returned. Do not rely on it.", sourceIds: ["referendum"] },
+    ],
+    feesAndRisks: [
+      { fr: "Les frais se paient en ACA : en garder un peu jusqu'au dernier transfert.", en: "Fees are paid in ACA: keep a little until the last transfer.", sourceIds: ["guide"] },
+      { fr: "N'utiliser que les liens des sites et comptes officiels : l'équipe n'écrit jamais la première et ne demande jamais la phrase secrète.", en: "Use only links from the official sites and accounts: the team never messages first and never asks for your seed phrase.", sourceIds: ["guide"] },
+    ],
+    sources: {
+      guide: { url: "https://wiki.acala.network/withdrawal-guide", publisher: "Acala (wiki officiel, guide de retrait)", publisherEn: "Acala (official wiki, withdrawal guide)", official: true, retrievedAt: READ_2027 },
+      app: { url: "https://apps.acala.network/", publisher: "Acala (application officielle, liée depuis le guide)", publisherEn: "Acala (official app, linked from the guide)", official: true, retrievedAt: READ_2027 },
+      referendum: { url: "https://acala.subsquare.io/democracy/referenda/195", publisher: "Acala (référendum 195, adopté)", publisherEn: "Acala (referendum 195, passed)", official: true, retrievedAt: READ_2027 },
+    },
+    verifiedAt: READ_2027,
+  },
+  karura: {
+    appliesWhen: "UNKNOWN",
+    links: [
+      { sourceId: "guide", labelFr: "Guide officiel de retrait, jeton par jeton", labelEn: "Official withdrawal guide, asset by asset" },
+      { sourceId: "app", labelFr: "Application officielle Karura", labelEn: "Official Karura app" },
+    ],
+    steps: [
+      { fr: "LKSM : demander le déblocage en KSM avant le 2 février 2027, car il prend 7 jours.", en: "LKSM: request the unbonding to KSM before 2 February 2027, as it takes 7 days.", sourceIds: ["guide", "referendum"] },
+      { fr: "Liquidités (tKSM et autres pools) : les retirer d'abord.", en: "Liquidity (tKSM and other pools): withdraw it first.", sourceIds: ["guide"] },
+      { fr: "KSM et autres jetons transférables : les envoyer vers Kusama ou Kusama Asset Hub avant le 10 février 2027.", en: "KSM and other bridgeable tokens: send them to Kusama or Kusama Asset Hub before 10 February 2027.", sourceIds: ["guide", "referendum"] },
+    ],
+    eligibility: [
+      { fr: "KAR ne peut pas être retiré : il reste sur Karura après l'arrêt.", en: "KAR cannot be withdrawn: it stays on Karura after the shutdown.", sourceIds: ["referendum"] },
+      { fr: "Ce qui restera à l'arrêt : l'équipe dit qu'elle fera de son mieux, en dernier recours, pour le rendre sur le compte du détenteur de Kusama Asset Hub. Ne pas compter dessus.", en: "Whatever is left at the shutdown: the team says it will do its best, as a last resort, to return it to the holder's account on Kusama Asset Hub. Do not rely on it.", sourceIds: ["referendum"] },
+    ],
+    feesAndRisks: [
+      { fr: "Les frais se paient en KAR : en garder un peu jusqu'au dernier transfert.", en: "Fees are paid in KAR: keep a little until the last transfer.", sourceIds: ["guide"] },
+      { fr: "N'utiliser que les liens des sites et comptes officiels : l'équipe n'écrit jamais la première et ne demande jamais la phrase secrète.", en: "Use only links from the official sites and accounts: the team never messages first and never asks for your seed phrase.", sourceIds: ["guide"] },
+    ],
+    sources: {
+      guide: { url: "https://wiki.acala.network/withdrawal-guide", publisher: "Acala (wiki officiel, guide de retrait)", publisherEn: "Acala (official wiki, withdrawal guide)", official: true, retrievedAt: READ_2027 },
+      app: { url: "https://apps.karura.network/", publisher: "Karura (application officielle, liée depuis le guide)", publisherEn: "Karura (official app, linked from the guide)", official: true, retrievedAt: READ_2027 },
+      referendum: { url: "https://karura.subsquare.io/democracy/referenda/137", publisher: "Karura (référendum 137, adopté)", publisherEn: "Karura (referendum 137, passed)", official: true, retrievedAt: READ_2027 },
+    },
+    verifiedAt: READ_2027,
   },
   bob: {
     appliesWhen: "PLANNED",

@@ -859,6 +859,41 @@ test("a page that cannot be read fails the whole read, which is never presented 
   assert.equal(result.native.balance, 7, "the last known balances are used, as for any failed read");
 });
 
+test("a list is read from one node: when another takes over, it starts again there", async () => {
+  const [first, second] = getChain("COSMOS_HUB")!.API!.REST_URLS!;
+  const lists = {
+    // Stops answering after its first page.
+    [first!]: pagedNode([[{ denom: "factory/cosmos1spam/first", amount: "1" }], []], { failAt: 1 }),
+    [second!]: pagedNode([[{ denom: "ibc/14F9BC3E44B8A9C1BE1FB08980FAB87034C9905EF17CF2F5008FC085218811CC", amount: "2000000" }], [{ denom: "uatom", amount: "5000000" }]]),
+  };
+  const fetchImpl = async (url: string) => {
+    const node = Object.keys(lists).find((base) => url.startsWith(base));
+    return node ? (lists[node]!.fetchImpl as unknown as typeof fetch)(url) : ({ ok: false, status: 503, json: async () => ({}) } as Response);
+  };
+  const cache = new MemoryCacheStore();
+
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: fetchImpl as never, sources: NO_PRICE_SOURCES, fxRate: 1, cache });
+
+  assert.equal(result.native.balance, 5);
+  assert.equal(lists[second!]!.reads(), 3, "the page that was missing, then the whole list");
+  assert.deepEqual((await cache.get<Array<{ denom: string }>>(`bal:cosmos_hub:${OWNER}`))?.map((b) => b.denom), [
+    "ibc/14F9BC3E44B8A9C1BE1FB08980FAB87034C9905EF17CF2F5008FC085218811CC",
+    "uatom",
+  ], "nothing of the first list is kept");
+});
+
+test("a page announced by the previous one and found empty is a failed read", async () => {
+  // Some addresses relay to several nodes, and the next page may come from one that knows nothing.
+  const node = pagedNode([SPAM, []]);
+  const cache = new MemoryCacheStore();
+  await cache.set(`bal:cosmos_hub:${OWNER}`, [{ denom: "uatom", amount: "7000000" }], 60_000);
+
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: node.fetchImpl, sources: NO_PRICE_SOURCES, fxRate: 1, cache });
+
+  assert.ok(result.errors.some((e) => e.startsWith("balances error:")), JSON.stringify(result.errors));
+  assert.equal(result.native.balance, 7);
+});
+
 test("a node that never ends its list is a failed read, after a bounded number of requests", async () => {
   const node = pagedNode([SPAM, SPAM], { endless: true });
 

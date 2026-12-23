@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getChain } from "./index.js";
-import { IBC_CHANNELS, findOfficialIbcVoucher } from "./ibc-channels.js";
+import { getChain } from "../chains/index.js";
+import { IBC_CHANNELS, findOfficialIbcVoucher } from "./cosmos-ibc-channels.js";
 
 const ATOM_ON_OSMOSIS = "ibc/27394FB092D2ECCD56123C74F36E4C1F926001CEADA9CA97EA622B25F41E5EB2";
 

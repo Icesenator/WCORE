@@ -1,5 +1,5 @@
 import { chainList, getChain } from "../chains/index.js";
-import { findOfficialIbcVoucher } from "../chains/ibc-channels.js";
+import { findOfficialIbcVoucher } from "./cosmos-ibc-channels.js";
 import { cacheKey } from "@wcore/shared";
 import { linkAbortSignal } from "../abort.js";
 import type { ChainConfig } from "../types.js";
@@ -175,7 +175,7 @@ export async function getCosmosWalletAssets(
   }
 
   const balancesStart = Date.now();
-  const balResult = await fetchCosmosBalances(fetchFn, restUrl, address, errors);
+  const balResult = await fetchCosmosBalances(fetchFn, () => answering, restUrl, address, errors);
   let balances = balResult.items;
   const balFailed = balResult.failed;
   /** The endpoints that did not give these balances: an empty answer needs another one to confirm it. */
@@ -343,26 +343,35 @@ function cosmosErrorEnvelope(json: unknown, fields: string[]): string | null {
 
 /** Unless told otherwise a node gives 100 denoms, by name: the native coin is often not among them. */
 const BALANCES_PAGE_SIZE = 1000;
-const BALANCES_MAX_PAGES = 20;
+const BALANCES_MAX_READS = 20;
 
 async function fetchCosmosBalances(
   fetchFn: typeof fetch,
+  answeringNode: () => number,
   restUrl: string,
   address: string,
   errors: string[],
 ): Promise<{ items: BankBalance[]; failed: boolean }> {
   try {
-    const items: BankBalance[] = [];
+    let items: BankBalance[] = [];
     let nextPage = "";
-    for (let page = 0; page < BALANCES_MAX_PAGES; page++) {
+    let node = 0;
+    for (let read = 0; read < BALANCES_MAX_READS; read++) {
       const url = `${restUrl}/cosmos/bank/v1beta1/balances/${encodeURIComponent(address)}?pagination.limit=${BALANCES_PAGE_SIZE}${nextPage}`;
       const res = await fetchFn(url, { headers: { accept: "application/json" } });
       if (!res.ok) {
         errors.push(`balances HTTP ${res.status}`);
         return { items: [], failed: true };
       }
+      if (nextPage && answeringNode() !== node) {
+        // Another node took over in the middle. Its list may not be the same one: read it from the start.
+        items = [];
+        nextPage = "";
+        continue;
+      }
+      node = answeringNode();
       const json = (await res.json()) as { balances?: Array<{ denom?: string; amount?: string }>; pagination?: { next_key?: string | null } };
-      const envelope = cosmosErrorEnvelope(json, ["balances"]);
+      const envelope = cosmosErrorEnvelope(json, ["balances"]) ?? (nextPage && json.balances?.length === 0 ? "announced page is empty" : null);
       if (envelope) {
         errors.push(`balances error: ${envelope}`);
         return { items: [], failed: true };

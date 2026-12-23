@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PricingToken } from "../pricing/types.js";
-import { getChain } from "./index.js";
+import { getChain } from "../chains/index.js";
 
 /**
  * Official ICS-20 channels of the Cosmos chains we read: chain -> channel on that chain -> home chain

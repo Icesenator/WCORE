@@ -199,3 +199,25 @@ test("getCompoundV3Tokens drops malformed cached cTokens before building extra a
   assert.deepEqual(wrseth.balanceSelectorExtraArgs, [CTOKEN_WRSETH_WORD]);
   assert.ok(result.errors.some((e) => e.includes("invalid cached cToken")));
 });
+
+test("getCompoundV3Tokens takes and keeps the collateral list two nodes give alike", async () => {
+  const cometKey = (d: string) => `${COMET_OPTIMISM_WETH}::${d.toLowerCase()}`;
+  const node = (asset: string, scale: bigint) => new Map([
+    [cometKey(NUM_ASSETS_SEL), "0x" + (1).toString(16).padStart(64, "0")],
+    [cometKey(GET_ASSET_INFO_SEL + "0".padStart(64, "0")), assetInfoHex(asset, scale)],
+    [`${asset}::${SYMBOL_SEL}`, symbolHex("wstETH")],
+  ]);
+  const good = node(CTOKEN_WSTETH, 10n ** 18n);
+  const nodes: Record<string, Map<string, string>> = { liar: node(CTOKEN_WSTETH, 1n), a: good, b: good };
+  const rpc = { ethCall: (endpoint: string, to: string, data: string) => mockRpc(nodes[endpoint]!).ethCall(endpoint, to, data) } as unknown as EvmRpc;
+  const writes: unknown[] = [];
+  const cache = { get: async () => undefined, set: async (_k: string, v: unknown) => { writes.push(v); } } as never;
+  const read = (endpoints: string[]) => getCompoundV3Tokens("OPTIMISM", "0xuser", rpc, endpoints, { marketAddresses: [COMET_OPTIMISM_WETH], cache });
+  const collateral = (r: Awaited<ReturnType<typeof read>>) => r.tokens.filter((t) => t.symbol === "Comp wstETH").map((t) => t.decimals);
+  assert.deepEqual(collateral(await read(["liar", "a", "b"])), [18]);
+  assert.equal(writes.length, 1);
+  const disputed = await read(["liar", "a"]);
+  assert.deepEqual(collateral(disputed), []);
+  assert.ok(disputed.errors.some((e) => e.includes("nodes disagree")));
+  assert.equal(writes.length, 1, "a disputed list is not kept");
+});

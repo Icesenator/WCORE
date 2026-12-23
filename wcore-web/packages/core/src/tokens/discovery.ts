@@ -18,6 +18,8 @@ export interface TokenDiscoveryContext {
   errors?: string[];
   cache?: CacheStore;
   cacheKey?: string;
+  /** Where the received contracts that could not be read wait for the next scans: their blocks are not read again. */
+  retry?: { cache: CacheStore; key: string };
 }
 
 export async function getKnownTokensForChain(chainKey: string): Promise<DiscoveredToken[]> {
@@ -37,6 +39,8 @@ export function forgetWrongKnownContracts(chainKey: string, cached: DiscoveredTo
 
 /** Same limit as the explorer's list. */
 const MAX_LOG_CONTRACTS = 500;
+const MAX_RETRIED_CONTRACTS = 100;
+const MAX_METADATA_TRIES = 3;
 
 export async function discoverTokensForWallet(
   _address: string,
@@ -105,7 +109,8 @@ export async function discoverTokensForWallet(
   // resolve in bounded groups so the burst stays comparable to the rest of the engine.
   const METADATA_CONCURRENCY = 10;
   const toResolve: string[] = [];
-  for (const contract of logs.contracts) {
+  const tries = (await context.retry?.cache.get<Record<string, number>>(context.retry.key).catch(() => undefined)) ?? {};
+  for (const contract of [...logs.contracts, ...Object.keys(tries)]) {
     if (contract === null || contract === undefined) continue;
     const key = String(contract).toLowerCase();
     if (seen.has(key)) continue;
@@ -119,13 +124,19 @@ export async function discoverTokensForWallet(
   const unread = toResolve.splice(MAX_LOG_CONTRACTS).length;
   if (unread > 0) context.errors?.push(`[DEGRADED] log discovery: ${unread} contracts left unread`);
 
+  const unresolved: Record<string, number> = {};
   for (let i = 0; i < toResolve.length; i += METADATA_CONCURRENCY) {
     const group = toResolve.slice(i, i + METADATA_CONCURRENCY);
     const metas = await Promise.all(group.map((key) => context.metadata!(key)));
-    for (const meta of metas) {
+    for (const [index, meta] of metas.entries()) {
       context.errors?.push(...meta.errors);
+      const tried = (tries[group[index]!] ?? 0) + 1;
       if (meta.token) tokens.push(meta.token);
+      else if (tried < MAX_METADATA_TRIES && Object.keys(unresolved).length < MAX_RETRIED_CONTRACTS) unresolved[group[index]!] = tried;
     }
+  }
+  if (context.retry && (Object.keys(tries).length > 0 || Object.keys(unresolved).length > 0)) {
+    await context.retry.cache.set(context.retry.key, unresolved, DISCOVERY_CACHE_TTL_MS).catch(() => {});
   }
 
   if (cache && cacheKey && unread === 0) {

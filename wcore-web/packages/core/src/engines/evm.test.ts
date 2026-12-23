@@ -2647,3 +2647,24 @@ test("registry tokens do not use broken spothq SVG logos for major assets", asyn
   assert.deepEqual(offenders, [], `registry tokens still using broken spothq SVG logos: ${offenders.join(", ")}`);
 });
 
+test("getEvmWalletsAssets: an added token of another chain takes no part in the grouped read", async () => {
+  const targets: string[] = [];
+  const word = "0x" + 0n.toString(16).padStart(64, "0");
+  const rpc = {
+    async blockNumber() { return 20_000_000; },
+    async getBalance() { return 1n; },
+    async call() { return word; },
+    async ethCall(_endpoint: string, to: string) { targets.push(to); return word; },
+    async batch() { return []; },
+  };
+  await getEvmWalletsAssets([WALLET_A], "base", {
+    dispatcher: mockDispatcherWithAttempts([{ endpoint: "https://rpc.example", ok: true }]) as never,
+    rpc: rpc as never,
+    tokenDiscovery: { async discoverTokensForWallet() { return []; } },
+    sources: { defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null }, dexscreener: { getTokenPriceUsd: async () => null }, geckoterminal: { getTokenPriceUsd: async () => null }, coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null }, jupiter: { getTokenPriceUsd: async () => null }, onchainV3: { getTokenPriceUsd: async () => null } },
+    sharedPriceCache: new MemoryPricingCache(),
+    fxRate: 1,
+    customTokens: ["JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", "0x1234"],
+  });
+  assert.deepEqual(targets.filter((to) => !/^0x[0-9a-f]{40}$/i.test(to)), []);
+});

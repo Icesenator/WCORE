@@ -150,24 +150,17 @@ test("discoverTokensFromExplorer does not fetch token logos on the hot path", as
   assert.equal(calls, 1, "only the Blockscout tokenlist request should run synchronously");
 });
 
-test("discoverTokensFromExplorer rejects oversized spam-heavy tokenlists", async () => {
+test("discoverTokensFromExplorer: spam sent to a wallet does not hide its tokens, and a list too long is cut and said so", async () => {
   process.env.BLOCKSCOUT_API_KEY = "test-key";
   process.env.BLOCKSCOUT_MAX_TOKENLIST = "2";
-
-  const fetchImpl = async (): Promise<Response> => new Response(JSON.stringify({
-    status: "1",
-    message: "OK",
-    result: [
-      { contractAddress: "0x1111111111111111111111111111111111111111", tokenSymbol: "AAA", tokenName: "A", tokenDecimal: "18" },
-      { contractAddress: "0x2222222222222222222222222222222222222222", tokenSymbol: "BBB", tokenName: "B", tokenDecimal: "18" },
-      { contractAddress: "0x3333333333333333333333333333333333333333", tokenSymbol: "CCC", tokenName: "C", tokenDecimal: "18" },
-    ],
-  }), { status: 200, headers: { "content-type": "application/json" } });
-
-  const result = await discoverTokensFromExplorer("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "BASE", fetchImpl as typeof fetch);
-
-  assert.equal(result.tokens.length, 0);
-  assert.ok(result.errors.some((e) => e.includes("explorer tokenlist too large for BASE")));
+  const row = (n: number, symbol: string, name: string) => ({ contractAddress: `0x${String(n).repeat(40)}`, tokenSymbol: symbol, tokenName: name, tokenDecimal: "18" });
+  const spam = [4, 5, 6].map((n) => row(n, "CLAIM", "Visit reward-site.com to claim"));
+  const read = async (result: object[]) => {
+    const answer = await discoverTokensFromExplorer("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "BASE", (async () => Response.json({ status: "1", message: "OK", result })) as typeof fetch);
+    return [answer.tokens.map((t) => t.symbol), answer.errors];
+  };
+  assert.deepEqual(await read([...spam, row(1, "AAA", "Alpha"), row(2, "BBB", "Beta")]), [["AAA", "BBB"], []]);
+  assert.deepEqual(await read([row(1, "AAA", "Alpha"), row(2, "BBB", "Beta"), row(3, "CCC", "Gamma")]), [["AAA", "BBB"], ["explorer tokenlist too large for BASE: 3"]]);
 });
 
 test("discoverTokensFromExplorer returns empty for unknown chain", async () => {

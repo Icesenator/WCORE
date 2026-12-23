@@ -8,6 +8,22 @@ interface MemoryEntry {
 export class MemoryCacheStore implements CacheStore {
   readonly backend = "memory" as const;
   private store = new Map<string, MemoryEntry>();
+  private sweptAt = 0;
+
+  constructor(private readonly maxEntries = 200_000) {}
+
+  /** Full: the expired entries go first (looked for once in 10 s), then the oldest. */
+  private write(key: string, entry: MemoryEntry): void {
+    if (!this.store.has(key) && this.store.size >= this.maxEntries) {
+      const now = Date.now();
+      if (now - this.sweptAt > 10_000) {
+        this.sweptAt = now;
+        for (const [k, e] of this.store) if (now > e.expiresAt) this.store.delete(k);
+      }
+      if (this.store.size >= this.maxEntries) this.store.delete(this.store.keys().next().value!);
+    }
+    this.store.set(key, entry);
+  }
 
   async get<T>(key: string): Promise<T | undefined> {
     const entry = this.store.get(key);
@@ -16,12 +32,12 @@ export class MemoryCacheStore implements CacheStore {
       this.store.delete(key);
       return undefined;
     }
-    return entry.value as T;
+    return structuredClone(entry.value) as T;
   }
 
   async set<T>(key: string, value: T, ttlMs?: number): Promise<void> {
     const expiresAt = ttlMs && ttlMs > 0 ? Date.now() + ttlMs : Number.POSITIVE_INFINITY;
-    this.store.set(key, { value, expiresAt });
+    this.write(key, { value: structuredClone(value), expiresAt });
   }
 
   async add<T>(key: string, value: T, ttlMs?: number): Promise<boolean> {
@@ -30,7 +46,7 @@ export class MemoryCacheStore implements CacheStore {
     const existing = this.store.get(key);
     if (existing && Date.now() <= existing.expiresAt) return false;
     const expiresAt = ttlMs && ttlMs > 0 ? Date.now() + ttlMs : Number.POSITIVE_INFINITY;
-    this.store.set(key, { value, expiresAt });
+    this.write(key, { value: structuredClone(value), expiresAt });
     return true;
   }
 
@@ -49,10 +65,10 @@ export class MemoryCacheStore implements CacheStore {
     if (entry && now <= entry.expiresAt) {
       // Fenêtre fixe : l'échéance posée à la création n'est pas repoussée.
       const next = (entry.value as number) + 1;
-      this.store.set(key, { value: next, expiresAt: entry.expiresAt });
+      this.write(key, { value: next, expiresAt: entry.expiresAt });
       return next;
     }
-    this.store.set(key, { value: 1, expiresAt: now + ttlSec * 1000 });
+    this.write(key, { value: 1, expiresAt: now + ttlSec * 1000 });
     return 1;
   }
 
@@ -63,7 +79,7 @@ export class MemoryCacheStore implements CacheStore {
     const active = entry && now <= entry.expiresAt ? entry : undefined;
     const current = active?.value === undefined ? 0 : active.value;
     if (!Number.isSafeInteger(current) || (current as number) < 0 || (current as number) + cost > limit) return false;
-    this.store.set(key, {
+    this.write(key, {
       value: (current as number) + cost,
       expiresAt: active?.expiresAt ?? now + ttlSec * 1000,
     });
@@ -79,7 +95,7 @@ export class MemoryCacheStore implements CacheStore {
         this.store.delete(key);
         return undefined;
       }
-      return entry.value as T;
+      return structuredClone(entry.value) as T;
     });
   }
 
@@ -87,7 +103,7 @@ export class MemoryCacheStore implements CacheStore {
     const now = Date.now();
     for (const op of ops) {
       const expiresAt = op.ttlMs && op.ttlMs > 0 ? now + op.ttlMs : Number.POSITIVE_INFINITY;
-      this.store.set(op.key, { value: op.value, expiresAt });
+      this.write(op.key, { value: structuredClone(op.value), expiresAt });
     }
     return ops.length;
   }

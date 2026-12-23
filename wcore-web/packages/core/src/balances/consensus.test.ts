@@ -111,3 +111,14 @@ test("staleBalanceFields dates only a balance taken from the cache after a faile
   assert.deepEqual(staleBalanceFields(explorer), {});
   assert.deepEqual(staleBalanceFields(undefined), {});
 });
+
+test("nodes that contradict each other without a majority give a degraded balance: the last one agreed on, else the lowest", () => {
+  const live = (raw: bigint) => vote({ source: "rpc", raw, confidence: 0.9 });
+  const alone = resolveBalance([live(900n), live(5n)], { nowMs: NOW });
+  assert.deepEqual([alone.raw, alone.degraded, alone.reason], [5n, true, "live_conflict"]);
+  const agreedBefore = vote({ source: "cache", raw: 7n, confidence: 0.9, observedAt: NOW - 60_000 });
+  const kept = resolveBalance([live(900n), live(5n), agreedBefore], { nowMs: NOW });
+  assert.deepEqual([kept.raw, kept.degraded], [7n, true]);
+  const failed = vote({ source: "rpc", raw: 0n, confidence: 0, error: "HTTP 503" });
+  assert.equal(resolveBalance([live(900n), failed], { nowMs: NOW }).degraded, false, "one answer, nobody against it");
+});

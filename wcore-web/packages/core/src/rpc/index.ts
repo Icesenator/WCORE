@@ -3,6 +3,7 @@ export * from "./consensus.js";
 export * from "./health.js";
 export * from "./client.js";
 export { readBoundedJson, readBoundedText } from "./bounded-json.js";
+export { readAgreed } from "./agreed.js";
 export * from "./dispatcher.js";
 export * from "./multicall.js";
 export * from "./endpoints.js";

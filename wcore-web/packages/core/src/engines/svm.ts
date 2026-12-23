@@ -98,7 +98,15 @@ export function resolveSvmTokenIdentity({
 let _svmTokenMap: Map<string, SvmTokenMetadata> | null = null;
 const _svmMetaCache = new Map<string, SvmTokenMetadata>();
 
+/** Names come from the token's creator: cut, and in a bounded map. */
+function rememberSvmMeta(mint: string, meta: SvmTokenMetadata): void {
+  if (!_svmMetaCache.has(mint) && _svmMetaCache.size >= 50_000) _svmMetaCache.delete(_svmMetaCache.keys().next().value!);
+  const logoUrl = meta.logoUrl && /^https:\/\//i.test(meta.logoUrl) && meta.logoUrl.length <= 500 ? meta.logoUrl : undefined;
+  _svmMetaCache.set(mint, { ...meta, symbol: meta.symbol.slice(0, 32), name: meta.name.slice(0, 100), logoUrl });
+}
+
 export function resetSvmMetaCacheForTests(): void {
+  _svmNoName.clear();
   _svmMetaCache.clear();
 }
 
@@ -236,7 +244,7 @@ export async function getSvmWalletAssets(
   let nativeBalance = nativeRead.balance;
 
   // Fallback to cached native balance when RPC consensus fails
-  if (nativeRead.consensusFailed && nativeBalance === 0n && cache) {
+  if (nativeRead.consensusFailed && cache) {
     const nativeCacheKey = `native:${key.toLowerCase()}:${address}`;
     const cached = await cache.get<{ balance: string }>(nativeCacheKey);
     if (cached) {
@@ -246,7 +254,7 @@ export async function getSvmWalletAssets(
         errors.push("[DEGRADED] native balance: using cached fallback (RPC consensus failed)");
       }
     }
-  } else if (nativeBalance > 0n && cache) {
+  } else if (!nativeRead.consensusFailed && nativeBalance > 0n && cache) {
     const nativeCacheKey = `native:${key.toLowerCase()}:${address}`;      await cache.set(nativeCacheKey, { balance: nativeBalance.toString() }, 86400_000);
   }
 
@@ -261,7 +269,7 @@ export async function getSvmWalletAssets(
   }
   // Populate persistent cache from token list
   for (const [addr, meta] of tokenMeta) {
-    if (!_svmMetaCache.has(addr)) _svmMetaCache.set(addr, meta);
+    if (!_svmMetaCache.has(addr)) rememberSvmMeta(addr, meta);
   }
 
   const tokens: SvmWalletToken[] = [];
@@ -323,9 +331,10 @@ export async function getSvmWalletAssets(
       if (!cached) return true;
       return cached.source === "market";
     })
+    .filter((ta) => rawAmountToBigInt(ta.amount) > 0n)
     .map(ta => ta.mint);
   if (unknownMints.length > 0) {
-    await enrichSvmMetadata(rpc, unknownMints);
+    await enrichSvmMetadata(rpc, unknownMints, opts.signal);
   }
   const discoveryMs = Date.now() - discoveryStart;
 
@@ -366,7 +375,7 @@ export async function getSvmWalletAssets(
       const balance = rawAmountToNumber(ta.amount, decimals);
       if (!meta && symbol !== ta.mint.slice(0, 8)) {
         const learnedName = !name.trim() || name === ta.mint.slice(0, 8) || name === symbol ? "" : name;
-        _svmMetaCache.set(ta.mint, { symbol, name: learnedName, decimals, source: "rpc" });
+        rememberSvmMeta(ta.mint, { symbol, name: learnedName, decimals, source: "rpc" });
       }
       pricedTokens[idx] = await priceSvmToken(svmChain, ta.mint, symbol, name, logoUrl, meta, balance, decimals, fxRate, sources, priceCache, errors, opts.intraScanCache, opts.forceRefresh === true);
 
@@ -458,18 +467,15 @@ async function readSvmNativeBalance(
     if (consensus.value > 0n || successes.every(s => s.value === 0n)) {
       return { balance: consensus.value, consensusFailed: false, answered: true };
     }
-    // Consensus is zero but some RPCs report non-zero. Don't discard the
-    // positive responses — use the max as a best guess (degraded).
+    // Consensus is zero but some RPCs report non-zero: degraded, as below.
   }
 
-  // No strict consensus — use the highest reported balance as a best guess.
-  // Free RPC tiers often return zero under load, which can out-vote a single
-  // healthy RPC that returns the real balance. Mark degraded so the uncertain
-  // value won't be cached and reused as clean in future scans.
-  const maxBalance = successes.reduce((max, s) => s.value > max ? s.value : max, 0n);
-  if (maxBalance > 0n) {
-    errors.push(`[DEGRADED] native balance: no strict consensus (${consensus.votes}/${consensus.total} agree) using max reported balance`);
-    return { balance: maxBalance, consensusFailed: true, answered: true };
+  // No strict majority: the caller takes the last balance agreed on. Without one, the lowest positive answer,
+  // since free nodes may answer zero under load and a single node may answer anything. Marked degraded.
+  const lowest = successes.filter((s) => s.value > 0n).reduce<bigint | null>((low, s) => (low === null || s.value < low ? s.value : low), null);
+  if (lowest !== null) {
+    errors.push(`[DEGRADED] native balance: no strict consensus (${consensus.votes}/${consensus.total} agree) using the lowest reported balance`);
+    return { balance: lowest, consensusFailed: true, answered: true };
   }
   errors.push(`native balance: no consensus (${consensus.votes}/${consensus.total} agree) and all RPCs report zero`);
   return { balance: 0n, consensusFailed: true, answered: true };
@@ -729,7 +735,7 @@ async function priceSvmToken(
       if (!hasCanonicalSymbol && !hasCanonicalName) {
         /* keep existing canonical/metaplex entry */
       } else {
-        _svmMetaCache.set(mint, {
+        rememberSvmMeta(mint, {
           ...metadata,
           symbol: learnedSymbol,
           name: learnedName,
@@ -739,7 +745,7 @@ async function priceSvmToken(
         });
       }
     } else {
-      _svmMetaCache.set(mint, {
+      rememberSvmMeta(mint, {
         ...metadata,
         symbol: learnedSymbol,
         name: learnedName,
@@ -763,28 +769,37 @@ async function priceSvmToken(
   };
 }
 
-async function enrichSvmMetadata(rpc: RpcClient, mints: string[]): Promise<void> {
-  try {
-    for (const mint of mints.slice(0, 20)) {
-      const resp = await fetch("https://api.mainnet-beta.solana.com", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAsset", params: [mint] }),
-      });
-      const data = await resp.json() as { result?: { content?: { metadata?: { name?: string; symbol?: string }; links?: { image?: string } } } };
-      const meta = data.result?.content?.metadata;
-      const image = data.result?.content?.links?.image;
-      if (meta?.name) {
-        _svmMetaCache.set(mint, {
-          symbol: meta.symbol || meta.name.slice(0, 8),
-          name: meta.name,
+/** Mints that have no name to give, and when they were asked: not again for six hours. */
+const _svmNoName = new Map<string, number>();
+const NO_NAME_TTL_MS = 6 * 3600_000;
+const METADATA_TIME_BUDGET_MS = 6_000;
+
+async function enrichSvmMetadata(rpc: RpcClient, mints: string[], signal?: AbortSignal): Promise<void> {
+  const deadline = Date.now() + METADATA_TIME_BUDGET_MS;
+  const toAsk = [...new Set(mints)].filter((mint) => Date.now() - (_svmNoName.get(mint) ?? 0) > NO_NAME_TTL_MS).slice(0, 20);
+  for (const mint of toAsk) {
+    if (signal?.aborted || Date.now() > deadline) return;
+    try {
+      const asset = await rpc.call<{ content?: { metadata?: { name?: unknown; symbol?: unknown }; links?: { image?: unknown } } } | null>(
+        "https://api.mainnet-beta.solana.com", "getAsset", [mint], { timeoutMs: 1_500, signal },
+      );
+      const name = normalizeSvmIdentityValue(asset?.content?.metadata?.name);
+      if (name) {
+        const image = asset?.content?.links?.image;
+        rememberSvmMeta(mint, {
+          symbol: normalizeSvmIdentityValue(asset?.content?.metadata?.symbol) || name.slice(0, 8),
+          name,
           decimals: -1,
-          logoUrl: image,
+          logoUrl: typeof image === "string" ? image : undefined,
           source: "metaplex",
         });
+        continue;
       }
-    }
-  } catch { /* Metaplex unavailable */ }
+    } catch { /* Metaplex unavailable, or it does not know this mint */ }
+    if (signal?.aborted) return;
+    if (_svmNoName.size >= 20_000) _svmNoName.delete(_svmNoName.keys().next().value!);
+    _svmNoName.set(mint, Date.now());
+  }
 }
 
 /** Quick liveness check: single getBalance call to verify wallet is still empty. */

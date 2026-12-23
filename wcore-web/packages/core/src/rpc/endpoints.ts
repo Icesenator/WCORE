@@ -46,7 +46,12 @@ function dedupe(endpoints: string[]): string[] {
 }
 
 function isUsableRpcUrl(url: string): boolean {
-  return url.startsWith("https://") && !url.includes("${") && !url.includes("{") && !url.includes("}");
+  if (!url.startsWith("https://") || /[{}]/.test(url)) return false;
+  try {
+    // Anyone may propose a node: a name under a public domain only, never an address, a bare or internal name.
+    const { hostname, username, password } = new URL(url);
+    return !username && !password && /^(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]+$/i.test(hostname) && !/\.(?:localhost|local|internal|lan|home|arpa)$/i.test(hostname);
+  } catch { return false; }
 }
 
 function getStaticRpcEndpoints(chainKey: string): string[] {
@@ -113,8 +118,13 @@ export async function getVerifiedEvmRpcEndpoints(
     !staticEndpoints.has(endpoint) || await endpointMatchesChain(rpc, endpoint, expectedChainId, options.signal)
   )));
   const onChain = endpoints.filter((_, index) => matches[index]);
-  await findStoppedNodes(key, onChain, rpc);
-  const verified = onChain.filter((endpoint) => !stoppedNodes.has(endpoint));
+  await findStoppedNodes(key, onChain, rpc, staticEndpoints);
+  const running = onChain.filter((endpoint) => !stoppedNodes.has(endpoint));
+  // The listed nodes never outnumber the configured ones, of which one at least must then agree with them.
+  // They stand alone only when no configured node is left.
+  const configured = running.filter((endpoint) => staticEndpoints.has(endpoint)).length;
+  let listedLeft = configured || running.length;
+  const verified = running.filter((endpoint) => staticEndpoints.has(endpoint) || listedLeft-- > 0);
   return typeof limit === "number" ? verified.slice(0, limit) : verified;
 }
 
@@ -123,11 +133,13 @@ export async function getVerifiedEvmRpcEndpoints(
  * comparés entre eux, jamais à l'horloge : une chaîne arrêtée ou lente garde tous les siens.
  * Toutes les dix minutes, en arrière-plan ; seule la première lecture d'un nœud attend, deux secondes au plus.
  */
-function findStoppedNodes(chainKey: string, endpoints: string[], rpc: EvmRpc): Promise<unknown> {
+function findStoppedNodes(chainKey: string, endpoints: string[], rpc: EvmRpc, configured: ReadonlySet<string>): Promise<unknown> {
   const now = Date.now();
   if (endpoints.some((endpoint) => now - (headChecks.get(endpoint)?.ts ?? 0) > IDENTITY_OK_TTL_MS)) {
     const check = Promise.all(endpoints.map((endpoint) => readHeadTime(rpc, endpoint, { aheadMs: CLOCK_MARGIN_MS }))).then((heads) => {
-      const newest = Math.max(newestHead.get(chainKey) ?? 0, ...heads.map((at) => at ?? 0));
+      // A listed node is believed only when another node has seen as much: alone, it would put all the others aside.
+      const seen = heads.filter((at) => at != null).sort((a, b) => b - a);
+      const newest = Math.max(newestHead.get(chainKey) ?? 0, seen[1] ?? 0, ...heads.map((at, index) => (configured.has(endpoints[index]!) ? at ?? 0 : 0)));
       newestHead.set(chainKey, newest);
       endpoints.forEach((endpoint, index) => {
         const at = heads[index];

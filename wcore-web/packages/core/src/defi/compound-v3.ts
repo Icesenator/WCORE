@@ -5,6 +5,7 @@
 // collateral token symbol() for naming. No hardcoded asset addresses.
 import { decodeUint256, decodeAddressFromWord, decodeStringResult } from "../tokens/abi.js";
 import type { EvmRpc } from "../rpc/index.js";
+import { readAgreed } from "../rpc/agreed.js";
 import type { DiscoveredToken } from "../tokens/types.js";
 import type { CacheStore } from "../cache/index.js";
 import { cacheKey } from "@wcore/shared";
@@ -89,17 +90,36 @@ export interface CompoundV3DiscoveryResult {
   errors: string[];
 }
 
+type Collateral = { cToken: string; symbol: string; decimals: number };
+
+/** A market's collaterals as one node gives them. Throws when it does not give them all. */
+async function readCollaterals(rpc: EvmRpc, endpoint: string, market: string, max: number): Promise<Collateral[]> {
+  const count = Number(decodeUint256(await rpc.ethCall(endpoint, market, NUM_ASSETS_SELECTOR)));
+  if (!Number.isFinite(count) || count < 0) throw new Error(`[${market}] numAssets() invalid: ${count}`);
+  const found: Collateral[] = [];
+  for (let i = 0; i < Math.min(count, max); i++) {
+    const hex = await rpc.ethCall(endpoint, market, GET_ASSET_INFO_SELECTOR + i.toString(16).padStart(64, "0"));
+    const cToken = decodeAddressFromWord("0x" + hex.slice(2 + 64, 2 + 64 + 64));
+    if (!cToken || cToken === "0x" + "0".repeat(40)) continue;
+    const decimals = decimalsFromScale(decodeUint256("0x" + hex.slice(2 + 64 * 3, 2 + 64 * 4))) ?? 18;
+    const symbol = await rpc.ethCall(endpoint, cToken, SYMBOL_SELECTOR).then(decodeString, () => "");
+    found.push({ cToken, symbol: symbol || `asset${i}`, decimals });
+  }
+  return found;
+}
+
 export async function getCompoundV3Tokens(
   chain: string,
   _userAddress: string,
   rpc: EvmRpc,
-  endpoint: string,
+  endpoint: string | string[],
   opts?: { marketAddresses?: string[]; maxAssets?: number; signal?: AbortSignal; cache?: CacheStore },
 ): Promise<CompoundV3DiscoveryResult> {
   const chainKey = String(chain || "").trim().toUpperCase();
   const markets = opts?.marketAddresses ?? COMPOUND_V3_MARKETS[chainKey] ?? [];
   const max = Math.max(0, Math.floor(opts?.maxAssets ?? MAX_ASSETS));
   const cache = opts?.cache;
+  const endpoints = typeof endpoint === "string" ? [endpoint] : endpoint;
   const tokens: DiscoveredToken[] = [];
   const errors: string[] = [];
 
@@ -132,47 +152,10 @@ export async function getCompoundV3Tokens(
 
     // 1. If no cache, run on-chain discovery (numAssets + getAssetInfo per asset + symbol)
     if (!cTokenSymbols) {
-      let numAssets: number;
-      try {
-        const hex = await rpc.ethCall(endpoint, market, NUM_ASSETS_SELECTOR);
-        numAssets = Number(decodeUint256(hex));
-      } catch (e) {
-        errors.push(`[${market}] numAssets() failed: ${(e as Error).message}`);
-        continue;
-      }
-      if (!Number.isFinite(numAssets) || numAssets < 0) {
-        errors.push(`[${market}] numAssets() invalid: ${numAssets}`);
-        continue;
-      }
-      const limit = Math.min(numAssets, max);
-      cTokenSymbols = [];
-
-      for (let i = 0; i < limit; i++) {
-        const infoData = GET_ASSET_INFO_SELECTOR + i.toString(16).padStart(64, "0");
-        let cToken: string | null;
-        let symbol = `asset${i}`;
-        let decimals: number;
-        try {
-          const hex = await rpc.ethCall(endpoint, market, infoData);
-          cToken = decodeAddressFromWord("0x" + hex.slice(2 + 64, 2 + 64 + 64));
-          const scale = decodeUint256("0x" + hex.slice(2 + 64 * 3, 2 + 64 * 4));
-          decimals = decimalsFromScale(scale) ?? 18;
-          if (cToken && cToken !== "0x" + "0".repeat(40)) {
-            try {
-              const symHex = await rpc.ethCall(endpoint, cToken, SYMBOL_SELECTOR);
-              const sym = decodeString(symHex);
-              if (sym) symbol = sym;
-            } catch {
-              // keep default
-            }
-          }
-        } catch (e) {
-          errors.push(`[${market}] getAssetInfo(${i}) failed: ${(e as Error).message}`);
-          continue;
-        }
-        if (!cToken || cToken === "0x" + "0".repeat(40)) continue;
-        cTokenSymbols.push({ cToken, symbol, decimals });
-      }
+      const read = await readAgreed(endpoints, (endpoint) => readCollaterals(rpc, endpoint, market, max));
+      errors.push(...read.errors);
+      if (!read.value) continue;
+      cTokenSymbols = read.value;
       // Cache the discovered cToken addresses (7 days)
       if (cache && cTokenSymbols.length > 0) {
         try {

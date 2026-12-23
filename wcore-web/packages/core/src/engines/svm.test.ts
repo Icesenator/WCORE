@@ -193,7 +193,7 @@ test("getSvmWalletAssets native balance uses successful RPC responses even when 
   });
 
   assert.equal(result.native.balance, 5);
-  assert.ok(result.errors.some((e) => e.includes("using max reported balance")));
+  assert.ok(result.errors.some((e) => e.includes("using the lowest reported balance")));
 });
 
 test("getSvmWalletAssets falls back to RPC decimals when metadata cache has zero decimals", async () => {
@@ -267,12 +267,11 @@ test("getSvmWalletAssets never prices a mint that only borrows a coin's symbol",
   const mint = "FakeLayer1111111111111111111111111111111111";
   const rpc = mockRpc({
     getBalance: () => ({ value: 0 }),
+    getAsset: () => ({ content: { metadata: { name: "Solayer", symbol: "LAYER" } } }),
     getTokenAccountsByOwner: () => ({
       value: [{ pubkey: "FakeLayerAccount", account: { data: { parsed: { info: { mint, tokenAmount: { amount: "1000000", decimals: 6 } } } } } }],
     }),
   });
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = async () => ({ json: async () => ({ result: { content: { metadata: { name: "Solayer", symbol: "LAYER" } } } }) }) as Response;
   resetSvmMetaCacheForTests();
   try {
     const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources, fxRate: 1 });
@@ -280,7 +279,6 @@ test("getSvmWalletAssets never prices a mint that only borrows a coin's symbol",
     const token = result.tokens.find((t) => t.mint === mint);
     assert.deepEqual([token?.symbol, token?.priceEur, asked], ["LAYER", null, 0]);
   } finally {
-    globalThis.fetch = originalFetch;
     resetSvmMetaCacheForTests();
   }
 });
@@ -1074,4 +1072,56 @@ test("getSvmWalletAssets prices no further token once the caller has left", asyn
   const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources, fxRate: 1, signal: ctrl.signal, priceCache: new MemoryPricingCache() });
   assert.ok(asked < 100, `${asked} price calls`);
   assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] solana pricing stopped")), result.errors.slice(0, 3).join(" | "));
+});
+
+test("Solana native balance: one node alone cannot raise it, nor is a balance without agreement kept", async () => {
+  const cache = new MemoryCacheStore();
+  const scan = (balances: number[]) => {
+    const nodes: string[] = [];
+    return getSvmWalletAssets(OWNER, "solana", {
+      rpc: mockRpc({
+        getBalance: (endpoint: string) => {
+          if (!nodes.includes(endpoint)) nodes.push(endpoint);
+          return { value: balances[Math.min(nodes.indexOf(endpoint), balances.length - 1)] };
+        },
+        getTokenAccountsByOwner: () => ({ value: [] }),
+      }) as never,
+      sources: NO_PRICE_SOURCES, fxRate: 1, cache,
+    });
+  };
+  const first = await scan([900_000_000_000, 5_000_000_000, 7_000_000_000, 8_000_000_000, 9_000_000_000, 10_000_000_000, 11_000_000_000]);
+  assert.equal(first.native.balance, 5, "the lowest");
+  assert.ok(first.errors.some((e) => e.includes("no strict consensus")));
+  assert.equal(await cache.get(`native:solana:${OWNER}`), undefined);
+  assert.equal((await scan([6_000_000_000])).native.balance, 6);
+  const later = await scan([900_000_000_000, 5_000_000_000, 7_000_000_000, 8_000_000_000, 9_000_000_000, 10_000_000_000, 11_000_000_000]);
+  assert.equal(later.native.balance, 6, "the last one agreed on");
+});
+
+test("Solana: names are asked with the scan's signal, for held tokens, and a mint without a name is not asked again", async (t) => {
+  resetSvmMetaCacheForTests();
+  const asked: string[] = [];
+  t.mock.method(globalThis, "fetch", async () => Response.json({ tokens: [] }));
+  const account = (mint: string, amount: string) => ({ pubkey: mint, account: { data: { parsed: { info: { mint, tokenAmount: { amount, decimals: 6 } } } } } });
+  const HELD = "HeldMint1111111111111111111111111111111111", EMPTY = "EmptyMint111111111111111111111111111111111", LONG = "LongMint1111111111111111111111111111111111";
+  const options = {
+    rpc: {
+      async call(_endpoint: string, method: string, params: unknown[], opts?: { signal?: AbortSignal; timeoutMs?: number }) {
+        if (method === "getBalance") return { value: 1 };
+        if (method === "getTokenAccountsByOwner") return { value: [account(HELD, "5"), account(EMPTY, "0"), account(LONG, "5")] };
+        if (method !== "getAsset") throw new Error(method);
+        asked.push(String(params[0]));
+        assert.ok(opts?.signal && opts.timeoutMs);
+        return params[0] === LONG ? { content: { metadata: { name: "N".repeat(9_000), symbol: "S".repeat(9_000) }, links: { image: "javascript:alert(1)" } } } : { content: {} };
+      },
+    } as never,
+    sources: NO_PRICE_SOURCES, fxRate: 1, signal: new AbortController().signal,
+  };
+  const result = await getSvmWalletAssets(OWNER, "solana", options);
+  assert.deepEqual([...new Set(asked)].sort(), [HELD, LONG]);
+  const long = result.tokens.find((token) => token.mint === LONG)!;
+  assert.ok(long.name.length <= 100 && long.symbol.length <= 40, `${long.name.length} ${long.symbol.length}`);
+  assert.equal(long.logoUrl, undefined);
+  await getSvmWalletAssets(OWNER, "solana", options);
+  assert.equal(asked.length, 2);
 });

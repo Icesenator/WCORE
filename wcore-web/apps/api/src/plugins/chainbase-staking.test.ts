@@ -47,8 +47,12 @@ test("Chainbase staking becomes flex when every undelegate request is mature", a
     // undelegateRequests(42) -> amount, unlockTime in the past
     [58_581_439_720_000_000_000n, 1_700_000_000n],
   ];
-  globalThis.fetch = (async () => {
-    const next = responses.shift();
+  // Several nodes are asked the same thing: each new question takes the next answer.
+  const asked: string[] = [];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const { data } = JSON.parse(String(init?.body)).params[0];
+    if (!asked.includes(data)) asked.push(data);
+    const next = responses[asked.indexOf(data)];
     if (next === undefined) throw new Error("unexpected extra RPC call");
     const result = Array.isArray(next)
       ? "0x" + next.map((value) => value.toString(16).padStart(64, "0")).join("")
@@ -59,8 +63,41 @@ test("Chainbase staking becomes flex when every undelegate request is mature", a
     const staking = await getChainbaseStaking("0x17d518736Ee9341dcDc0A2498e013D33CFCDD080");
     assert.equal(staking.locked, 58.58143972);
     assert.equal(staking.liquidityStatus, "flex");
-    assert.equal(responses.length, 0);
+    assert.equal(asked.length, responses.length);
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+test("Chainbase locked amount is the one two nodes give alike", async () => {
+  const previousFetch = globalThis.fetch;
+  const nodes = getChainbaseRpcEndpoints().map((url) => new URL(url).href);
+  let liars = 1;
+  globalThis.fetch = (async (url: unknown) => {
+    const wei = nodes.indexOf(new URL(String(url)).href) < liars ? 10n ** 30n + BigInt(nodes.indexOf(new URL(String(url)).href)) : 5n * 10n ** 18n;
+    return Response.json({ jsonrpc: "2.0", id: 1, result: "0x" + wei.toString(16) });
+  }) as typeof fetch;
+  try {
+    assert.equal(await getChainbaseLocked("0x" + "11".repeat(20)), 5);
+    liars = nodes.length;
+    await assert.rejects(getChainbaseLocked("0x" + "11".repeat(20)));
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+test("Chainbase staking keeps to one time budget, however many delegations the nodes tell of", async () => {
+  const previousFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    calls++;
+    const { data } = JSON.parse(String(init?.body)).params[0];
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (init?.signal?.aborted) throw new Error("aborted");
+    const words = data.startsWith("0x70a08231") ? [100n] : [1n, 1_700_000_000n];
+    return Response.json({ jsonrpc: "2.0", id: 1, result: "0x" + words.map((w) => w.toString(16).padStart(64, "0")).join("") });
+  }) as typeof fetch;
+  try {
+    const staking = await getChainbaseStaking("0x" + "11".repeat(20), 200);
+    assert.equal(staking.liquidityStatus, "lock");
+    assert.ok(calls < 40, `${calls} calls`);
+  } finally { globalThis.fetch = previousFetch; }
 });

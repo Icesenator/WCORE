@@ -216,3 +216,31 @@ test("discoverTokensForWallet resolves a bounded number of unknown contracts, sa
   assert.ok(errors.some((error) => /1500 .*unread/.test(error)), errors.join(" | "));
   assert.deepEqual(saved, []);
 });
+
+test("a received contract that could not be read is asked again at the next scans, three times at most", async () => {
+  const { MemoryCacheStore } = await import("../cache/memory-cache.js");
+  const store = new MemoryCacheStore();
+  const HELD = "0x" + "ab".repeat(20), BROKEN = "0x" + "cd".repeat(20);
+  let up = false;
+  const asked: string[] = [];
+  const scan = (contracts: string[]) => {
+    asked.length = 0;
+    return discoverTokensForWallet("0x" + "11".repeat(20), "UNLISTED", {
+      retry: { cache: store, key: "disc:x:retry" },
+      logDiscovery: async () => ({ contracts, errors: [] }),
+      metadata: async (contract) => {
+        asked.push(contract);
+        return up && contract === HELD ? { token: { contract, symbol: "HELD", name: "Held", decimals: 18 }, errors: [] } : { token: null, errors: ["unavailable"] };
+      },
+    });
+  };
+  assert.deepEqual(await scan([HELD, BROKEN]), []);
+  up = true;
+  assert.deepEqual((await scan([])).map((t) => t.symbol), ["HELD"]);
+  assert.deepEqual(asked, [HELD, BROKEN]);
+  await scan([]);
+  assert.deepEqual(asked, [BROKEN]);
+  await scan([]);
+  await scan([]);
+  assert.deepEqual(asked, [], "given up");
+});

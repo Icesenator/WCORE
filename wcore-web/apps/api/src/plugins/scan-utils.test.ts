@@ -5,6 +5,7 @@ import {
   getEngineCacheForScan,
   hasCachedValue,
   isRetriableNonEvmResult,
+  saveScanResult,
   shouldCacheAssets,
   calcCleanChainValue,
   getBalanceCacheKey,
@@ -343,5 +344,36 @@ describe("scanResultCacheFor", () => {
     assert.deepEqual(await wantsBoth.mget(["both"]), [{ tokens: 4 }], "order and case do not matter");
     const wantsMore = scanResultCacheFor(store as never, false, [TOKEN, "0x00000000000000000000000000000000000000cc"]);
     assert.deepEqual(await wantsMore.mget(["both"]), [undefined], "one token never looked up is enough to rescan");
+  });
+});
+
+describe("saveScanResult", () => {
+  const full = () => makeAssets({ tokens: [{ contract: "0x1", symbol: "USDC", name: "USD Coin", balance: 100, decimals: 6, priceEur: 1 } as any], totalValueEur: 100 });
+  const partial = () => ({ ...full(), totalValueEur: 40, errors: ["[DEGRADED] ABC balance unavailable"] });
+  const HOURS = 6 * 60 * 60 * 1000;
+  const store = () => {
+    const data = new Map<string, any>(), ttls: number[] = [];
+    return { data, ttls, async mget(keys: string[]) { return keys.map((k) => data.get(k)); }, async set(k: string, v: any, ttl: number) { data.set(k, v); ttls.push(ttl); } };
+  };
+  it("keeps a complete result for the whole time", async () => {
+    const cache = store();
+    await saveScanResult(cache as never, "k", full(), HOURS);
+    assert.deepEqual(cache.ttls, [HOURS]);
+  });
+  it("keeps a result with unread balances, or one landed after its deadline, ten minutes only", async () => {
+    const cache = store();
+    await saveScanResult(cache as never, "a", partial(), HOURS);
+    await saveScanResult(cache as never, "b", full(), HOURS, true);
+    assert.deepEqual(cache.ttls, [600_000, 600_000]);
+  });
+  it("never replaces a complete result with a partial one, and does the other way round", async () => {
+    const cache = store();
+    await saveScanResult(cache as never, "k", partial(), HOURS);
+    await saveScanResult(cache as never, "k", partial(), HOURS);
+    await saveScanResult(cache as never, "k", full(), HOURS);
+    await saveScanResult(cache as never, "k", partial(), HOURS);
+    await saveScanResult(cache as never, "k", full(), HOURS, true);
+    assert.equal(cache.data.get("k").totalValueEur, 100);
+    assert.deepEqual(cache.ttls, [600_000, 600_000, HOURS]);
   });
 });

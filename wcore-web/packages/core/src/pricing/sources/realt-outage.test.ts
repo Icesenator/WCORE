@@ -209,3 +209,27 @@ test("RealT: the catalogue is asked again after its pause", async () => {
   assert.equal(price?.priceUsd, 50.46);
   assert.equal(calls.catalogue, 1);
 });
+
+test("RealT: a token the registry does not hold gets no price from its name", async () => {
+  const product = { id: 1, name: "11222 Test St, Detroit", prices: { price: "50460000", currency_code: "USD", currency_minor_unit: 6 } };
+  const { calls, impl } = realtServices(registryRow, () => Response.json([product]));
+  const source = new RealTPriceSource(new MemoryCacheStore(), impl);
+  assert.equal((await source.getTokenPriceUsd(realt(A)))?.priceUsd, 52.5);
+  assert.equal(await source.getTokenPriceUsd(realt(B)), null);
+  assert.equal(calls.catalogue, 0);
+});
+
+test("RealT: one token's name never pauses the catalogue for the others", async () => {
+  const cache = new MemoryCacheStore();
+  await cache.set(REGISTRY_FAILED, { ts: Date.now() }, HOUR);
+  let answer = 414;
+  const { calls, impl } = realtServices(never, () => new Response("", { status: answer }));
+  const source = new RealTPriceSource(cache, impl);
+  assert.equal(await source.getTokenPriceUsd(realt(A, "9".repeat(5_000))), null);
+  assert.equal(calls.catalogue, 0, "no RealT name is that long");
+  await source.getTokenPriceUsd(realt(A));
+  answer = 503;
+  await source.getTokenPriceUsd(realt(B));
+  await source.getTokenPriceUsd(realt(A));
+  assert.equal(calls.catalogue, 2, "a refused search pauses nothing, a failing service does");
+});

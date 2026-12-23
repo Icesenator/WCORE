@@ -583,7 +583,8 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     // Observations WCORE du 23/12, hors source officielle : aucun des neuf noeuds publics ne repond ; derniere heure de bloc relayee a
     // une autre chaine 2026-11-13 16:30:59 UTC (client IBC de Celestia) ; sur Osmosis, un pool a taux fixe repond pour stATOM (3634),
     // stTIA (3628), stOSMO (3647), stDYDX (3639), stINJ (3642), stLUNA (3650), stJUNO (3644), stSAGA (3653), stSOMM (3652), stISLM (3641).
-    // Envoi des soldes vers Osmosis : annonce « our best », execution non verifiable (noeuds eteints).
+    // Envoi des soldes vers Osmosis : annonce « our best », execution non verifiable (noeuds eteints). Recuperation UNKNOWN et non
+    // AVAILABLE : l'echange ouvert vise les stTokens deja sur Osmosis, pas une position restee sur Stride.
     deadlines: [
       { kind: "NETWORK_SHUTDOWN", at: "2026-11-20T00:00:00Z", sourceIds: ["stride-wind-down"], approximate: true },
     ],
@@ -591,7 +592,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
       "stride-wind-down": { url: "https://app.stride.zone/", publisher: "Stride (site officiel, rubrique « Stride is winding down »)", publisherEn: "Stride (official site, “Stride is winding down” section)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
       "stride-v35": { url: "https://github.com/Stride-Labs/stride/releases/tag/v35.0.0", publisher: "Stride Labs (notes de la version v35.0.0, 06/10/2026)", publisherEn: "Stride Labs (v35.0.0 release notes, 2026-10-06)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
     },
-    recoveryAfterShutdown: "AVAILABLE",
+    recoveryAfterShutdown: "UNKNOWN",
     recoveryNote: "Réseau arrêté : dernier bloc relayé constaté le 13/11/2026. Les stTokens (stATOM, stTIA, stOSMO, stDYDX, stINJ, stLUNA…) s'échangent contre le jeton d'origine sur Osmosis, à taux fixe et sans date limite ; les pools de dix d'entre eux répondent au 23/12/2026. Stride disait faire de son mieux pour envoyer les STRD et stTokens restés sur Stride à l'adresse Osmosis correspondante avant l'arrêt : à vérifier sur Osmosis. Ce qui est resté sur Stride n'est pas récupérable.",
     recoveryNoteEn: "Network halted: last relayed block observed on 2026-11-13. stTokens (stATOM, stTIA, stOSMO, stDYDX, stINJ, stLUNA…) can be swapped for the original token on Osmosis, at a fixed rate and with no deadline; the pools for ten of them respond as of 2026-12-23. Stride said it would do its best to send STRD and stTokens left on Stride to the matching Osmosis address before the halt: check on Osmosis. Whatever stayed on Stride is not recoverable.",
     lastVerifiedAt: "2026-12-23T03:50:00Z",

@@ -220,7 +220,7 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
   },
 
   stride: {
-    appliesWhen: "AVAILABLE",
+    appliesWhen: "UNKNOWN",
     links: [
       { sourceId: "site", labelFr: "Page officielle de l'arrêt (app.stride.zone)", labelEn: "Official wind-down page (app.stride.zone)" },
     ],

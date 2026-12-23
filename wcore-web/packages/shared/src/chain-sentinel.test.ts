@@ -99,13 +99,16 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(a.actionByMs).toBeNull();
     expect(a.officialSourceUrls).toEqual(["https://github.com/harmony-one/erc20"]);
   });
-  it("Stride : chaine Cosmos (identifiant en texte) arretee, echange des stTokens ouvert sur Osmosis => P0 recuperation ouverte", () => {
+  it("Stride : chaine Cosmos (identifiant en texte) arretee ; une position restee dessus n'est jamais annoncee recuperable", () => {
     const r = get("stride");
     expect(r.chainId).toBe("stride-1");
     expect(r.status).toBe("RETIRED");
-    const a = evaluateChain(r, pos("STRD"), Date.parse("2026-12-23T04:30:00Z"))!;
+    const now = Date.parse("2026-12-23T04:30:00Z");
+    const a = evaluateChain(r, pos("STRD"), now)!;
     expect(a.chainId).toBe("stride-1");
-    expect(a.code).toBe("RECOVERY_WINDOW_OPEN");
+    // L'echange a taux fixe vise les stTokens deja sur Osmosis, pas une position lue sur Stride.
+    expect(a.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(evaluateChain(r, [], now)!.code).toBe("EXPOSURE_UNKNOWN_AFTER_SHUTDOWN");
     expect(a.severity).toBe("P0");
     expect(a.deadlineKind).toBe("NETWORK_SHUTDOWN");
     expect(a.actionByMs).toBe(Date.parse("2026-11-20T00:00:00Z"));

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { getCosmosWalletAssets } from "./cosmos.js";
 import { MemoryCacheStore } from "../cache/memory-cache.js";
 import type { PricingSourceSet } from "../pricing/index.js";
+import { getChain } from "../chains/index.js";
 
 const OWNER = "cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqxuuq9rsa";
 
@@ -615,7 +616,7 @@ test("getCosmosWalletAssets fails over to the next REST endpoint when the primar
     onchainV3: { getTokenPriceUsd: async () => null },
   };
 
-  // COSMOS_HUB has REST_URLS = [publicnode, cosmos.directory, lavenderfive].
+  // COSMOS_HUB has several REST_URLS, publicnode first.
   // The primary (publicnode) returns 500; the bank-balance call must fall over.
   const PRIMARY = "https://cosmos-rest.publicnode.com";
   let primaryHits = 0;
@@ -641,6 +642,56 @@ test("getCosmosWalletAssets fails over to the next REST endpoint when the primar
   assert.ok(primaryHits > 0, "should have tried the primary endpoint");
   assert.ok(failoverHits > 0, "should have failed over to an alternate endpoint");
   assert.equal(result.native.balance, 5, "should read balance from the failover endpoint");
+});
+
+const NO_PRICE_SOURCES: PricingSourceSet = {
+  defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => 5 },
+  dexscreener: { getTokenPriceUsd: async () => null },
+  geckoterminal: { getTokenPriceUsd: async () => null },
+  coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null },
+  jupiter: { getTokenPriceUsd: async () => null },
+  onchainV3: { getTokenPriceUsd: async () => null },
+};
+
+test("getCosmosWalletAssets reads the next node when the first one is withdrawn, and does not ask it again", async () => {
+  // A public gateway that stops serving a chain answers 404 to everything, balances included: Neutron, 2026-12-23.
+  const [first, second] = getChain("COSMOS_HUB")!.API!.REST_URLS!;
+  const asked: string[] = [];
+  const fetch = async (url: string) => {
+    const u = String(url);
+    asked.push(u);
+    if (!u.startsWith(second!)) return { ok: false, status: 404, json: async () => ({}) } as Response;
+    if (u.includes("/cosmos/bank/v1beta1/balances/")) return { ok: true, status: 200, json: async () => ({ balances: [{ denom: "uatom", amount: "5000000" }] }) } as Response;
+    if (u.includes("/unbonding_delegations")) return { ok: true, status: 200, json: async () => ({ unbonding_responses: [] }) } as Response;
+    if (u.includes("/rewards")) return { ok: true, status: 200, json: async () => ({ total: [] }) } as Response;
+    return { ok: true, status: 200, json: async () => ({ delegation_responses: [] }) } as Response;
+  };
+
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: fetch as never, sources: NO_PRICE_SOURCES, fxRate: 1 });
+
+  assert.equal(result.native.balance, 5, "the balance comes from the second node");
+  assert.deepEqual(result.errors, [], "the withdrawn node leaves no trace in a complete read");
+  assert.equal(asked.filter((u) => u.startsWith(first!)).length, 1, "once out of service, a node is not asked again by the same scan");
+});
+
+test("getCosmosWalletAssets never lets a node corroborate its own empty answer", async () => {
+  // The first node is out of service, the second says the wallet is empty: only a third one can confirm it.
+  const [, second, third] = getChain("COSMOS_HUB")!.API!.REST_URLS!;
+  const cache = new MemoryCacheStore();
+  await cache.set(`bal:cosmos_hub:${OWNER}`, [{ denom: "uatom", amount: "7000000" }], 60_000);
+  let thirdAsked = 0;
+  const fetch = async (url: string) => {
+    const u = String(url);
+    if (u.startsWith(third!) && u.includes("/cosmos/bank/v1beta1/balances/")) thirdAsked++;
+    if (u.startsWith(second!) && u.includes("/cosmos/bank/v1beta1/balances/")) return { ok: true, status: 200, json: async () => ({ balances: [] }) } as Response;
+    return { ok: false, status: 503, json: async () => ({}) } as Response;
+  };
+
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: fetch as never, sources: NO_PRICE_SOURCES, fxRate: 1, cache });
+
+  assert.equal(thirdAsked, 1, "another node must be asked");
+  assert.equal(result.native.balance, 7, "an empty answer nobody else confirms must not erase a known balance");
+  assert.ok(result.errors.some((e) => e.includes("empty live response uncorroborated")), result.errors.join(" | "));
 });
 
 test("getCosmosWalletAssets treats an HTTP 200 gRPC error envelope as a failed read, not an empty one", async () => {

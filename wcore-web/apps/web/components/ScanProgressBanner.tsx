@@ -1,4 +1,5 @@
 "use client";
+import { fill } from "@/lib/i18n";
 import { LogoSpinner } from "./LogoSpinner";
 import { ChainIcon } from "./ChainIcon";
 import { usePreferences } from "./PreferencesProvider";
@@ -20,7 +21,7 @@ export function ScanProgressBanner({
   activeScanChains: Map<string, Set<string>>;
 }) {
   const { t } = usePreferences();
-  const label = (x: ScanProgressLabel) => t(x.key).replace("{n}", String(x.n)).replace("{total}", String(x.total));
+  const label = (x: ScanProgressLabel) => fill(t(x.key), { n: x.n, total: x.total });
   return (
     <div className="mb-4 rounded-lg border border-accent/30 bg-accent/5 px-4 py-3">
       <div className="mb-3 flex items-center gap-3">
@@ -39,7 +40,7 @@ export function ScanProgressBanner({
             ) : null}
             <span className="text-xs tabular-nums text-muted whitespace-nowrap">{elapsed}s</span>
           </div>
-          {scanningAddr ? <p className="mt-0.5 truncate text-[11px] text-muted">{t("scanCurrentBatch").replace("{x}", scanningAddr)}</p> : null}
+          {scanningAddr ? <p className="mt-0.5 truncate text-[11px] text-muted">{fill(t("scanCurrentBatch"), { x: scanningAddr })}</p> : null}
         </div>
       </div>
       <div className="flex items-center gap-3">
@@ -56,7 +57,7 @@ export function ScanProgressBanner({
         <span>{label(scanProgressDisplay.primary)}</span>
         {scanProgressDisplay.secondary ? <span>· {label(scanProgressDisplay.secondary)}</span> : null}
         {/* eslint-disable-next-line react-hooks/purity */}
-        {scanningSince ? <span className="ml-auto tabular-nums">{t("scanCurrentSeconds").replace("{n}", String(Math.round((Date.now()-scanningSince)/1000)))}</span> : null}
+        {scanningSince ? <span className="ml-auto tabular-nums">{fill(t("scanCurrentSeconds"), { n: Math.round((Date.now()-scanningSince)/1000) })}</span> : null}
       </div>
     </div>
   );

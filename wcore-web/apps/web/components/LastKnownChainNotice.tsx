@@ -1,4 +1,5 @@
 import React from "react";
+import { fill } from "@/lib/i18n";
 import type { LastKnownEntry } from "@/lib/refresh-outcome";
 
 function formatObservedAt(observedAt: string | null): string | null {
@@ -12,9 +13,9 @@ function formatObservedAt(observedAt: string | null): string | null {
 export function LastKnownChainNotice({ entry, formatValue, t }: { entry: LastKnownEntry; formatValue: (n: number) => string; t: (key: string) => string }) {
   return (
     <div data-testid="last-known-chain" className="mt-3 rounded-md border border-dashed border-yellow-500/40 bg-yellow-950/10 px-3 py-2 text-xs text-yellow-200">
-      <p className="font-semibold">{t("lastKnownValue").replace("{v}", formatValue(entry.chain.totals.valueEur))}</p>
+      <p className="font-semibold">{fill(t("lastKnownValue"), { v: formatValue(entry.chain.totals.valueEur) })}</p>
       <p className="text-yellow-200">{t("lastKnownNote")}</p>
-      <p className="text-yellow-200">{t("lastKnownObserved").replace("{at}", formatObservedAt(entry.observedAt) ?? t("unknownValue"))}</p>
+      <p className="text-yellow-200">{fill(t("lastKnownObserved"), { at: formatObservedAt(entry.observedAt) ?? t("unknownValue") })}</p>
     </div>
   );
 }

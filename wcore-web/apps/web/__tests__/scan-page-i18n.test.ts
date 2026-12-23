@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { TRANSLATIONS, withCount } from "../lib/i18n";
+import { TRANSLATIONS, fill, withCount } from "../lib/i18n";
 
 // Every component of the scan page. Each text the reader sees (or hears: title, aria-label, placeholder) goes through t().
 const COMPONENTS = [
@@ -47,6 +47,11 @@ function hardCoded(file: ts.SourceFile): string[] {
       return; // classes, handlers, keys: not read by anyone
     }
     if (ts.isJsxExpression(node)) return node.expression ? shown(node.expression) : undefined;
+    // Text kept in a state and displayed later: setError("Failed").
+    if (ts.isCallExpression(node) && /^set[A-Z]/.test(node.expression.getText())) {
+      const literals = (n: ts.Node): void => { if (ts.isStringLiteralLike(n) && /^[A-Z]/.test(n.text)) add(n, n.text); if (!isText(n)) ts.forEachChild(n, literals); };
+      node.arguments.filter((arg) => !ts.isArrowFunction(arg)).forEach(literals);
+    }
     ts.forEachChild(node, visit);
   };
   visit(file);
@@ -61,7 +66,17 @@ describe("scan page i18n", () => {
   test("counts: number and plural mark, in both languages", () => {
     const chains = TRANSLATIONS.activeChains!;
     assert.deepEqual([0, 1, 2].map((n) => withCount(chains.fr, n)), ["0 chaîne active", "1 chaîne active", "2 chaînes actives"]);
-    assert.deepEqual([1, 2].map((n) => withCount(chains.en, n)), ["1 active chain", "2 active chains"]);
+    assert.deepEqual([0, 1, 2].map((n) => withCount(chains.en, n)), ["0 active chains", "1 active chain", "2 active chains"]);
+    // {pl} is the English mark (zero is plural), {s} the French one (zero is singular): never the other's.
+    const swapped = Object.entries(TRANSLATIONS).filter(([, text]) => text.en.includes("{s}") || text.fr?.includes("{pl}")).map(([key]) => key);
+    assert.deepEqual(swapped, []);
+  });
+
+  test("a value holding « $& » or « $$ » is written as it is", () => {
+    for (const value of ["Réseau $&", "$$", "$'", "$1"]) {
+      assert.equal(fill(TRANSLATIONS.customTokenFor!.en, { chain: value }), TRANSLATIONS.customTokenFor!.en.split("{chain}").join(value));
+    }
+    for (const name of COMPONENTS) assert.doesNotMatch(parse(name).text, /\.replace\(\s*["'`]\{/, `${name}: use fill()`);
   });
 
   test("each key used by the scan page exists in both languages", () => {

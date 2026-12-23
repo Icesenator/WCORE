@@ -214,11 +214,11 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   walletAllChains: { en: "All chains", fr: "Toutes les chaînes" },
   walletFilterChains: { en: "Filter chains...", fr: "Filtrer les chaînes..." },
   walletSearchAsset: { en: "Search asset...", fr: "Chercher un actif..." },
-  // Scan page (WalletContent and its components). {n} is a count and {s} its plural mark: see withCount.
-  chainCount: { en: "{n} chain{s}", fr: "{n} chaîne{s}" },
-  walletCount: { en: "{n} wallet{s}", fr: "{n} portefeuille{s}" },
-  tokenCount: { en: "{n} token{s}", fr: "{n} token{s}" },
-  activeChains: { en: "{n} active chain{s}", fr: "{n} chaîne{s} active{s}" },
+  // Scan page (WalletContent and its components). {n} is a count, {pl} (English) and {s} (French) its plural mark: see withCount.
+  chainCount: { en: "{n} chain{pl}", fr: "{n} chaîne{s}" },
+  walletCount: { en: "{n} wallet{pl}", fr: "{n} portefeuille{s}" },
+  tokenCount: { en: "{n} token{pl}", fr: "{n} token{s}" },
+  activeChains: { en: "{n} active chain{pl}", fr: "{n} chaîne{s} active{s}" },
   selectedOf: { en: "{n}/{total} selected", fr: "{n}/{total} sélectionné{s}" },
   rescan: { en: "Re-scan", fr: "Scanner à nouveau" },
   clear: { en: "Clear", fr: "Effacer" },
@@ -228,7 +228,7 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   openInExplorer: { en: "Open in explorer", fr: "Ouvrir dans l'explorateur" },
   upgrade: { en: "Upgrade", fr: "Changer d'offre" },
   walletSinceLastScan: { en: "since last scan ({v})", fr: "depuis le dernier scan ({v})" },
-  zeroChainsShow: { en: "+ {n} scanned chain{s} at 0 €", fr: "+ {n} chaîne{s} scannée{s} à 0 €" },
+  zeroChainsShow: { en: "+ {n} scanned chain{pl} at 0 €", fr: "+ {n} chaîne{s} scannée{s} à 0 €" },
   moreRows: { en: "+ {n} more ({total} hidden)", fr: "+ {n} de plus ({total} masqués)" },
   loadingWcore: { en: "Loading WCORE...", fr: "Chargement de WCORE..." },
   scanningPortfolio: { en: "Scanning portfolio", fr: "Scan du portefeuille" },
@@ -239,25 +239,28 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   scanPreparing: { en: "Preparing scan...", fr: "Préparation du scan..." },
   scanCompleteToast: { en: "Scan complete · {chains} chains · {tokens} tokens", fr: "Scan terminé · {chains} chaînes · {tokens} tokens" },
   scanDeepShort: { en: "Deep", fr: "Profond" },
-  scanTimedOut: { en: "{n} chain{s} timed out", fr: "{n} chaîne{s} : délai dépassé" },
+  scanTimedOut: { en: "{n} chain{pl} timed out", fr: "{n} chaîne{s} : délai dépassé" },
   scanTimedOutNote: { en: "Balances may be incomplete — partial data is being saved. The next scan or a retry will show it.", fr: "Les soldes peuvent être incomplets : des données partielles sont en cours d'enregistrement. Le prochain scan ou un nouvel essai les affichera." },
   scanTimedOutRetry: { en: "Retry timed-out chains", fr: "Relancer ces chaînes" },
   retrying: { en: "Retrying...", fr: "Nouvel essai..." },
   scanTimeoutBadge: { en: "TIMEOUT", fr: "DÉLAI DÉPASSÉ" },
   scanTimeoutTitle: { en: "Scan still running in background — partial data is being saved", fr: "Scan toujours en cours en arrière-plan : des données partielles sont enregistrées" },
   scanTimeoutNext: { en: "Retry now, or the next scan will show it.", fr: "Réessayez maintenant, ou le prochain scan les affichera." },
-  scanPaused: { en: "{n} circuit{s} open", fr: "{n} chaîne{s} en pause" },
+  scanPaused: { en: "{n} circuit{pl} open", fr: "{n} chaîne{s} en pause" },
   scanPausedBadge: { en: "CIRCUIT OPEN", fr: "EN PAUSE" },
   scanPausedNote: { en: "Circuit breaker active — chain skipped to save quota. Will reset automatically.", fr: "Chaîne mise en pause après trop d'échecs, pour économiser le quota. Elle reprendra automatiquement." },
   scanDegradedBadge: { en: "DEGRADED", fr: "INCOMPLET" },
   scanObservedTitle: { en: "Balances and prices observed at {at}; refresh the chain for a new scan", fr: "Soldes et prix relevés le {at} ; actualisez la chaîne pour un nouveau scan" },
   unknownValue: { en: "Unknown", fr: "Inconnu" },
+  customTokenInvalid: { en: "Invalid contract address", fr: "Adresse de contrat invalide" },
+  customTokenFailed: { en: "The token could not be added", fr: "Le token n'a pas pu être ajouté" },
+  gmBalanceRefreshFailed: { en: "The balance could not be refreshed", fr: "Le solde n'a pas pu être actualisé" },
   refreshFailedTitle: { en: "Refresh failed: current balance unknown", fr: "Échec de l'actualisation : solde actuel inconnu" },
   lastKnownValue: { en: "Last known value (not current): {v}", fr: "Dernière valeur connue (pas actuelle) : {v}" },
   lastKnownNote: { en: "Refresh failed, so the current balance is unknown. This older value is not included in totals, share or export.", fr: "L'actualisation a échoué : le solde actuel est inconnu. Cette ancienne valeur ne compte ni dans les totaux, ni dans le partage, ni dans l'export." },
   lastKnownObserved: { en: "Observed: {at} (earlier result in this browser session)", fr: "Relevé : {at} (résultat précédent de cette session du navigateur)" },
   exportNeedsScan: { en: "Available when the scan is complete", fr: "Disponible une fois le scan terminé" },
-  shareNeedsAllChains: { en: "{n} chain{s} failed: the share card needs a complete scan", fr: "{n} chaîne{s} en échec : la carte de partage demande un scan complet" },
+  shareNeedsAllChains: { en: "{n} chain{pl} failed: the share card needs a complete scan", fr: "{n} chaîne{s} en échec : la carte de partage demande un scan complet" },
   exportNoResult: { en: "No scan result to export or share yet", fr: "Aucun résultat de scan à exporter ou à partager pour l'instant" },
   exportPartialTitle: { en: "Export partial CSV (failed chains are not included)", fr: "Exporter un CSV partiel (sans les chaînes en échec)" },
   shareUnavailable: { en: "Share unavailable: {why}", fr: "Partage indisponible : {why}" },
@@ -285,7 +288,12 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
 
 export type TranslationKey = keyof typeof TRANSLATIONS;
 
-/** Fills the count "{n}" of a translated text and its plural mark "{s}" (same rule in English and French here). */
+/** Fills the "{name}" marks of a translated text. A mark without a value stays; "$" in a value is an ordinary character. */
+export function fill(text: string, values: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (mark, name: string) => (name in values ? String(values[name]) : mark));
+}
+
+/** Fills the count "{n}" and its plural mark: "{pl}" in English (0 chains), "{s}" in French (0 chaîne). */
 export function withCount(text: string, n: number): string {
-  return text.replace(/\{s\}/g, n > 1 ? "s" : "").replace("{n}", String(n));
+  return fill(text, { n, s: n > 1 ? "s" : "", pl: n === 1 ? "" : "s" });
 }

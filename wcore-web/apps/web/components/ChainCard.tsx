@@ -1,5 +1,6 @@
 "use client";
 import { Check, Fuel, RefreshCw, Rocket, Timer, TriangleAlert, Zap } from "lucide-react";
+import { fill } from "@/lib/i18n";
 import { getApiUrl, apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useCallback, useMemo, memo } from "react";
@@ -90,7 +91,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
   const addCustomToken = useCallback(async () => {
     const contract = newCtContract.trim().toLowerCase();
     if (!contract || !/^0x[0-9a-f]{40}$/.test(contract)) {
-      setCtError("Invalid contract address");
+      setCtError(t("customTokenInvalid"));
       return;
     }
     setCtSending(true); setCtError("");
@@ -100,14 +101,14 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
         method: "POST",
         body: JSON.stringify({ contract, label: null, chainType: chain.vm || "EVM" }),
       });
-      if (!res.ok) { const d = await res.json().catch(() => ({ error: "failed" })) as { error?: string }; setCtError(d.error || "Failed"); setCtSending(false); return; }
+      if (!res.ok) { const d = await res.json().catch(() => ({})) as { error?: string }; setCtError(`${t("customTokenFailed")}${d.error ? ` (${d.error})` : ""}`); setCtSending(false); return; }
       setCtAdded(true);
       setNewCtContract("");
       setTimeout(() => { setCtAdded(false); setShowAddToken(false); }, 1500);
       if (onRefresh) { try { await onRefresh(); } catch { /* refresh best-effort */ } }
     } catch (e) { setCtError((e as Error).message); }
     setCtSending(false);
-  }, [newCtContract, chain.vm, onRefresh]);
+  }, [newCtContract, chain.vm, onRefresh, t]);
 
   // Computed total: subtract admin-blocked scam tokens from displayed value
   const [cleanTotalVersion, setCleanTotalVersion] = useState(0);
@@ -166,7 +167,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
               {cexProviderMeta ? <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent">CEX</span> : <VmBadge vm={chain.vm} />}
                 {walletLabel ? <span className="text-xs text-muted">{walletLabel}</span> : null}
                 {!cexProviderMeta && cacheAgeLabel(chain.cachedAt, undefined, language) ? (
-                  <span className="text-[11px] text-muted" title={t("scanObservedTitle").replace("{at}", new Date(chain.cachedAt as string).toLocaleString())}>
+                  <span className="text-[11px] text-muted" title={fill(t("scanObservedTitle"), { at: new Date(chain.cachedAt as string).toLocaleString(language) })}>
                     {cacheAgeLabel(chain.cachedAt, undefined, language)}
                   </span>
                 ) : null}
@@ -221,7 +222,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                   className="inline-flex items-center gap-1 rounded border border-yellow-400/20 bg-yellow-400/5 px-2 py-0.5 text-[11px] font-medium text-yellow-400/80 shrink-0"
                   title={gmDeployBlockedMessage(getGmWindDown(chainKeyLower)!)}
                 >
-                  <TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("gmWindingDown").replace("{chain}", getGmWindDown(chainKeyLower)!.chainKey).replace("{date}", getGmWindDown(chainKeyLower)!.announcedShutdown)}
+                  <TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {fill(t("gmWindingDown"), { chain: getGmWindDown(chainKeyLower)!.chainKey, date: getGmWindDown(chainKeyLower)!.announcedShutdown })}
                 </span>
               ) : (
               <button
@@ -272,7 +273,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
 
       {showAddToken ? (
         <div className="mt-3 rounded-md border border-border bg-card p-3 space-y-2">
-          <p className="text-xs text-fg font-medium">{t("customTokenFor").replace("{chain}", chain.chainName)} <span className="text-muted font-normal">{t("customTokenVisible")}</span></p>
+          <p className="text-xs text-fg font-medium">{fill(t("customTokenFor"), { chain: chain.chainName })} <span className="text-muted font-normal">{t("customTokenVisible")}</span></p>
           <div className="flex items-center gap-2">
             <input
               type="text"
@@ -313,7 +314,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
               {rpcErrors.slice(0, 5).map((e, i) => (
                 <p key={i} className="text-yellow-200 ml-3 break-all">{e.message}</p>
               ))}
-              {rpcErrors.length > 5 ? <p className="text-yellow-200 ml-3">{t("errorsMore").replace("{n}", String(rpcErrors.length - 5))}</p> : null}
+              {rpcErrors.length > 5 ? <p className="text-yellow-200 ml-3">{fill(t("errorsMore"), { n: rpcErrors.length - 5 })}</p> : null}
             </details>
           ) : null}
           {priceErrors.length > 0 ? (

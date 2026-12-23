@@ -2,7 +2,7 @@
 import { VmBadge } from "@/components/ChainCard";
 import { detectChainType } from "@wcore/shared";
 import { getCexProviderMeta, parseCexWalletAddress } from "@/lib/cex-display";
-import { withCount } from "@/lib/i18n";
+import { fill, withCount } from "@/lib/i18n";
 import { usePreferences } from "./PreferencesProvider";
 
 export function WalletSelector({
@@ -47,7 +47,7 @@ export function WalletSelector({
           type="button"
           onClick={() => setEnabledAddresses(enabledAddresses.length === totalCount ? [] : selectorWallets.map((w) => w.address))}
           className="rounded-full border border-border/60 px-2.5 py-0.5 text-[11px] text-muted hover:text-fg hover:border-accent/30 transition"
-        >{enabledAddresses.length === totalCount ? t("deselectAll") : withCount(t("selectedOf"), enabledAddresses.length).replace("{total}", String(totalCount))}</button>
+        >{enabledAddresses.length === totalCount ? t("deselectAll") : fill(withCount(t("selectedOf"), enabledAddresses.length), { total: totalCount })}</button>
       </div>
       {(["EVM", "SVM", "COSMOS", "TON", "CEX"] as const).map(vm => {
         const vmAddresses = selectorWallets.filter((wallet) => {

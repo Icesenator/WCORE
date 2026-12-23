@@ -18,7 +18,7 @@ import { lastKnownKey } from "@/lib/refresh-outcome";
 
 const ValueDistribution = dynamic(() => import("@/components/ValueDistribution").then(m => ({ default: m.ValueDistribution })), { ssr: false });
 import { usePreferences } from "@/components/PreferencesProvider";
-import { withCount } from "@/lib/i18n";
+import { fill, withCount } from "@/lib/i18n";
 import { useWallet } from "@/components/ConnectButton";
 import { useGmContracts } from "@/hooks/useGmContracts";
 import { adjustForScams, useScamOverrideSync } from "./scam-detector";
@@ -246,7 +246,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
       {scanOrch.showToast ? (
         <div className="mb-4 rounded-lg border border-accent/30 bg-accent/10 px-4 py-2.5 flex items-center gap-2 animate-pulse">
           <CircleCheck className="inline-block h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
-          <span className="text-xs text-fg">{t("scanCompleteToast").replace("{chains}", String(scanOrch.toast.chains)).replace("{tokens}", String(scanOrch.toast.tokens))}</span>
+          <span className="text-xs text-fg">{fill(t("scanCompleteToast"), { chains: scanOrch.toast.chains, tokens: scanOrch.toast.tokens })}</span>
         </div>
       ) : null}
 
@@ -255,7 +255,7 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
           {totalEur > prevTotal ? <TrendingUp className="inline-block h-5 w-5 shrink-0 text-accent" aria-hidden="true" /> : <TrendingDown className="inline-block h-5 w-5 shrink-0 text-red-400" aria-hidden="true" />}
           <div className="text-sm">
             <span className="text-fg">{totalEur > prevTotal ? "+" : ""}{formatValue(totalEur - prevTotal)}</span>
-            <span className="text-muted ml-1">{t("walletSinceLastScan").replace("{v}", formatValue(prevTotal))}</span>
+            <span className="text-muted ml-1">{fill(t("walletSinceLastScan"), { v: formatValue(prevTotal) })}</span>
           </div>
         </div>
       ) : null}
@@ -511,8 +511,8 @@ export function WalletContent({ addresses, linkedAddresses: linkedAddrs, chains,
                     </div>
                     <p className="text-xl font-bold tabular-nums mb-2">{formatValue(wallet.totalEur)}</p>
                     <div className="flex items-center gap-3 text-[11px] text-muted mb-3">
-                      <span>{chainCount} {chainCount > 1 ? t("chains") : t("chain")}</span>
-                      <span>{tokenCount} {tokenCount > 1 ? t("tokens") : t("token") ?? "token"}</span>
+                      <span>{withCount(t("chainCount"), chainCount)}</span>
+                      <span>{withCount(t("tokenCount"), tokenCount)}</span>
                     </div>
                     {topTokens.length > 0 ? (
                       <div className="space-y-1.5 pt-2 border-t border-border/30">

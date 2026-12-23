@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Logo } from "./Logo";
+import { fill } from "@/lib/i18n";
 import { type GmContractWithBalance, getNativeSymbol, hasWithdrawableBalance, weiToNative, withdrawBlockedMessage, balanceUnreadableMessage } from "@/hooks/useGmContracts";
 import { usePreferences } from "./PreferencesProvider";
 import { getApiUrl } from "@/lib/api";
@@ -162,12 +163,12 @@ export function GmWithdrawButton({
       }
       return value;
     } catch (e) {
-      setError((e as Error).message || "Failed to refresh");
+      setError((e as Error).message || t("gmBalanceRefreshFailed"));
       return null;
     } finally {
       setRefreshing(false);
     }
-  }, [contract, balanceKind]);
+  }, [contract, balanceKind, t]);
 
   if (!contract || !balance) return null;
   const isBalanceUnavailable = !hasWithdrawableBalance(balance);
@@ -215,7 +216,7 @@ export function GmWithdrawButton({
         // its receipt arrives: withdrawingId holds one id, so starting B must not re-enable A.
         disabled={withdrawingId !== null || refreshing}
         className={`${compact ? "rounded border px-2 py-0.5 text-[11px]" : "rounded border px-3 py-1 text-xs"} font-semibold disabled:opacity-50 transition ${colorClass} ${className}`}
-        title={isBalanceUnavailable ? t("gmSwitchNetworkTitle").replace("{chain}", contract.chainKey.replace(/_/g, " ")) : t("gmWithdrawTitle").replace("{amount}", `${amountStr} ${symbol}`)}
+        title={isBalanceUnavailable ? fill(t("gmSwitchNetworkTitle"), { chain: contract.chainKey.replace(/_/g, " ") }) : fill(t("gmWithdrawTitle"), { amount: `${amountStr} ${symbol}` })}
       >
         {refreshing ? (
           <Logo className={`h-3 w-3 ${isPlatform ? "text-amber-400/80" : "text-emerald-400/80"} animate-spin inline-block`} />

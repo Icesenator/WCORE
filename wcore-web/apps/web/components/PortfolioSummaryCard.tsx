@@ -3,7 +3,7 @@ import { Download, Plus, RefreshCw, Share2 } from "lucide-react";
 import Link from "next/link";
 import type { ChainScan } from "@wcore/shared";
 import { usePreferences } from "@/components/PreferencesProvider";
-import { withCount } from "@/lib/i18n";
+import { fill, withCount } from "@/lib/i18n";
 import { exportCSV, hasFailedChains } from "@/lib/csv-export";
 import { getApiUrl } from "@/lib/api";
 import { buildShareCardUrl, portfolioOutputAvailability } from "@/lib/share-card";
@@ -106,7 +106,7 @@ export function PortfolioSummaryCard({
               disabled
               className="inline-flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium cursor-not-allowed text-muted opacity-50"
               title={blockedTitle}
-              aria-label={t("shareUnavailable").replace("{why}", blockedTitle)}
+              aria-label={fill(t("shareUnavailable"), { why: blockedTitle })}
             ><Share2 className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("walletShare")}</button>
           )}
         </div>

@@ -211,7 +211,7 @@ test("discoverTokensFromExplorer filters spam tokens", async () => {
   assert.equal(result.tokens[0]!.symbol, "REALTOKEN-S-1234567890-Example");
 });
 
-// 2026-12-23 : dix-huit chaînes tiennent leur propre explorateur Blockscout, sans clé. Il complète la recherche dans
+// 2026-12-23 : quatorze chaînes ont leur propre explorateur Blockscout, sans clé. Il complète la recherche dans
 // les blocs récents, il ne la remplace jamais.
 const HOLDER = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
 const answer = (body: unknown, status = 200) => (async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status })) as typeof fetch;

@@ -18,7 +18,12 @@
  * actives : mêmes journaux que le nœud de référence. PAGINATE_LOGS y est obligatoire : plusieurs répondent
  * « rien » pour un bloc qu'ils n'ont pas encore, seul le curseur paginé s'en protège.
  * MIN_LOG_SCAN_BLOCKS couvre l'écart entre deux lectures du classeur (jusqu'à 60 min sur BSC, 140 ailleurs)
- * là où 5 000 blocs n'y suffisent pas : 0,45 s par bloc sur BSC, 0,9 sur Avalanche, 0,11 sur Robinhood.
+ * là où 5 000 blocs n'y suffisent pas : 0,45 s par bloc sur BSC, 0,9 sur Avalanche et Shido, 1 sur Unichain,
+ * 0,5 sur LightLink, 0,11 sur Robinhood.
+ *
+ * LOG_CHUNK_BLOCKS + PAGINATE_LOGS (2026-12-23) = plus grande plage qu'un nœud de la chaîne accepte, mesurée avec
+ * des adresses actives : tous refusaient la fenêtre de 5 000 blocs (drpc est passé à 100 blocs par appel sur son
+ * offre gratuite). Pas MAX_LOG_RANGE : la recherche des contrats GM le lit aussi et perdrait en portée.
  */
 export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   RPC?: {
@@ -27,6 +32,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   };
   CHAIN?: { NATIVE_LLAMA_ID: string; NATIVE_GECKO_ID: string };
 }>> = {
+  ARBITRUM_NOVA: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true } },
   // 2026-12-22, comme B2, CYBER, MATCHAIN et MERLIN : aucun nœud n'accepte plus de 1 000 blocs par appel.
   // La fenêtre de 5 000 blocs était refusée partout : aucun jeton découvert, lecture toujours dégradée.
   ASTAR: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
@@ -46,12 +52,29 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   CITREA: { RPC: { MAX_LOG_RANGE: 1000 } },
   // 2026-12-22, comme PULSECHAIN et SHIDO_NETWORK : l'identifiant CoinGecko du registre n'a plus de prix
   // vivant (dernier prix vieux de huit ans pour « creditcoin », 214 h pour « shido », 146 h pour « pulsechain »).
-  CREDITCOIN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:creditcoin-2", NATIVE_GECKO_ID: "creditcoin-2" } },
+  CREDITCOIN: {
+    RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true },
+    CHAIN: { NATIVE_LLAMA_ID: "coingecko:creditcoin-2", NATIVE_GECKO_ID: "creditcoin-2" },
+  },
   CRONOS: { RPC: { MAX_LOG_RANGE: 2000 } },
   CYBER: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
+  // 1 000 blocs : accepté aussi par deux nœuds de la chaîne, qui prennent le relais.
+  ETHEREUM: { RPC: {
+    LOG_ENDPOINTS: ["https://rpc.mevblocker.io", "https://public-eth.nownodes.io"],
+    PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 1_000,
+  } },
+  ETHERLINK: { RPC: { LOG_CHUNK_BLOCKS: 500, PAGINATE_LOGS: true } },
+  FANTOM: { RPC: {
+    LOG_ENDPOINTS: ["https://rpc.fantom.network", "https://rpcapi.fantom.network"],
+    PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 5_000,
+  } },
   FLARE: { RPC: { MAX_LOG_RANGE: 30 } }, // nœud Flare : "maximum is set to 30"
+  FVM: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true } },
   GRAVITY: { RPC: { MAX_LOG_RANGE: 2000 } },
   HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 } },
+  ICB_NETWORK: { RPC: { LOG_CHUNK_BLOCKS: 1_000, PAGINATE_LOGS: true } },
+  IOTA_EVM: { RPC: { LOG_CHUNK_BLOCKS: 1_000, PAGINATE_LOGS: true } },
+  LIGHTLINK: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 17_000 } },
   LINEA: { RPC: { LOG_ENDPOINTS: ["https://linea.api.pocket.network"], PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000 } },
   MATCHAIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   MERLIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
@@ -71,7 +94,11 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 5_000,
   } },
   SEI: { RPC: { MAX_LOG_RANGE: 2000 } },
-  SHIDO_NETWORK: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:shido-2", NATIVE_GECKO_ID: "shido-2" } },
+  SHIDO_NETWORK: {
+    RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 10_000 },
+    CHAIN: { NATIVE_LLAMA_ID: "coingecko:shido-2", NATIVE_GECKO_ID: "shido-2" },
+  },
+  SKALE: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true } },
   // 2026-12-22 : seuls les deux hôtes de la fondation Solana acceptent encore la lecture des jetons
   // (getTokenAccountsByOwner), chacun avec son propre quota ; ils passent donc en premier. publicnode
   // la refuse après 3 s et Pocket aussitôt : ils ne servent qu'au solde natif. À quatre, la majorité
@@ -82,8 +109,13 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     "https://solana-rpc.publicnode.com",
     "https://solana.api.pocket.network",
   ] } },
+  SONEIUM: { RPC: { LOG_CHUNK_BLOCKS: 1_000, PAGINATE_LOGS: true } },
   // 2026-12-22 : rpc.stable.xyz refuse au-delà de 1 024 blocs (-32000).
   STABLE: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
+  UNICHAIN: { RPC: {
+    LOG_ENDPOINTS: ["https://unichain.gateway.tenderly.co", "https://unichain.api.pocket.network"],
+    PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 5_000, MIN_LOG_SCAN_BLOCKS: 9_000,
+  } },
   ZKLINKNOVA: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
 };
 

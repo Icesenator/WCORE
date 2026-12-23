@@ -121,6 +121,13 @@ test("a 500,000-block window is split into 10,000-block chunks by default, its l
   assert.deepEqual(d.ranges.at(-1), ["0x7a120", "0x7a120"]);
 });
 
+test("a range one block larger than the chunk is split: nodes count both bounds", async () => {
+  const d = countingDiscovery();
+  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x1", toBlock: `0x${(5_001).toString(16)}`, chunkBlocks: 5_000 });
+  assert.deepEqual(d.ranges.slice(0, 2), [["0x1", "0x1388"], ["0x1389", "0x1389"]]);
+  assert.equal(d.ranges.length, 2 * 2);
+});
+
 test("a chain chunk size lets an RPC that serves the whole range answer in one call per direction", async () => {
   const d = countingDiscovery();
   await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x0", toBlock: `0x${(500_000).toString(16)}`, chunkBlocks: 1_000_000 });

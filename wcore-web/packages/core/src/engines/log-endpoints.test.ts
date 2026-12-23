@@ -132,14 +132,14 @@ test("un nœud réservé trop en retard, muet ou d'une autre chaîne est écart�
 });
 
 test("sans nœud réservé, ou sans tête connue, rien ne change et rien n'est demandé", async () => {
-  for (const { endpoints, calls } of [await scanEndpoints({}, "ETHEREUM"), await scanEndpoints({}, "BSC", "latest")]) {
+  for (const { endpoints, calls } of [await scanEndpoints({}, "OPTIMISM"), await scanEndpoints({}, "BSC", "latest")]) {
     assert.deepEqual([endpoints, calls.length], [OWN, 0]);
   }
 });
 
 test("configuration : nœuds en https, absents de la liste de la chaîne, fenêtre tenue en une lecture", () => {
   const reserved = chainList.filter((c) => c.RPC?.LOG_ENDPOINTS);
-  assert.deepEqual(reserved.map((c) => c.key).sort(), ["AVALANCHE", "BSC", "CELO", "LINEA", "ROBINHOOD_CHAIN", "RONIN", "SCROLL"]);
+  assert.deepEqual(reserved.map((c) => c.key).sort(), ["AVALANCHE", "BSC", "CELO", "ETHEREUM", "FANTOM", "LINEA", "ROBINHOOD_CHAIN", "RONIN", "SCROLL", "UNICHAIN"]);
   for (const chain of reserved) {
     const urls = chain.RPC!.LOG_ENDPOINTS as string[];
     assert.ok(urls.length > 0 && urls.every((url) => url.startsWith("https://") && !chain.RPC!.ENDPOINTS!.includes(url)), chain.key);

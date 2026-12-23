@@ -321,16 +321,20 @@ test("curseur : chaîne paginée sans parcours de logs (explorateur suffisant), 
 
 // ── Configuration ciblée ─────────────────────────────────────────────────────
 
-// Chaînes dont aucun nœud n'accepte plus de 1 000 blocs par appel.
-const PAGINATED = ["ASTAR", "B2", "CYBER", "MATCHAIN", "MERLIN", "OPENLEDGER", "STABLE", "ZKLINKNOVA"];
+// Plus grande plage acceptée par un nœud de la chaîne, en blocs par appel (mesures des 09/11, 22/12 et 23/12/2026).
+const PAGINATED: Record<string, number> = {
+  ARBITRUM_NOVA: 2000, ASTAR: 1000, B2: 1000, CREDITCOIN: 2000, CYBER: 1000, ETHERLINK: 500, FVM: 2000,
+  ICB_NETWORK: 1000, IOTA_EVM: 1000, LIGHTLINK: 2000, MATCHAIN: 1000, MERLIN: 1000, OPENLEDGER: 1000,
+  SHIDO_NETWORK: 2000, SKALE: 2000, SONEIUM: 1000, STABLE: 1000, ZKLINKNOVA: 1000,
+};
 
-test("hors nœuds réservés (log-endpoints.test.ts), seules les chaînes bornées à 1 000 blocs sont paginées, en segments de 1 000 blocs", () => {
-  assert.deepEqual(chainList.filter((c) => !c.RPC?.LOG_ENDPOINTS && resolveLogPagination(c.key).paginate).map((c) => c.key).sort(), PAGINATED);
-  for (const key of PAGINATED) assert.deepEqual(resolveLogPagination(key), { paginate: true, chunkSize: 1000 }, key);
+test("hors nœuds réservés (log-endpoints.test.ts), seules les chaînes à limite mesurée sont paginées, chacune à sa limite", () => {
+  const paginated = chainList.filter((c) => !c.RPC?.LOG_ENDPOINTS && resolveLogPagination(c.key).paginate);
+  assert.deepEqual(Object.fromEntries(paginated.map((c) => [c.key, resolveLogPagination(c.key).chunkSize])), PAGINATED);
 });
 
 test("coexistence : fenêtre des chaînes paginées (plancher MIN_LOG_SCAN_BLOCKS) tenue par le budget de segments", () => {
-  for (const key of PAGINATED) {
+  for (const key of Object.keys(PAGINATED)) {
     const chain = getChain(key);
     assert.ok(chain, key);
     const window = effectiveLogScanWindow(chain as never, undefined);
@@ -340,7 +344,7 @@ test("coexistence : fenêtre des chaînes paginées (plancher MIN_LOG_SCAN_BLOCK
 });
 
 test("négatif : les autres chaînes, bornées ou non, ne changent pas de mode", () => {
-  for (const key of ["ETHEREUM", "BASE", "CITREA", "HYPEREVM", "MONAD", "MORPH", "SWAN", "NOT_A_CHAIN"]) {
+  for (const key of ["OPTIMISM", "BASE", "CITREA", "HYPEREVM", "MONAD", "MORPH", "SWAN", "NOT_A_CHAIN"]) {
     assert.equal(resolveLogPagination(key).paginate, false, key);
   }
 });

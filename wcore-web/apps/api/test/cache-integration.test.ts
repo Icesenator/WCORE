@@ -298,7 +298,7 @@ describe("Redis Cache Integration — SVM & Cosmos", () => {
       payload: { address: evmAddr, chains: ["ETHEREUM"], deepScan: false },
     });
     assert.equal(res.statusCode, 200);
-    const data = JSON.parse(res.payload) as { chains: Array<{ tokens: Array<{ contract: string }>; native: { balance: number } }> };
+    const data = JSON.parse(res.payload) as { chains: Array<{ tokens: Array<{ contract: string }>; native: { balance: number }; errors: Array<{ message: string }> }> };
     assert.ok(data.chains?.length > 0, "scan returned chains for ETHEREUM");
 
     await new Promise(r => setTimeout(r, CACHE_FLUSH_MS));
@@ -318,7 +318,9 @@ describe("Redis Cache Integration — SVM & Cosmos", () => {
     // Block cursor: key = disc:{address}:{chainKey}:block
     const blockKey = `${discKey}:block`;
     const cachedBlock = await sharedCache.get<number>(blockKey);
-    if (cachedTokens) {
+    // Public nodes may all refuse the search in recent blocks: the cursor then stays before the first block nobody searched.
+    const searchRefused = data.chains[0]!.errors.some(({ message }) => /^\[logs\] PARTIAL|^blockNumber unavailable/.test(message));
+    if (cachedTokens && !searchRefused) {
       assert.ok(typeof cachedBlock === "number" && cachedBlock > 0,
         `block cursor should exist and be positive, got ${cachedBlock}`);
     }

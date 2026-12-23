@@ -126,11 +126,22 @@ describe("nodes left behind by their chain", () => {
     assert.deepEqual(await (await open("GRAVITY", 1625)).kept([0, null, null, 1172], [127001, null, null]), [3]);
   });
 
-  test("a node that does not give its latest block, or gives one in the future, proves nothing", async () => {
+  test("a node that does not give its latest block, or gives one in the future, proves nothing", async (t) => {
     assert.deepEqual(await (await open("BASE", 8453)).kept([null, 0, null]), [0, 1, 2]);
     assert.deepEqual(await (await open("BASE", 8453)).kept([-48, 0, 0]), [0, 1, 2]);
-    // Less than an hour ahead, its answer is kept, but it counts as now: the others are two minutes late, not an hour.
+    // Its clock says nothing about the others either: neither on a busy chain, nor on a quiet one, nor ten minutes later.
     assert.deepEqual(await (await open("BASE", 8453)).kept([-59 / 60, 2 / 60, 2 / 60]), [0, 1, 2]);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const quiet = await open("BASE", 8453);
+    assert.deepEqual(await quiet.kept([-59 / 60, 43, 43.5]), [0, 1, 2]);
+    t.mock.timers.tick(11 * 60_000);
+    await quiet.kept([null, 43.2, 43.7]);
+    await new Promise(setImmediate);
+    assert.deepEqual(await quiet.kept([null, 43.2, 43.7]), [0, 1, 2]);
+  });
+
+  test("a block a few seconds ahead of our clock is an ordinary one: the stopped node is still found", async () => {
+    assert.deepEqual(await (await open("BASE", 8453)).kept([-10 / 3600, 55, -10 / 3600]), [0, 2]);
   });
 
   test("a stopped node does not come back when the others fall silent: no balance rather than an old one", async (t) => {

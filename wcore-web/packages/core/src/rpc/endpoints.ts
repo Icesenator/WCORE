@@ -20,6 +20,8 @@ const identityInflight = new Map<string, Promise<boolean>>();
 /** Au-delà, un nœud est tenu pour arrêté. Mesure du 23/12/2026, 350 nœuds : aucun retard entre deux minutes et deux jours. */
 export const LATE_NODE_MS = 60 * 60 * 1000;
 const HEAD_TIMEOUT_MS = 2000;
+/** Avance tolérée d'un bloc sur notre horloge. Au-delà, il ne sert pas de référence : il ferait passer les autres pour arrêtés. */
+const CLOCK_MARGIN_MS = 60 * 1000;
 /** Par nœud : heure de la dernière comparaison, et la première, que la lecture attend. */
 const headChecks = new Map<string, { ts: number; first: Promise<void> }>();
 const stoppedNodes = new Set<string>();
@@ -123,9 +125,8 @@ export async function getVerifiedEvmRpcEndpoints(
 function findStoppedNodes(chainKey: string, endpoints: string[], rpc: EvmRpc): Promise<unknown> {
   const now = Date.now();
   if (endpoints.some((endpoint) => now - (headChecks.get(endpoint)?.ts ?? 0) > IDENTITY_OK_TTL_MS)) {
-    const check = Promise.all(endpoints.map((endpoint) => readHeadTime(rpc, endpoint))).then((heads) => {
-      // Un bloc daté du futur compte pour maintenant : une horloge en avance ne fait passer personne pour arrêté.
-      const newest = Math.max(newestHead.get(chainKey) ?? 0, ...heads.map((at) => Math.min(at ?? 0, now)));
+    const check = Promise.all(endpoints.map((endpoint) => readHeadTime(rpc, endpoint, { aheadMs: CLOCK_MARGIN_MS }))).then((heads) => {
+      const newest = Math.max(newestHead.get(chainKey) ?? 0, ...heads.map((at) => at ?? 0));
       newestHead.set(chainKey, newest);
       endpoints.forEach((endpoint, index) => {
         const at = heads[index];
@@ -143,12 +144,12 @@ function findStoppedNodes(chainKey: string, endpoints: string[], rpc: EvmRpc): P
 export async function readHeadTime(
   rpc: EvmRpc,
   endpoint: string,
-  options: { now?: number; signal?: AbortSignal } = {},
+  options: { now?: number; signal?: AbortSignal; aheadMs?: number } = {},
 ): Promise<number | null> {
   try {
     const block = await rpc.call<{ timestamp?: string } | null>(endpoint, "eth_getBlockByNumber", ["latest", false], { signal: options.signal, timeoutMs: HEAD_TIMEOUT_MS });
     const at = Number(block?.timestamp) * 1000;
-    return at > 0 && at < (options.now ?? Date.now()) + LATE_NODE_MS ? at : null;
+    return at > 0 && at < (options.now ?? Date.now()) + (options.aheadMs ?? LATE_NODE_MS) ? at : null;
   } catch {
     return null;
   }

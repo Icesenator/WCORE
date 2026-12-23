@@ -115,8 +115,12 @@ describe("robustesse (relecture PR 182)", () => {
       "client: shut down on SIGTERM and SIGINT",
       "fix(zones): shut down the node when a role teardown is unproven",
       "If the odds of a US government shutdown cross 30%, close every leveraged position.",
+      "Players can burn NFTs from games that have shut down",
     ]) assert.equal(keywordSnippets(note, true).length, 0, note);
-    for (const note of ["The network will shut down on August 15.", "We are shutting down the rollup next month.", "Shutdown of the Acme mainnet: May 1.", "Fantom Opera will be shut down on August 15."]) {
+    for (const note of ["The network will shut down on August 15.", "We are shutting down the rollup next month.", "Shutdown of the Acme mainnet: May 1.",
+      // Sans mot du reseau : la chaine est designee par son nom.
+      "Fantom Opera will be shut down on August 15.", "We are shutting down Acme.", "Acme will permanently shut down.", "Acme has been shut down.", "Acme shutdown: May 1, 2027",
+      "The bridge will close on May 1, 2027."]) {
       assert.equal(keywordSnippets(note, true).length, 1, note);
     }
     assert.equal(keywordSnippets("Acme is shutting down.").length, 1, "hors notes de version, le mot suffit");

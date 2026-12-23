@@ -52,11 +52,13 @@ export interface WatchResult { checked: number; failed: number; proposals: Propo
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 // Notes de version : « migrat* », « deprecat* » et « relaunch* » y sont des termes techniques courants ; seul le vocabulaire d'arret est retenu.
-// « shutdown » y designe presque toujours un programme (« graceful shutdown ») : il ne compte que dans une phrase qui parle du reseau.
+// « shutdown » y designe presque toujours un programme (« graceful shutdown ») : il ne compte que dans une phrase qui parle du reseau,
+// qui l'annonce (« we are shutting down X », « X will be shut down ») ou qui le date.
 const NET = "mainnet|network|chain|rollup|l2";
 const END = `deprecat\\w*|retir(?:e[sd]?|ing)|${DOWN}`;
+const DOWN_SAID = `(?:is|are|has|will)${SEP}(?:be(?:en)?${SEP})?(?:\\w+${SEP})?${DOWN}|${DOWN}\\b[^.|\\n]{0,40}\\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?${SEP}\\d|20\\d\\d)`;
 const STRICT_KEYWORDS = new RegExp(
-  `\\b(${STOP}|will${SEP}be${SEP}(?:deprecated|retired|decommissioned|shut${SEP}?down)|(?:${NET})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${END})|(?:${END})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${NET}))\\b`, "gi");
+  `\\b(${STOP}|${BRIDGE}|${DOWN_SAID}|will${SEP}be${SEP}(?:deprecated|retired|decommissioned)|(?:${NET})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${END})|(?:${END})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${NET}))\\b`, "gi");
 
 // Contenu HTML echappe d'un flux : seules les balises (&lt;p&gt;...) sont decodees ; un « &lt; » de texte brut
 // (« versions < 2.0 ») reste echappe, pour ne pas etre pris pour le debut d'une balise.

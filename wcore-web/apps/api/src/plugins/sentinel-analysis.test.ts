@@ -38,7 +38,12 @@ describe("classement", () => {
   test("mot faible + date du jour (celle de l'article) => INFO ; date a venir => VIGILANCE", () => {
     assert.equal(analyzeSnippet("Dec 1, 2026 Acme has migrated its live chain to the OP Stack", NOW).level, "INFO");
     assert.equal(analyzeSnippet("Nov 30, 2026 Acme has migrated its live chain to the OP Stack", NOW).level, "INFO");
+    assert.equal(analyzeSnippet("Published on December 1, 2026: Acme has migrated its live chain", NOW).level, "INFO");
     assert.equal(analyzeSnippet("Migrate before Dec 2, 2026", NOW).level, "VIGILANCE");
+    // Echeance du jour meme, introduite comme telle.
+    for (const t of ["Migrate before December 1, 2026", "The claim closes on 1 December 2026", "Migrer avant le 1er décembre 2026", "Withdraw before 5:00 PM GMT on December 1, 2026"]) {
+      assert.equal(analyzeSnippet(t, NOW).level, "VIGILANCE", t);
+    }
   });
   test("mot faible + date passee ancienne => INFO", () => {
     assert.equal(change(["x y z"], ["x y z", "Migration done on 2020-01-01"]).level, "INFO");
@@ -156,6 +161,7 @@ describe("collecteur : traitement automatique de bout en bout", () => {
     await store.set(SENTINEL_KEYS.proposals, [
       mk("acme:watch:programme", releases, "TSS: drain TSS on graceful shutdown by @x"),
       mk("acme:watch:reseau", releases, "The network will shut down on August 15."),
+      mk("acme:watch:nom", releases, "We are shutting down Acme on May 1, 2027."),
       mk("acme:watch:more:1", releases, "(+3 autres passages nouveaux, par ex.) graceful shutdown"),
       mk("acme:watch:rejete", releases, "graceful shutdown", { status: "REJECTED", decidedAt: new Date(NOW - DAY).toISOString() }),
       mk("acme:watch:article", blog, "Nov 29, 2026 Acme has migrated its live chain"),
@@ -163,7 +169,7 @@ describe("collecteur : traitement automatique de bout en bout", () => {
     const watchSources = [{ chainKey: "acme", url: releases, publisher: "Acme", strict: true }, { chainKey: "acme", url: blog, publisher: "Acme" }];
     await runSentinelCheck({ store, fetchText: async () => ({ status: 404, text: "" }), now: () => NOW, watchSources });
     const after = new Map(((await store.get<Proposal[]>(SENTINEL_KEYS.proposals)) || []).map((p) => [p.id, p]));
-    assert.deepEqual([...after.keys()].sort(), ["acme:watch:article", "acme:watch:more:1", "acme:watch:rejete", "acme:watch:reseau"]);
+    assert.deepEqual([...after.keys()].sort(), ["acme:watch:article", "acme:watch:more:1", "acme:watch:nom", "acme:watch:rejete", "acme:watch:reseau"]);
     assert.equal(after.get("acme:watch:reseau")!.analysis!.level, "VIGILANCE");
     assert.equal(after.get("acme:watch:article")!.analysis!.level, "INFO");
     assert.equal(after.get("acme:watch:rejete")!.status, "REJECTED");

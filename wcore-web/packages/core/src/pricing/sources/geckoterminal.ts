@@ -155,6 +155,11 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     if (!skipTry2) {
       const try1 = this.checkThrottle() ? await this.tryTokenPrice(net, contract) : undefined;
       const try2 = this.checkThrottle() ? await this.tryToken(token, contract) : null;
+      // All its pools together hold less than the floor asked of a single one: nobody could trade at this price.
+      if (try2?.drained) {
+        await this.cache?.setMarker(gtConfirmMarkerKey(net, contract), NEED_TRY3, GT_REFUSAL_TTL_MS);
+        return { priceUsd: null, source: "gt", reason: "gt_untraded_price" };
+      }
       const try2Price = try2 && isPositiveFinite(try2.priceUsd) ? try2.priceUsd : null;
       const identity = { ...(try2?.symbol ? { symbol: try2.symbol } : {}), ...(try2?.name ? { name: try2.name } : {}) };
       const agreed = isPositiveFinite(try1) && try2Price != null && gtPricesAgree(try1, try2Price);
@@ -230,7 +235,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   }
 
   /** null: no answer. A 404 is an answer: GeckoTerminal does not know this token or its network. */
-  private async tryToken(token: PricingToken, contract: string): Promise<(SourcePrice & { untraded?: boolean }) | null> {
+  private async tryToken(token: PricingToken, contract: string): Promise<(SourcePrice & { untraded?: boolean; drained?: boolean }) | null> {
     const net = gtNetwork(token.chain);
     const url = `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${contract}`;
     await GeckoTerminalPriceSource.paceCall();
@@ -238,13 +243,15 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     if (res.status === 404) return { priceUsd: null, source: "gt" };
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      data?: { attributes?: { price_usd?: string | number | null; token_price_usd?: string | number | null; symbol?: string; name?: string; volume_usd?: { h24?: string | number | null } } };
+      data?: { attributes?: { price_usd?: string | number | null; token_price_usd?: string | number | null; symbol?: string; name?: string; volume_usd?: { h24?: string | number | null }; total_reserve_in_usd?: string | number | null } };
     };
     const attr = json.data?.attributes;
     const price = Number(attr?.price_usd ?? attr?.token_price_usd);
     const volume = attr?.volume_usd?.h24;
     const untraded = volume != null && volume !== "" && Number(volume) === 0;
-    if (isPositiveFinite(price)) return { priceUsd: price, source: "gt", symbol: attr?.symbol, name: attr?.name, untraded };
+    const reserve = attr?.total_reserve_in_usd;
+    const drained = reserve != null && reserve !== "" && Number(reserve) < GT_MIN_POOL_RESERVE_USD;
+    if (isPositiveFinite(price)) return { priceUsd: price, source: "gt", symbol: attr?.symbol, name: attr?.name, untraded, drained };
     return { priceUsd: null, source: "gt" };
   }
 

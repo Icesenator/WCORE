@@ -10,6 +10,7 @@ import {
   OnchainV3PriceSource,
   RealTPriceSource,
   ZoraCoinPriceSource,
+  holdingValue,
   priceTokenCascade,
   type IntraScanCache,
   type PricingCache,
@@ -18,7 +19,7 @@ import {
 } from "../pricing/index.js";
 import { roundUnitPrice } from "../pricing/rounding.js";
 import type { CacheStore } from "../cache/index.js";
-import { formatUnits, prefetchTokenLogo, resolveTokenLogoCachedOrFallback } from "../tokens/index.js";
+import { formatUnits, isListedToken, prefetchTokenLogo, resolveTokenLogoCachedOrFallback } from "../tokens/index.js";
 import type { DiscoveredToken } from "../tokens/index.js";
 import { type WalletAssetPrice, type EvmWalletToken, roundMoney, getNativeLogo } from "./evm-types.js";
 
@@ -87,6 +88,7 @@ export async function priceToken(
   errors: string[],
   intraScanCache?: IntraScanCache,
   skipCache?: boolean,
+  requested?: boolean,
 ): Promise<EvmWalletToken> {
   const pricingContract = known.pricingContract ?? known.contract;
   const pricingMode = known.defi?.pricing?.mode;
@@ -115,6 +117,7 @@ export async function priceToken(
     chain,
     isStable: vetted && getStablecoinType(known.symbol) !== null,
     peg: getStablecoinType(known.symbol) ?? "USD",
+    vouched: requested || vetted || isListedToken(chain.key, pricingContract),
   };
   const priced = await priceTokenCascade({
     token,
@@ -126,6 +129,7 @@ export async function priceToken(
     intraScanCache,
   });
   if (priced.reason && priced.reason !== "NO_PRICE") errors.push(`${known.symbol} price: ${priced.reason}`);
+  const held = holdingValue(balance, priced);
   return {
     contract: pricingContract,
     symbol: known.symbol,
@@ -145,9 +149,9 @@ export async function priceToken(
       return fast;
     })(),
     balance,
-    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
-    valueEur: priced.priceEur == null ? null : roundMoney(balance * priced.priceEur),
-    priceSource: priced.priceEur == null ? null : (priced.source ?? null),
+    ...held,
+    priceSource: held.priceEur == null ? null : (priced.source ?? null),
+    ...(priced.maxValueEur == null ? {} : { maxValueEur: priced.maxValueEur }),
     ...(priced.stale ? { priceStale: true, priceTs: priced.priceTs } : {}),
   };
 }

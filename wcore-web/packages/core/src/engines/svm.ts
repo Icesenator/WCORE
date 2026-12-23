@@ -18,6 +18,7 @@ import {
   type PricingCache,
   type PricingSourceSet,
   type PricingToken,
+  holdingValue,
 } from "../pricing/index.js";
 import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases, RequestedTokenStatus } from "./types.js";
 import type { WalletAssetPrice } from "./evm.js";
@@ -377,7 +378,7 @@ export async function getSvmWalletAssets(
         const learnedName = !name.trim() || name === ta.mint.slice(0, 8) || name === symbol ? "" : name;
         rememberSvmMeta(ta.mint, { symbol, name: learnedName, decimals, source: "rpc" });
       }
-      pricedTokens[idx] = await priceSvmToken(svmChain, ta.mint, symbol, name, logoUrl, meta, balance, decimals, fxRate, sources, priceCache, errors, opts.intraScanCache, opts.forceRefresh === true);
+      pricedTokens[idx] = await priceSvmToken(svmChain, ta.mint, symbol, name, logoUrl, meta, balance, decimals, fxRate, sources, priceCache, errors, opts.intraScanCache, opts.forceRefresh === true, requestedMints.includes(ta.mint));
 
       if (cache && rawAmountToBigInt(ta.amount) > 0n) {
         const tokenCacheKey = `token:${key.toLowerCase()}:${ta.mint}:${address}`;
@@ -683,6 +684,7 @@ async function priceSvmToken(
   errors: string[],
   intraScanCache?: IntraScanCache,
   skipPriceCache = false,
+  requested = false,
 ): Promise<SvmWalletToken> {
   const token: PricingToken = {
     key: `${chain.key.toLowerCase()}:${mint}`,
@@ -692,6 +694,7 @@ async function priceSvmToken(
     chain,
     isStable: metadata?.isStable,
     peg: metadata?.peg,
+    vouched: requested,
   };
   const priced = await priceTokenCascade({
     token,
@@ -763,8 +766,7 @@ async function priceSvmToken(
     name: display.name,
     decimals,
     balance,
-    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
-    valueEur: priced.priceEur == null ? null : roundMoney(balance * priced.priceEur),
+    ...holdingValue(balance, priced),
     logoUrl,
   };
 }

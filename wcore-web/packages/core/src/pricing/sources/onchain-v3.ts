@@ -211,6 +211,7 @@ export class OnchainV3PriceSource implements TokenPriceSource {
       priceUsd: best.priceUsd,
       source: "onchain-v3",
       reason: `${best.factory}:${best.quoteLabel}:${best.fee}`,
+      depthUsd: best.quoteReserveUsd,
     };
   }
 

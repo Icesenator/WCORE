@@ -1,7 +1,7 @@
 // Run: node --import tsx --test packages/core/src/pricing/cascade.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { priceTokenCascade } from "./cascade.js";
+import { holdingValue, priceTokenCascade } from "./cascade.js";
 import { MemoryPricingCache } from "./types.js";
 import { getStablecoinType } from "./stablecoins.js";
 import { NEED_TRY3 } from "./markers.js";
@@ -952,3 +952,49 @@ test("forceRefresh still falls back to a stale registry price on full outage", a
 // tokens (DAYS, SWEET) have no DefiLlama coverage and the price comes from
 // DexScreener/GT. The mirror must be applied AFTER the underlying is priced
 // in the same scan, not at the cascade level.
+
+test("a holding cannot be worth more than its pool can support", async () => {
+  const priced = async (priceUsd: number, depthUsd: number | undefined, source = "dex", over: Partial<PricingToken> = {}) => {
+    const sources = sourceSet({});
+    sources.dexscreener.getTokenPriceUsd = async () => ({ priceUsd, source, depthUsd });
+    const cache = new MemoryPricingCache();
+    const live = await priceTokenCascade({ token: token(over), fxRate, cache, sources });
+    // The next scan reads the shared cache: it must reach the same decision.
+    const kept = await cache.getPrice(live.key);
+    await cache.setPrice(live.key, { ...kept!, symbol: "TEST" });
+    const cached = await priceTokenCascade({ token: token(over), fxRate, cache, sources: sourceSet({}) });
+    assert.equal(cached.trail.at(-1)?.source, "cache");
+    return [live, cached];
+  };
+  const values = async (balance: number, ...args: Parameters<typeof priced>) =>
+    (await priced(...args)).map((result) => holdingValue(balance, result).valueEur);
+
+  // 10 units at 5,000 $ on a pool that holds 60 $: nobody could sell them.
+  assert.deepEqual(await values(10, 5000, 60), [null, null]);
+  assert.deepEqual(await values(10, 50, 60), [460, 460], "500 $ on a pool of 60 $");
+  assert.deepEqual(await values(10, 5000, 20_000), [46_000, 46_000]);
+  // A depth that nobody measured counts as the least a source asks for: 50 $.
+  assert.deepEqual(await values(10, 51, undefined, "gt"), [null, null]);
+  assert.deepEqual(await values(10, 49, undefined, "gt"), [450.8, 450.8]);
+  // Prices that do not come from one pool, and tokens someone vouches for, are not concerned.
+  assert.deepEqual(await values(10, 5000, undefined, "llama-coins"), [46_000, 46_000]);
+  assert.deepEqual(await values(10, 5000, undefined, "gt", { vouched: true }), [46_000, 46_000]);
+  // The unit price goes with the value: a price without a value would still be read as a price.
+  const [live] = await priced(5000, 60);
+  assert.deepEqual(holdingValue(10, live!), { priceEur: null, valueEur: null });
+});
+
+test("a token that GeckoTerminal reports as untraded is not priced from its own pool", async () => {
+  const asked: string[] = [];
+  const read = async (reason: string) => {
+    asked.length = 0;
+    const sources = sourceSet({});
+    sources.geckoterminal.getTokenPriceUsd = async () => ({ priceUsd: null, source: "gt", reason });
+    sources.onchainV3.getTokenPriceUsd = async () => { asked.push("onchain-v3"); return 3; };
+    sources.zora = { getTokenPriceUsd: async () => { asked.push("zora"); return 3; } };
+    const { priceUsd } = await priceTokenCascade({ token: token(), fxRate, cache: new MemoryPricingCache(), sources });
+    return [priceUsd, ...asked];
+  };
+  assert.deepEqual(await read("gt_untraded_price"), [null]);
+  assert.deepEqual(await read("try3_no_price"), [3, "onchain-v3"]);
+});

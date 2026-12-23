@@ -166,7 +166,7 @@ async function publicAddresses(host: string, url: string, resolveAddresses: Reso
 function checkedDispatcher(resolveAddresses: ResolveAddresses): unknown {
   void Response;
   const agent = (globalThis as unknown as Record<symbol, { constructor: new (options: unknown) => unknown } | undefined>)[Symbol.for("undici.globalDispatcher.1")];
-  if (!agent) return undefined;
+  if (!agent) throw new UnsafeUrlError("address_check_unavailable", "");
   const checkedLookup: LookupFunction = (host, options, callback) => {
     publicAddresses(host, host, resolveAddresses).then(
       (addresses) => {

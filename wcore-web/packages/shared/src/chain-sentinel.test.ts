@@ -154,13 +154,30 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect([a.code, a.severity, a.deadlineKind, a.deadlineApproximate]).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P2", "BRIDGE_WITHDRAW_LAST", false]);
     expect(a.actionByMs).toBe(Date.parse("2027-02-15T12:00:00Z"));
     expect(a.officialSourceUrls).toEqual(["https://docs.eclipse.xyz/eclipse-mainnet-winddown-notice"]);
-    expect(at("2027-01-20T00:00:00Z").severity).toBe("P1");
-    expect(at("2027-02-10T00:00:00Z").severity).toBe("P0");
-    expect(at("2027-02-15T12:00:01Z").code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
-    // Un autre jeton ne passe pas par ce bridge : c'est l'arret du reseau qui compte pour lui.
-    expect(at("2027-02-20T00:00:00Z", "USDC").actionByMs).toBe(Date.parse("2027-03-31T12:00:00Z"));
+    const next = (iso: string, asset = "ETH") => { const x = at(iso, asset); return [x.code, x.severity, x.deadlineKind, x.actionByMs === null ? null : new Date(x.actionByMs).toISOString().slice(0, 10)]; };
+    const ACT = "ACTION_REQUIRED_BEFORE_DEADLINE", LOST = "FUNDS_STRANDED_AFTER_SHUTDOWN";
+    expect(next("2027-01-20T00:00:00Z")).toEqual([ACT, "P1", "BRIDGE_WITHDRAW_LAST", "2027-02-15"]);
+    expect(next("2027-02-15T11:59:59Z")).toEqual([ACT, "P0", "BRIDGE_WITHDRAW_LAST", "2027-02-15"]);
+    // Bridge officiel ferme aux nouveaux retraits : les retraits en attente se reclament encore, et d'autres routes existent jusqu'a
+    // l'arret. Jamais « fonds bloques » avant celui-ci.
+    expect(next("2027-02-15T12:00:00Z")).toEqual([ACT, "P1", "CLAIM_END", "2027-02-28"]);
+    expect(next("2027-02-28T11:59:59Z")).toEqual([ACT, "P0", "CLAIM_END", "2027-02-28"]);
+    expect(next("2027-02-28T12:00:00Z")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    expect(next("2027-03-31T11:59:59Z")).toEqual([ACT, "P0", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    expect(next("2027-03-31T12:00:00Z")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    // Un autre jeton ne passe pas par ce bridge : seul l'arret du reseau compte pour lui.
+    expect(next("2026-12-23T08:00:00Z", "USDC")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    expect(next("2027-02-20T00:00:00Z", "USDC")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    expect(next("2027-03-31T12:00:00Z", "USDC")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-03-31"]);
     const g = recoveryGuideFor(r)!;
     expect(g.links.map((l) => g.sources[l.sourceId]!.url)).toContain("https://docs.eclipse.xyz/eclipse-mainnet-winddown-notice");
+  });
+  it("sortie fermee : fonds bloques, sauf si la source cite d'autres routes encore ouvertes", () => {
+    const base = get("eclipse");
+    const after = Date.parse("2027-02-15T12:00:00Z");
+    const only = { ...base, deadlines: base.deadlines.map((d) => (d.kind === "BRIDGE_WITHDRAW_LAST" ? { ...d, otherExits: undefined } : d)) };
+    expect(evaluateChain(only, pos("ETH"), after)!.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(evaluateChain(base, pos("ETH"), after)!.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
   });
   it("Fantom : arret du 30/06/2026 reporte sans nouvelle date => P1 action requise, sans echeance inventee", () => {
     const r = get("fantom");

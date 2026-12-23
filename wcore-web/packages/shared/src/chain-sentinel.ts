@@ -51,6 +51,11 @@ export interface DeadlineFact {
    * l'interface ne doit jamais afficher cette heure comme si elle etait publiee.
    */
   approximate?: boolean;
+  /**
+   * true quand la source officielle cite d'autres routes de sortie, encore ouvertes apres cette echeance :
+   * passee, elle ne veut pas dire « fonds bloques », l'echeance suivante prend le relais.
+   */
+  otherExits?: boolean;
 }
 
 /** Identifiant de reseau : nombre pour une chaine EVM, texte pour une chaine Cosmos (« stride-1 »). */
@@ -626,10 +631,10 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     status: "WINDING_DOWN",
     // 2026-12-23 : avis officiel de fermeture lu en entier (annonce du 22/12/2026 sur le compte X @EclipseFND). Reseau SVM, non suivi par
     // WCORE : l'identifiant est la reference CAIP-2 (debut de l'empreinte du bloc de genese, lue sur le noeud officiel). Les depots par le bridge officiel ferment le
-    // 15/01/2027. BRIDGE_WITHDRAW_LAST et CLAIM_END ne visent que l'ETH sorti par ce bridge ; les autres jetons ont jusqu'a l'arret, selon
-    // les routes disponibles. « Assets left on Eclipse after mainnet stops processing transactions can no longer be withdrawn ».
+    // 15/01/2027. BRIDGE_WITHDRAW_LAST et CLAIM_END ne visent que l'ETH sorti par ce bridge. L'avis cite d'autres routes (Relay,
+    // Nexus) sans date de fin propre : otherExits, rien n'est dit bloque avant l'arret. « Assets left on Eclipse after mainnet stops processing transactions can no longer be withdrawn ».
     deadlines: [
-      { kind: "BRIDGE_WITHDRAW_LAST", at: "2027-02-15T12:00:00Z", sourceIds: ["eclipse-winddown"], assets: ["ETH"] },
+      { kind: "BRIDGE_WITHDRAW_LAST", at: "2027-02-15T12:00:00Z", sourceIds: ["eclipse-winddown"], assets: ["ETH"], otherExits: true },
       { kind: "CLAIM_END", at: "2027-02-28T12:00:00Z", sourceIds: ["eclipse-winddown"], assets: ["ETH"] },
       { kind: "NETWORK_SHUTDOWN", at: "2027-03-31T12:00:00Z", sourceIds: ["eclipse-winddown"] },
     ],
@@ -773,7 +778,7 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   // Une sortie deja fermee (retrait, bridge ou arret passe) prime sur toute echeance future :
   // les fonds sont alors deja bloques, meme si le reseau tourne encore.
   const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NETWORK_SHUTDOWN"];
-  const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind)).sort((a, b) => b.actionByMs - a.actionByMs);
+  const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits)).sort((a, b) => b.actionByMs - a.actionByMs);
   if (closedExits.length) return closedExits[0] ?? null;
   const future = candidates.filter((c) => c.actionByMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);
   if (future.length) return future[0] ?? null;

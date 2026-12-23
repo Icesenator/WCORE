@@ -32,8 +32,14 @@
  * NAME, NATIVE_SYMBOL, NATIVE_LLAMA_ID, NATIVE_GECKO_ID (2026-12-23) = identité lue sur la chaîne et dans
  * ethereum-lists/chains, là où le registre donnait le nom ou le prix d'une autre monnaie. Le nom, le symbole et le
  * prix se corrigent ensemble : un prix juste sur un solde mal nommé tromperait autant.
+ *
+ * REST_URLS (2026-12-23) = trois nœuds d'opérateurs différents par chaîne Cosmos, relevés dans cosmos/chain-registry
+ * et vérifiés (bon chain_id, tête à moins de 15 s, mêmes soldes). rest.cosmos.directory relaie vers d'autres nœuds et
+ * rend parfois leur erreur en HTTP 200 : toujours en dernier. publicnode a cessé de servir Neutron, Noble et Stride (404
+ * à tout) ; Neutron n'avait pas d'autre nœud, et Stride n'en a plus aucun de vivant.
  */
 export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
+  API?: { REST_URLS: string[] };
   RPC?: {
     ENDPOINTS?: string[]; MAX_LOG_RANGE?: number; PAGINATE_LOGS?: boolean;
     LOG_ENDPOINTS?: string[]; LOG_CHUNK_BLOCKS?: number; MIN_LOG_SCAN_BLOCKS?: number;
@@ -65,8 +71,14 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 9_000,
   } },
   BXN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:bxn", NATIVE_GECKO_ID: "bxn" } },
+  CELESTIA: { API: { REST_URLS: [
+    "https://celestia-rest.publicnode.com", "https://rest.lavenderfive.com/celestia", "https://celestia-api.polkachu.com",
+  ] } },
   CELO: { RPC: { LOG_ENDPOINTS: ["https://celo.api.pocket.network"], PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000 } },
   CITREA: { RPC: { MAX_LOG_RANGE: 1000 } },
+  COSMOS_HUB: { API: { REST_URLS: [
+    "https://cosmos-rest.publicnode.com", "https://rest.lavenderfive.com/cosmoshub", "https://cosmos-api.polkachu.com",
+  ] } },
   // 2026-12-22, comme PULSECHAIN et SHIDO_NETWORK : l'identifiant CoinGecko du registre n'a plus de prix
   // vivant (dernier prix vieux de huit ans pour « creditcoin », 214 h pour « shido », 146 h pour « pulsechain »).
   CREDITCOIN: {
@@ -75,6 +87,9 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   },
   CRONOS: { RPC: { MAX_LOG_RANGE: 2000 } },
   CYBER: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "cyeth" } },
+  DYDX: { API: { REST_URLS: [
+    "https://dydx-rest.publicnode.com", "https://rest.lavenderfive.com/dydx", "https://dydx-api.polkachu.com",
+  ] } },
   EDEN: { CHAIN: { NATIVE_SYMBOL: "TIA", NATIVE_NAME: "Celestia", NATIVE_LLAMA_ID: "coingecko:celestia", NATIVE_GECKO_ID: "celestia" } },
   EDU_CHAIN: { CHAIN: { LLAMA_CHAIN_SLUG: "occ", NATIVE_LLAMA_ID: "coingecko:edu-coin", NATIVE_GECKO_ID: "edu-coin" } },
   ENDURANCE: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:endurance", NATIVE_GECKO_ID: "endurance" } }, // « fusionist » ne répond plus
@@ -96,7 +111,13 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 } },
   ICB_NETWORK: { RPC: { LOG_CHUNK_BLOCKS: 1_000, PAGINATE_LOGS: true } },
   IMMUTABLE: { CHAIN: { LLAMA_CHAIN_SLUG: "imx" } },
+  INJECTIVE: { API: { REST_URLS: [
+    "https://sentry.lcd.injective.network", "https://injective-rest.publicnode.com", "https://rest.lavenderfive.com/injective",
+  ] } },
   IOTA_EVM: { RPC: { LOG_CHUNK_BLOCKS: 1_000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "iotaevm" } },
+  KAVA: { API: { REST_URLS: [
+    "https://kava-rest.publicnode.com", "https://kava-api.polkachu.com", "https://kava.api.pocket.network",
+  ] } },
   KITEAI: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:kite-2", NATIVE_GECKO_ID: "kite-2" } },
   // Le numéro 2800 est celui d'AERE Network, dont la monnaie n'a de prix nulle part.
   LAYERAI: { CHAIN: {
@@ -113,10 +134,19 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   } },
   MORPH: { RPC: { MAX_LOG_RANGE: 5000 } },
   NEO_X: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:gas", NATIVE_GECKO_ID: "gas" } }, // sa monnaie est le GAS, pas le NEO
+  NEUTRON: { API: { REST_URLS: [
+    "https://rest.lavenderfive.com/neutron", "https://neutron-api.polkachu.com", "https://rest.neutron.solva.solutions",
+  ] } },
+  NOBLE: { API: { REST_URLS: [
+    "https://noble-api.polkachu.com", "https://rest.lavenderfive.com/noble", "https://rest.cosmos.directory/noble",
+  ] } },
   // 2026-11-09 : HTTP 400 -32602 au-delà de 1 000 blocs (rpc.openledger.xyz ; Pocket zkLink Nova).
   // PAGINATE_LOGS : la fenêtre de 5 000 blocs est découpée en segments de MAX_LOG_RANGE au lieu
   // d'être plafonnée (pas de troncature silencieuse de la découverte).
   OPENLEDGER: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
+  OSMOSIS: { API: { REST_URLS: [
+    "https://osmosis-rest.publicnode.com", "https://rest.lavenderfive.com/osmosis", "https://lcd.osmosis.zone",
+  ] } },
   PLUME: { CHAIN: { LLAMA_CHAIN_SLUG: "plume_mainnet" } },
   PULSECHAIN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:wrapped-pulse-wpls", NATIVE_GECKO_ID: "wrapped-pulse-wpls" } },
   ROBINHOOD_CHAIN: { RPC: {
@@ -148,6 +178,9 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   // 2026-12-22 : rpc.stable.xyz refuse au-delà de 1 024 blocs (-32000).
   STABLE: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   STORY: { CHAIN: { LLAMA_CHAIN_SLUG: "sty" } },
+  TERRA: { API: { REST_URLS: [
+    "https://terra-rest.publicnode.com", "https://terra-api.polkachu.com", "https://rest.cosmos.directory/terra2",
+  ] } },
   UNICHAIN: { RPC: {
     LOG_ENDPOINTS: ["https://unichain.gateway.tenderly.co", "https://unichain.api.pocket.network"],
     PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 5_000, MIN_LOG_SCAN_BLOCKS: 9_000,

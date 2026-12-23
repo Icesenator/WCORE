@@ -86,7 +86,8 @@ export async function getCosmosWalletAssets(
   // REST_URL/LCD_URL). Cosmos LCDs throttle aggressively and have no consensus,
   // so a single endpoint is a single point of failure. fetchFn tries the
   // primary, then transparently retries against alternates by swapping the
-  // base prefix on failure (non-ok or throw).
+  // base prefix on failure (non-ok or throw). A gateway that stops serving a
+  // chain answers 404 to everything, so any refusal goes to the next endpoint.
   const restUrls: string[] = (() => {
     const arr = (chain.API as { REST_URLS?: unknown })?.REST_URLS;
     if (Array.isArray(arr)) {
@@ -102,12 +103,16 @@ export async function getCosmosWalletAssets(
   const priceCache = opts.sharedPriceCache ?? sharedPriceCache;
 
     const rawFetch = opts.fetchImpl ?? fetch;
+    /** Endpoint that answered last: the next reads start there, not at one found out of service. */
+    let answering = 0;
+    const from = (first: number): string[] => [...restUrls.slice(first), ...restUrls.slice(0, first)];
     const fetchFn: typeof fetch = async (url, init) => {
       const urlStr = String(url);
       // Build candidate URLs by swapping the primary base prefix for each
       // alternate. Only the path portion (after the base) is preserved.
+      const first = answering;
       const candidates = urlStr.startsWith(restUrl)
-        ? restUrls.map((base) => base + urlStr.slice(restUrl.length))
+        ? from(first).map((base) => base + urlStr.slice(restUrl.length))
         : [urlStr];
       let lastErr: unknown;
       for (let i = 0; i < candidates.length; i++) {
@@ -118,8 +123,9 @@ export async function getCosmosWalletAssets(
         const unlink = linkAbortSignal(opts.signal, ctrl);
         try {
           const res = await rawFetch(candidates[i]!, { ...init, signal: ctrl.signal });
-          // On a server error from a non-last endpoint, try the next one.
-          if (!res.ok && res.status >= 500 && i < candidates.length - 1) { continue; }
+          // On a refusal from a non-last endpoint, try the next one.
+          if (!res.ok && i < candidates.length - 1) { continue; }
+          if (res.ok) answering = (first + i) % restUrls.length;
           return res;
         } catch (e) {
           lastErr = e;
@@ -170,6 +176,8 @@ export async function getCosmosWalletAssets(
   const balResult = await fetchCosmosBalances(fetchFn, restUrl, address, errors);
   let balances = balResult.items;
   const balFailed = balResult.failed;
+  /** The endpoints that did not give these balances: an empty answer needs another one to confirm it. */
+  const otherRestUrls = from(answering).slice(1);
 
   // Cache bank balances for fallback on future REST failures.
   const balCacheKey = cache ? `bal:${key.toLowerCase()}:${address}` : undefined;
@@ -181,7 +189,7 @@ export async function getCosmosWalletAssets(
     if (!balFailed && (!cachedPositive || livePositive)) {
       cache.set(balCacheKey, balances, 86400_000).catch(() => {});
     } else if (!balFailed && cachedPositive) {
-      emptyBankResponseCorroborated = await corroborateCosmosEmptyBalances(rawFetch, restUrls.slice(1), address, opts.signal);
+      emptyBankResponseCorroborated = await corroborateCosmosEmptyBalances(rawFetch, otherRestUrls, address, opts.signal);
       if (emptyBankResponseCorroborated) {
         cache.set(balCacheKey, balances, 86400_000).catch(() => {});
       } else {
@@ -244,7 +252,7 @@ export async function getCosmosWalletAssets(
       nativeBalance = cachedBalance;
       errors.push("[DEGRADED] native balance: using cached fallback");
     } else if (cachedBalance > 0) {
-      emptyBankResponseCorroborated ??= await corroborateCosmosEmptyBalances(rawFetch, restUrls.slice(1), address, opts.signal);
+      emptyBankResponseCorroborated ??= await corroborateCosmosEmptyBalances(rawFetch, otherRestUrls, address, opts.signal);
       if (emptyBankResponseCorroborated) {
         cache.set(nativeCacheKey, { balance: nativeRawAmount }, 86400_000).catch(() => {});
       } else {

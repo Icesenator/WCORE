@@ -134,6 +134,19 @@ test("a native balance carries the name and the price of the coin its chain real
 });
 
 // BitYuan answers eth_chainId with 2999 too, and Chainlist lists it under that number: its balances were shown as ETH.
+test("every Cosmos chain still running can be read from several nodes, none of them withdrawn", () => {
+  // publicnode stopped serving Neutron, Noble and Stride: they answer 404 to everything. Neutron had no other node.
+  const withdrawn = ["https://neutron-rest.publicnode.com", "https://noble-rest.publicnode.com", "https://cosmoshub-api.lavenderfive.com"];
+  const running = chainList.filter((chain) => chain.vm === "COSMOS" && chain.key !== "STRIDE");
+  assert.equal(running.length, 9);
+  for (const chain of running) {
+    const urls = chain.API?.REST_URLS ?? [];
+    assert.ok(new Set(urls.map((url) => new URL(url).host)).size >= 3, `${chain.key}: ${urls.join(", ")}`);
+    assert.deepEqual(urls.filter((url) => withdrawn.includes(url)), [], chain.key);
+    assert.ok(chain.API?.RPC_URL || chain.API?.REST_URL, `${chain.key} keeps the rest of its API settings`);
+  }
+});
+
 test("Aevo is read on its own node, never on BitYuan", () => {
   assert.deepEqual(getChain("AEVO")?.RPC?.ENDPOINTS, ["https://rpc-aevo-mainnet-prod-0.t.conduit.xyz"]);
 });

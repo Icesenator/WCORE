@@ -621,11 +621,11 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
   },
   {
     chainKey: "eclipse",
-    chainId: "EAQLJCV2mh23BsK2P9oYpV5CHVLDNHTxYss3URrNmg3s",
+    chainId: "EAQLJCV2mh23BsK2P9oYpV5CHVLDNHTx",
     name: "Eclipse",
     status: "WINDING_DOWN",
     // 2026-12-23 : avis officiel de fermeture lu en entier (annonce du 22/12/2026 sur le compte X @EclipseFND). Reseau SVM, non suivi par
-    // WCORE : l'identifiant est l'empreinte du bloc de genese, lue sur le noeud officiel. Les depots par le bridge officiel ferment le
+    // WCORE : l'identifiant est la reference CAIP-2 (debut de l'empreinte du bloc de genese, lue sur le noeud officiel). Les depots par le bridge officiel ferment le
     // 15/01/2027. BRIDGE_WITHDRAW_LAST et CLAIM_END ne visent que l'ETH sorti par ce bridge ; les autres jetons ont jusqu'a l'arret, selon
     // les routes disponibles. « Assets left on Eclipse after mainnet stops processing transactions can no longer be withdrawn ».
     deadlines: [

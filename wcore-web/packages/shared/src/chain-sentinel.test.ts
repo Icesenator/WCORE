@@ -144,7 +144,7 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
   });
   it("Eclipse : dernier retrait d'ETH le 15/02/2027, arret le 31/03 ; rien ne se recupere ensuite", () => {
     const r = get("eclipse");
-    expect(r.chainId).toBe("EAQLJCV2mh23BsK2P9oYpV5CHVLDNHTxYss3URrNmg3s"); // reseau SVM : empreinte du bloc de genese, sans numero EVM
+    expect(r.chainId).toBe("EAQLJCV2mh23BsK2P9oYpV5CHVLDNHTx"); // reseau SVM, sans numero EVM : reference CAIP-2
     expect(r.status).toBe("WINDING_DOWN");
     expect(r.deadlines.map((d) => [d.kind, d.at])).toEqual([
       ["BRIDGE_WITHDRAW_LAST", "2027-02-15T12:00:00Z"], ["CLAIM_END", "2027-02-28T12:00:00Z"], ["NETWORK_SHUTDOWN", "2027-03-31T12:00:00Z"],

@@ -29,6 +29,9 @@
  * providers.json). Sous notre nom, il ne rendait presque rien. Ne pas corriger DEX_SLUG à la place : DexScreener et
  * GeckoTerminal le lisent aussi, sous d'autres noms.
  *
+ * GT_NETWORK (2026-12-23) = nom de la chaîne dans la liste de GeckoTerminal (/api/v2/networks). Le registre donnait un
+ * nom absent de cette liste ou, pour Sei et HyperEVM, celui de leur autre moitié, qui ne connaît aucun contrat EVM.
+ *
  * NAME, NATIVE_SYMBOL, NATIVE_LLAMA_ID, NATIVE_GECKO_ID (2026-12-23) = identité lue sur la chaîne et dans
  * ethereum-lists/chains, là où le registre donnait le nom ou le prix d'une autre monnaie. Le nom, le symbole et le
  * prix se corrigent ensemble : un prix juste sur un solde mal nommé tromperait autant.
@@ -46,14 +49,14 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   };
   CHAIN?: {
     NAME?: string; NATIVE_SYMBOL?: string; NATIVE_NAME?: string; NATIVE_LLAMA_ID?: string; NATIVE_GECKO_ID?: string;
-    LLAMA_CHAIN_SLUG?: string; GT_NETWORK?: string;
+    LLAMA_CHAIN_SLUG?: string; GT_NETWORK?: string; DEX_SLUG?: string;
   };
 }>> = {
   // Ses deux nœuds servaient BitYuan, qui répond aussi 2999 : ses soldes passaient pour de l'ETH. Chainlist range
   // BitYuan sous ce numéro : ne jamais importer ses nœuds pour Aevo.
   AEVO: { RPC: { ENDPOINTS: ["https://rpc-aevo-mainnet-prod-0.t.conduit.xyz"] } },
   ARBITRUM_NOVA: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "arbitrum_nova" } },
-  ARC: { CHAIN: { LLAMA_CHAIN_SLUG: "arc" } },
+  ARC: { CHAIN: { LLAMA_CHAIN_SLUG: "arc", DEX_SLUG: "arc" } },
   // 2026-12-22, comme B2, CYBER, MATCHAIN et MERLIN : aucun nœud n'accepte plus de 1 000 blocs par appel.
   // La fenêtre de 5 000 blocs était refusée partout : aucun jeton découvert, lecture toujours dégradée.
   ASTAR: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
@@ -98,6 +101,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     LOG_ENDPOINTS: ["https://rpc.mevblocker.io", "https://public-eth.nownodes.io"],
     PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 1_000,
   } },
+  ETHEREUM_CLASSIC: { CHAIN: { GT_NETWORK: "ethereum_classic" } },
   ETHERLINK: { RPC: { LOG_CHUNK_BLOCKS: 500, PAGINATE_LOGS: true } },
   FANTOM: { RPC: {
     LOG_ENDPOINTS: ["https://rpc.fantom.network", "https://rpcapi.fantom.network"],
@@ -108,7 +112,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   GENSYN: { CHAIN: { NATIVE_SYMBOL: "ETH", NATIVE_NAME: "Ether", NATIVE_LLAMA_ID: "coingecko:ethereum", NATIVE_GECKO_ID: "ethereum" } },
   GRAVITY: { RPC: { MAX_LOG_RANGE: 2000 } },
   HASHKEY: { CHAIN: { LLAMA_CHAIN_SLUG: "hsk" } },
-  HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 } },
+  HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 }, CHAIN: { GT_NETWORK: "hyperevm" } },
   ICB_NETWORK: { RPC: { LOG_CHUNK_BLOCKS: 1_000, PAGINATE_LOGS: true } },
   IMMUTABLE: { CHAIN: { LLAMA_CHAIN_SLUG: "imx" } },
   INJECTIVE: { API: { REST_URLS: [
@@ -123,7 +127,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   LAYERAI: { CHAIN: {
     NAME: "AERE Network", NATIVE_SYMBOL: "AERE", NATIVE_NAME: "AERE", NATIVE_LLAMA_ID: undefined, NATIVE_GECKO_ID: undefined,
   } },
-  LIGHTLINK: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 17_000 }, CHAIN: { LLAMA_CHAIN_SLUG: "lightlink_phoenix" } },
+  LIGHTLINK: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 17_000 }, CHAIN: { LLAMA_CHAIN_SLUG: "lightlink_phoenix", GT_NETWORK: "lightlink-phoenix" } },
   LINEA: { RPC: { LOG_ENDPOINTS: ["https://linea.api.pocket.network"], PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000 } },
   MATCHAIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   MERLIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "merlin" } },
@@ -158,10 +162,10 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     LOG_ENDPOINTS: ["https://scroll-mainnet.gateway.tenderly.co", "https://scroll.api.pocket.network"],
     PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 5_000,
   } },
-  SEI: { RPC: { MAX_LOG_RANGE: 2000 }, CHAIN: { LLAMA_CHAIN_SLUG: "sei" } },
+  SEI: { RPC: { MAX_LOG_RANGE: 2000 }, CHAIN: { LLAMA_CHAIN_SLUG: "sei", GT_NETWORK: "sei-evm" } },
   SHIDO_NETWORK: {
     RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 10_000 },
-    CHAIN: { NATIVE_LLAMA_ID: "coingecko:shido-2", NATIVE_GECKO_ID: "shido-2" },
+    CHAIN: { NATIVE_LLAMA_ID: "coingecko:shido-2", NATIVE_GECKO_ID: "shido-2", GT_NETWORK: "shido-network" },
   },
   SKALE: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "europa" } },
   // 2026-12-22 : seuls les deux hôtes de la fondation Solana acceptent encore la lecture des jetons

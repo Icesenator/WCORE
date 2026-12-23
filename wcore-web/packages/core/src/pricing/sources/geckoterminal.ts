@@ -86,7 +86,7 @@ function isDeeper(a: PoolQuote, b: PoolQuote | null): boolean {
   return a.volume !== b.volume ? a.volume > b.volume : a.price < b.price;
 }
 
-/** What the pools say: `price` is null when a traded pool contradicts the deepest one. */
+/** What the pools say: `price` is null when a traded pool contradicts the deepest one, or when none reaches the liquidity floor. */
 type PoolsPrice = { price: number | null; traded: boolean };
 
 export class GeckoTerminalPriceSource implements TokenPriceSource {
@@ -173,13 +173,17 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       }
       // Both endpoints can agree on the price of a pool nobody trades (CYBER on Cyber: $0.2299 against
       // $0.1475 on its traded pool). Pools are read only when GeckoTerminal reports no volume at all, and
-      // only a traded pool replaces the price: unreadable or untraded pools leave it as it was.
+      // only a traded pool replaces the price. An untraded one can only support it: when the deepest pool above
+      // the floor says something else, or when there is none, nobody vouches for the price. Unreadable pools leave it.
       let confirmed = true;
       if (try2?.untraded && (agreed || !isPositiveFinite(try1))) {
         const pools = this.checkThrottle() ? await this.tryPools(net, contract).catch(() => null) : null;
-        if (pools?.traded) {
+        const quote = agreed ? try1 : try2Price;
+        const unsupported = pools != null && quote != null && (pools.price == null || !gtPricesAgree(pools.price, quote));
+        if (pools?.traded || unsupported) {
           if (agreed) await this.cache?.setMarker(lastWord, GT_UNCONFIRMED, MARKER_TTL_MS);
-          return { priceUsd: pools.price, source: "gt", ...identity, ...(pools.price == null ? { reason: "gt_untraded_price" } : {}) };
+          const priceUsd = pools.traded ? pools.price : null;
+          return { priceUsd, source: "gt", ...identity, ...(priceUsd == null ? { reason: "gt_untraded_price" } : {}) };
         }
         confirmed = pools != null;
       }
@@ -247,7 +251,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     return { priceUsd: null, source: "gt" };
   }
 
-  /** null: pools unreadable, or none above the liquidity floor. */
+  /** null: pools unreadable. */
   private async tryPools(net: string, contract: string): Promise<PoolsPrice | null> {
     const url = `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${contract}/pools?page=1`;
     await GeckoTerminalPriceSource.paceCall();
@@ -268,9 +272,10 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
         };
       }>;
     };
+    if (!Array.isArray(json.data)) return null;
     let best: PoolQuote | null = null;
     let traded: PoolQuote | null = null;
-    for (const pool of json.data ?? []) {
+    for (const pool of json.data) {
       const attr = pool.attributes;
       if (!attr) continue;
       const baseId = String(pool.relationships?.base_token?.data?.id ?? "").toLowerCase();
@@ -293,7 +298,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     }
     // The reserve of a pool nobody trades is computed from its own stale price, so a pool traded in the
     // last 24h is preferred. When both disagree neither is trusted: one tiny trade must not set a price.
-    if (!best) return null;
+    if (!best) return { price: null, traded: false };
     if (!traded) return { price: best.price, traded: false };
     return { price: gtPricesAgree(traded.price, best.price) ? traded.price : null, traded: true };
   }

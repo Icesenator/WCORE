@@ -488,6 +488,7 @@ test("silent nodes neither hold a scan past its reading time nor keep the next o
     return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
   }) as typeof fetch;
   const hosts = ["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4"];
+  const alive = setInterval(() => {}, 1_000); // a time limit alone does not keep the process running, a server does
   const load = createScamEnrichmentLoader({ prisma, bytecodeFetcher: createRpcBytecodeFetcher(() => hosts.map((h) => `https://${h}`)) });
   try {
     await load(1, [ADDR]);
@@ -497,7 +498,7 @@ test("silent nodes neither hold a scan past its reading time nor keep the next o
     await load(1, Array.from({ length: 20 }, (_, i) => "0x" + String(i + 10).repeat(20)));
     assert.ok(Date.now() - started < 3_000, `${Date.now() - started} ms`);
     assert.equal(upserts.length, 1);
-  } finally { globalThis.fetch = real; setFlag(false); }
+  } finally { clearInterval(alive); globalThis.fetch = real; setFlag(false); }
 });
 
 test("a bytecode that could not be read settles nothing: the token is asked again", async () => {

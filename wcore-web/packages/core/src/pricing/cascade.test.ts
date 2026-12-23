@@ -217,6 +217,32 @@ test("global token alias map routes Scroll lSTONE to STONE DefiLlama price", asy
   assert.deepEqual(calls, ["defillama:coingecko:stakestone-ether"]);
 });
 
+test("global token alias map gives the Stargate ETH pool share on Unichain the price of ETH", async () => {
+  const calls: string[] = [];
+  const sources = sourceSet({});
+  sources.defillama.getTokenPriceUsd = async (_token, llamaId) => {
+    calls.push(`defillama:${llamaId ?? "none"}`);
+    return 1678.48;
+  };
+
+  const result = await priceTokenCascade({
+    token: token({
+      key: "unichain:0x4fb428cc179224a4e47819639e1782ac10911ab7",
+      contract: "0x4fb428cc179224a4e47819639e1782ac10911ab7",
+      symbol: "S*ETH",
+      name: "ETH-LP",
+      chain: { ...baseChain, key: "UNICHAIN" },
+    }),
+    fxRate,
+    cache: new MemoryPricingCache(),
+    sources,
+  });
+
+  assert.equal(result.source, "llama-map");
+  assert.equal(result.priceEur, Math.round(1678.48 * fxRate * 1_000_000_000) / 1_000_000_000);
+  assert.deepEqual(calls, ["defillama:coingecko:ethereum"]);
+});
+
 test("global token alias map routes CYBER on Cyber and Base to the CyberConnect DefiLlama price", async () => {
   const contract = "0x14778860e937f509e651192a90589de711fb88a9";
   for (const chainKey of ["CYBER", "BASE"]) {

@@ -31,6 +31,7 @@ const TOKEN_LLAMA_ALIASES: Record<string, string> = {
   "base:0x14778860e937f509e651192a90589de711fb88a9": "coingecko:cyberconnect",
   // Official contracts no price source lists (2026-12-23). A symbol proves nothing: each line has its own proof.
   "ton:0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe": "coingecko:tether", // USDT issued on TON (tonapi whitelist)
+  "unichain:0x4fb428cc179224a4e47819639e1782ac10911ab7": "coingecko:ethereum", // S*ETH: share of Stargate's ETH pool, one for one (Stargate's own list; total supply = pool deposits)
   "lisk:0x05d032ac25d322df992303dca074ee7392c117b9": "coingecko:tether", // Superchain token list
   "lens:0x88f08e304ec4f90d644cec3fb69b8ad414acf884": "coingecko:usd-coin", // only minter: the bridge that holds Ethereum USDC
   "gnosis:0x44fa8e6f47987339850636f88629646662444217": "coingecko:dai", // Omnibridge: nativeTokenAddress = Ethereum DAI

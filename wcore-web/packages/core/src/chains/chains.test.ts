@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GM_FACTORIES, RUNTIME_CHAIN_CONFIG_SCHEMA } from "@wcore/shared";
 import { chainList, getChain } from "./index.js";
+import { DefiLlamaPriceSource } from "../pricing/sources/defillama.js";
 
 test("every published chain satisfies the runtime schema", () => {
   const failures = chainList.flatMap((chain) => {
@@ -80,6 +81,30 @@ test("native coins whose registry id no longer has a live price use the current 
     assert.equal(chain?.CHAIN?.CHAIN_ID, chainId);
     assert.ok(chain?.RPC?.ENDPOINTS?.length);
   }
+});
+
+// DefiLlama ignores a chain name it does not know: every token of these chains came back without a price.
+// Names read in its own table (@defillama/sdk, providers.json: chain id -> name) and checked against CoinGecko prices.
+test("DefiLlama is asked for a token under its own name for the chain", async () => {
+  const contract = "0x1111111111111111111111111111111111111111";
+  for (const [key, chainId, name] of [
+    ["ARBITRUM_NOVA", 42170, "arbitrum_nova"], ["ARC", 5042, "arc"], ["CYBER", 7560, "cyeth"], ["EDU_CHAIN", 41923, "occ"],
+    ["HASHKEY", 177, "hsk"], ["IMMUTABLE", 13371, "imx"], ["IOTA_EVM", 8822, "iotaevm"], ["LIGHTLINK", 1890, "lightlink_phoenix"],
+    ["MERLIN", 4200, "merlin"], ["PLUME", 98866, "plume_mainnet"], ["SEI", 1329, "sei"], ["SKALE", 2046399126, "europa"],
+    ["STORY", 1514, "sty"], ["ZETACHAIN", 7000, "zeta"], ["ZKLINKNOVA", 810180, "zklink"],
+  ] as const) {
+    const chain = getChain(key)!;
+    assert.equal(chain.CHAIN?.CHAIN_ID, chainId);
+    const asked: string[] = [];
+    const source = new DefiLlamaPriceSource((async (url: string) => {
+      asked.push(decodeURIComponent(String(url).split("/").at(-1)!));
+      return new Response("{}");
+    }) as typeof fetch);
+    await source.getTokenPriceUsd({ key: `${key.toLowerCase()}:${contract}`, contract, chain });
+    assert.deepEqual(asked, [`${name}:${contract}`]);
+  }
+  // DexScreener and GeckoTerminal read DEX_SLUG too, under other names.
+  assert.equal(getChain("PLUME")?.CHAIN?.DEX_SLUG, "plume-network");
 });
 
 test("Robinhood Chain is registered with verified mainnet metadata", () => {

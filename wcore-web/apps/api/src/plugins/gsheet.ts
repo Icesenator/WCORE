@@ -134,8 +134,9 @@ export interface GsheetScanInput {
   /**
    * Contracts the owner filed as real holdings. Like customTokens, they keep a price that comes from a
    * small pool; heldContracts does not, since anything sent to the wallet is shown there. No other effect.
+   * Absent when the sheet could not read them: then no token loses its price for that reason.
    */
-  filedContracts: string[];
+  filedContracts?: string[];
 }
 
 export interface GsheetScanResult {
@@ -147,7 +148,7 @@ export interface GsheetScanResult {
   native: unknown;
   tokens: unknown[];
   blockedContracts?: string[];
-  /** Tokens whose price was removed as absurd (the ABSURD_PRICE errors only give their symbol). */
+  /** Every token whose price was removed as absurd (the ABSURD_PRICE errors only give their symbol). Absent if one has no contract. */
   absurdPriceContracts?: string[];
   totalValueEur: number;
   errors: string[];
@@ -661,7 +662,7 @@ async function repairMissingGsheetScanPrices(
   if (repairIds.length === 0) return result;
 
   const { holdingValue } = await import("@wcore/core");
-  const owned = new Set([...input.customTokens, ...input.filedContracts].map((contract) => contract.toLowerCase()));
+  const owned = input.filedContracts && new Set([...input.customTokens, ...input.filedContracts].map((contract) => contract.toLowerCase()));
   const priceResult = await batcher({ chain: input.chain, tokens: repairIds, forceRefresh: input.forceRefresh === true });
   const repairedSymbols = new Set<string>();
   const repairedTokens = tokens.map((token) => {
@@ -670,7 +671,7 @@ async function repairMissingGsheetScanPrices(
     if (!rec || typeof rec.priceEur !== "number" || !Number.isFinite(rec.priceEur) || rec.priceEur <= 0) return token;
     const balance = tokenNumberField(token, "balance") ?? 0;
     // The scan may have left this token unpriced because its pool could never pay for it.
-    if (!owned.has(id) && holdingValue(balance, rec).priceEur == null) return token;
+    if (owned && !owned.has(id) && holdingValue(balance, rec).priceEur == null) return token;
     repairedSymbols.add(tokenStringField(token, "symbol"));
     return {
       ...(token as Record<string, unknown>),
@@ -1004,7 +1005,7 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     chain: String(result.chain || fallbackChain).toUpperCase(),
     tokens: sanitizedTokens,
     blockedContracts: Array.from(blockedContracts),
-    absurdPriceContracts,
+    ...(absurdPriceContracts.includes("") ? {} : { absurdPriceContracts }),
     errors,
     degraded: hasDegradingErrors(errors),
     cacheStats: Object.keys(cacheStats).length > 0 ? cacheStats : result.cacheStats,
@@ -1141,7 +1142,7 @@ function normalizeGsheetScanRequest(body: unknown): { ok: true; input: GsheetSca
       strictTokens: b?.strictTokens === true,
       customTokens,
       heldContracts: held.list,
-      filedContracts: filed.list,
+      ...(b?.filedContracts === undefined ? {} : { filedContracts: filed.list }),
     },
   };
 }

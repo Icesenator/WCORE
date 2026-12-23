@@ -1243,7 +1243,8 @@ describe("gsheetPlugin", () => {
       return res.statusCode === 200 ? [body.tokens[0]?.priceEur, body.totalValueEur] : [res.statusCode, body.error];
     };
     const upper = contract.toUpperCase().replace("0X", "0x");
-    assert.deepEqual(await read({ heldContracts: [contract] }), [null, 21], "shown already does not mean owned");
+    assert.deepEqual(await read({ heldContracts: [contract], filedContracts: [] }), [null, 21], "shown already does not mean owned");
+    assert.deepEqual(await read({ heldContracts: [contract] }), [2, 39021], "the sheet could not tell what is owned: no price is taken away");
     assert.deepEqual(await read({ filedContracts: [upper] }), [2, 39021]);
     assert.deepEqual(await read({ customTokens: [upper] }), [2, 39021]);
     assert.deepEqual(await read({ filedContracts: "nope" }), [400, "invalid_filed_contracts"]);

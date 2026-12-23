@@ -84,6 +84,55 @@ test("registry EUR stablecoins bypass external pricing at one euro", async () =>
   assert.equal(pricingCalls, 0, "known EUR stables must not call external pricing sources");
 });
 
+// 2026-12-23: a worthless token called "ETH" was counted 1.42 M EUR in a public wallet. CoinGecko is asked by symbol,
+// and anyone can deploy a contract under any symbol.
+test("a token found in a wallet never takes a coin's price from its symbol, a contract of our registry does", async () => {
+  const chain = {
+    key: "ETHEREUM",
+    CHAIN: { NAME: "Ethereum", CHAIN_ID: 1, NATIVE_SYMBOL: "ETH", NATIVE_NAME: "Ether", NATIVE_DECIMALS: 18 },
+    LLAMA_ID_MAP: { WETH: "coingecko:weth" },
+  } as unknown as ChainConfig;
+  const read = async (source: DiscoveredToken["source"], symbol = "WETH") => {
+    const asked: Array<string | undefined> = [];
+    const miss = async () => null;
+    const sources: PricingSourceSet = {
+      defillama: { getTokenPriceUsd: miss, getNativePriceUsd: miss },
+      dexscreener: { getTokenPriceUsd: miss },
+      geckoterminal: { getTokenPriceUsd: miss },
+      coingecko: { getNativePriceUsd: miss, getTokenPriceUsd: async (_token, id) => { asked.push(id); return { priceUsd: 2000, source: "coingecko" }; } },
+      jupiter: { getTokenPriceUsd: miss },
+      onchainV3: { getTokenPriceUsd: miss },
+    };
+    const known = { contract: "0x00000000000000000000000000000000000000aa", symbol, name: "Wrapped Ether", decimals: 18, source } as DiscoveredToken;
+    const { priceEur, valueEur } = await priceToken(chain, known, 1000, 1, sources, new MemoryPricingCache(), undefined, []);
+    return { asked, priceEur, valueEur };
+  };
+
+  for (const source of ["logs", "indexer", undefined] as const) {
+    assert.deepEqual(await read(source), { asked: [], priceEur: null, valueEur: null }, String(source));
+  }
+  assert.deepEqual(await read("registry"), { asked: ["weth"], priceEur: 2000, valueEur: 2_000_000 });
+});
+
+// The symbol table is a plain object: "constructor" is one of its inherited properties, not an identifier.
+test("a token named after an object property is read without a price instead of failing", async () => {
+  const miss = async () => null;
+  const sources: PricingSourceSet = {
+    defillama: { getTokenPriceUsd: miss, getNativePriceUsd: miss },
+    dexscreener: { getTokenPriceUsd: miss },
+    geckoterminal: { getTokenPriceUsd: miss },
+    coingecko: { getNativePriceUsd: miss, getTokenPriceUsd: miss },
+    jupiter: { getTokenPriceUsd: miss },
+    onchainV3: { getTokenPriceUsd: miss },
+  };
+  const chain = { key: "ETHEREUM", CHAIN: { NAME: "Ethereum", CHAIN_ID: 1 }, LLAMA_ID_MAP: { WETH: "coingecko:weth" } } as unknown as ChainConfig;
+  for (const source of ["logs", "registry"] as const) {
+    const known = { contract: "0x00000000000000000000000000000000000000aa", symbol: "constructor", name: "x", decimals: 18, source } as DiscoveredToken;
+    const result = await priceToken(chain, known, 1, 1, sources, new MemoryPricingCache(), undefined, []);
+    assert.equal(result.priceEur, null, source);
+  }
+});
+
 test("priceToken prices and displays a DeFi collateral by its asset contract", async () => {
   const comet = "0xe36a30d249f7761327fd973001a32010b521b6fd";
   const asset = "0x2222222222222222222222222222222222222222";

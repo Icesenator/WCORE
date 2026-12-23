@@ -348,7 +348,7 @@ async function priceTonToken(
     name,
     chain,
   };
-  const priced = await priceTokenCascade({ token, fxRate, cache, sources, allowCoinGeckoTokenFallback: true, intraScanCache });
+  const priced = await priceTokenCascade({ token, fxRate, cache, sources, intraScanCache });
   if (priced.reason) errors.push(`${symbol} price: ${priced.reason}`);
   return {
     jettonAddress,

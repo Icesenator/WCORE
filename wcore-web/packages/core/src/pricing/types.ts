@@ -187,6 +187,10 @@ export interface PriceTokenCascadeOptions {
   priceStaleMs?: number;
   skipCache?: boolean;
   allowStaleCacheOnMiss?: boolean;
+  /**
+   * CoinGecko is asked by symbol, and anyone can deploy a contract under any symbol: set it only for a
+   * contract the caller knows, never for one found in a wallet.
+   */
   allowCoinGeckoTokenFallback?: boolean;
   /** Optional shared cache for deduplicating price lookups within a single scan. */
   intraScanCache?: IntraScanCache;

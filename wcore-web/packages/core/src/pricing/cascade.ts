@@ -16,6 +16,7 @@ const DEFAULT_PRICE_STALE_MS = 60 * 60 * 1000;
 // source failed, independent of the backing store TTL (MemoryPricingCache has none).
 const MAX_STALE_FALLBACK_MS = 6 * 60 * 60 * 1000;
 let _setPriceLogged = false;
+const _symbolOnlyLogged = new Set<string>();
 
 // Global contract -> DefiLlama alias map. Used when a chain's LLAMA_CONTRACT_MAP
 // (auto-generated from chain configs) does not cover a known token variant
@@ -28,6 +29,16 @@ const TOKEN_LLAMA_ALIASES: Record<string, string> = {
   // Same CYBER as on Ethereum, BNB Chain and Optimism, but DefiLlama has no price for these two contracts.
   "cyber:0x14778860e937f509e651192a90589de711fb88a9": "coingecko:cyberconnect",
   "base:0x14778860e937f509e651192a90589de711fb88a9": "coingecko:cyberconnect",
+  // Official contracts no price source lists (2026-12-23). A symbol proves nothing: each line has its own proof.
+  "ton:0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe": "coingecko:tether", // USDT issued on TON (tonapi whitelist)
+  "lisk:0x05d032ac25d322df992303dca074ee7392c117b9": "coingecko:tether", // Superchain token list
+  "lens:0x88f08e304ec4f90d644cec3fb69b8ad414acf884": "coingecko:usd-coin", // only minter: the bridge that holds Ethereum USDC
+  "gnosis:0x44fa8e6f47987339850636f88629646662444217": "coingecko:dai", // Omnibridge: nativeTokenAddress = Ethereum DAI
+  // Wrapped native coins: total supply = native balance of the contract.
+  "zetachain:0x5f0b1a82749cb4e2278ec87f8bf6b618dc71a8bf": "coingecko:zetachain",
+  "dbk_chain:0x4200000000000000000000000000000000000006": "coingecko:ethereum",
+  "metal_l2:0x4200000000000000000000000000000000000006": "coingecko:ethereum",
+  "manta_pacific:0x4200000000000000000000000000000000000006": "coingecko:ethereum",
 };
 
 export async function priceTokenCascade(options: PriceTokenCascadeOptions): Promise<PricingResult> {
@@ -72,7 +83,13 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
     }
   }
 
-  const cached = options.skipCache ? null : await options.cache.getPrice(key);
+  const isNative = token.isNative || key === "native" || key.startsWith("native@");
+  // A token price from CoinGecko was found by symbol: once cached, it is no better than the symbol.
+  const readCache = async () => {
+    const price = await options.cache.getPrice(key);
+    return price?.source === "coingecko" && !isNative && !options.allowCoinGeckoTokenFallback ? null : price;
+  };
+  const cached = options.skipCache ? null : await readCache();
   const staleMs = options.priceStaleMs ?? DEFAULT_PRICE_STALE_MS;
   const mappedLlamaId = getContractLlamaId(token);
   if (cached && nowMs - cached.ts >= 0 && nowMs - cached.ts < staleMs) {
@@ -102,13 +119,13 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
     trail.push({ source: "cache", status: "hit", reason: "missing_identity" });
   }
   const staleFallback = options.skipCache && options.allowStaleCacheOnMiss
-    ? await options.cache.getPrice(key)
+    ? await readCache()
     : cached;
   // Capture once: the only consumer (commitSourcePrice → sanitizeStableEur) needs the previous EUR price
   // for stable sanity checks. Reading it on every cascade step would mean N Redis GETs per token.
   const previousPriceEur = staleFallback?.priceEur ?? null;
 
-  if (token.isNative || key === "native" || key.startsWith("native@")) {
+  if (isNative) {
     return priceNative(options, key, trail, previousPriceEur, staleFallback?.ts ?? null);
   }
 
@@ -153,11 +170,20 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
   }
 
   // CoinGecko as last-resort fallback (only when explicitly allowed)
+  const symbolLlamaId = getSymbolLlamaId(token.symbol, token.chain);
   if (options.allowCoinGeckoTokenFallback) {
-    const geckoId = getSymbolLlamaId(token.symbol, token.chain)?.replace(/^coingecko:/, "");
+    const geckoId = symbolLlamaId?.replace(/^coingecko:/, "");
     const coingecko = await trySource("coingecko", trail, () => options.sources.coingecko.getTokenPriceUsd(token, geckoId));
     const coingeckoResult = commitSourcePrice(options, key, coingecko, trail, nowMs, previousPriceEur);
     if (coingeckoResult) return coingeckoResult;
+  } else if (symbolLlamaId) {
+    // Nearly always an impostor. Logged once, so that a real contract missing from our lists can be added.
+    trail.push({ source: "coingecko", status: "skipped", reason: "symbol_only" });
+    const label = `${token.chain.key} ${String(token.symbol).toUpperCase()}`;
+    if (!_symbolOnlyLogged.has(label)) {
+      _symbolOnlyLogged.add(label);
+      console.warn(`[pricing] ${label}: no price by contract, not priced by its symbol`);
+    }
   }
 
   // Fallback to stale cache if all live sources failed (rate limiting during massive scans)
@@ -321,10 +347,9 @@ function getContractLlamaId(token: PricingToken): string | null {
 function getSymbolLlamaId(symbol: unknown, chain: ChainConfig): string | null {
   const sym = String(symbol || "");
   if (!sym) return null;
-  const chainMap = chain.LLAMA_ID_MAP;
-  const upper = sym.toUpperCase();
-  const mapped = chainMap?.[sym] ?? chainMap?.[upper];
-  return mapped ?? null;
+  // Own entries only: a token may be called "constructor", which every object inherits.
+  const chainMap = new Map(Object.entries(chain.LLAMA_ID_MAP ?? {}));
+  return chainMap.get(sym) ?? chainMap.get(sym.toUpperCase()) ?? null;
 }
 
 function stringField(value: unknown): string | null {

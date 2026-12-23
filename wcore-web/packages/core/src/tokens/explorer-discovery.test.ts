@@ -268,3 +268,16 @@ test("explorateur tenu par la chaîne : coupé par le même réglage, et jamais 
   assert.deepEqual((await discoverTokensFromExplorer(HOLDER, "FLARE", answer({}))).errors, ["explorer disabled for FLARE"]);
   assert.deepEqual([hasExplorerDiscovery("FLARE"), hasExplorerDiscovery("ETHEREUM")], [false, true]);
 });
+
+// 2026-12-23 : ces chaînes ne sont plus dans l'annuaire de la Pro API (chains.blockscout.com), qui répond 404. L'appeler
+// quand même marquait chaque lecture comme incomplète, pour toujours.
+test("a chain the Pro API no longer serves is not asked, and its reading is not called incomplete", async () => {
+  resetBlockscoutExplorerStateForTests();
+  let calls = 0;
+  for (const chain of ["EDU_CHAIN", "GENSYN", "ICB_NETWORK", "MATCHAIN", "MODE"]) {
+    const result = await discoverTokensFromExplorer("0x0000000000000000000000000000000000000001", chain, (async () => { calls++; return new Response("", { status: 404 }); }) as typeof fetch);
+    assert.deepEqual(result, { tokens: [], errors: [] }, chain);
+    assert.equal(hasExplorerDiscovery(chain), false, chain);
+  }
+  assert.equal(calls, 0);
+});

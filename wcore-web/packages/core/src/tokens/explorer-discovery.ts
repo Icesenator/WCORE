@@ -11,7 +11,8 @@ interface ExplorerTokenResult {
 // Blockscout Pro API — endpoint universel avec chain_id + apikey.
 // Docs: https://docs.blockscout.com/devs/pro-api-responses-and-routes
 // Seules les chaînes listées sur https://chains.blockscout.com/ sont supportées par la Pro API.
-// Les chaînes non supportées retournent 404 — fallback eth_getLogs automatique.
+// Une chaîne non supportée répond 404 : chaque lecture serait dite incomplète. Ne pas l'ajouter ici.
+// Retirées le 2026-12-23, absentes de l'annuaire : EDU_CHAIN, GENSYN, ICB_NETWORK, MATCHAIN, MODE.
 // BSC (56) et AVALANCHE (43114) exclus — utilisent BscScan/SnowTrace (Etherscan fork).
 const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
   // WCORE existantes avec Blockscout Pro API confirmé
@@ -30,7 +31,6 @@ const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
   SHAPE: 360,
   ASTAR: 592,
   FLOW: 747,
-  MATCHAIN: 698,
   ZETACHAIN: 7000,
   LISK: 1135,
   STORY: 1514,
@@ -38,7 +38,6 @@ const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
   SONEIUM: 1868,
   WORLDCHAIN: 480,
   MEGAETH: 4326,
-  MODE: 34443,
   INK: 57073,
   BASE: 8453,
   ARBITRUM_ONE: 42161,
@@ -59,10 +58,7 @@ const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
   AWAJI: 6497,
   NUMINE: 8021,
   IOTA_EVM: 8822,
-  EDU_CHAIN: 41923,
-  ICB_NETWORK: 73115,
   CREDITCOIN: 102030,
-  GENSYN: 685689,
   NEON: 245022934,
 };
 

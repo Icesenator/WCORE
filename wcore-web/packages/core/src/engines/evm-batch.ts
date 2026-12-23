@@ -745,7 +745,7 @@ export async function getEvmWalletsAssets(
     const nativeRaw = nativeDecision?.raw ?? 0n;
 
     // Price native token
-    const nativePrice = { ...await priceNative(chain, nativeRaw, fxRate, sources, priceCache, [], opts.intraScanCache, opts.forceRefresh), ...staleBalanceFields(nativeDecision) };
+    const nativePrice = { ...await priceNative(chain, nativeRaw, fxRate, pricingCut ? NO_SOURCES : sources, priceCache, [], opts.intraScanCache, opts.forceRefresh && !pricingCut), ...staleBalanceFields(nativeDecision) };
 
     const tokens: EvmWalletToken[] = [];
     let totalValueEur = nativePrice.valueEur ?? 0;

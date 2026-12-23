@@ -13,7 +13,7 @@ const TOKEN = "0x1111111111111111111111111111111111111111";
 function scanHarness(batches: {
   onLlama: () => Promise<Map<string, number>>;
   onGt: () => Promise<Map<string, number>>;
-}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void } = {}) {
+}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void; onNativePrice?: () => void } = {}) {
   const discovery = {
     async discoverTokensForWallet() {
       return [{ contract: TOKEN, symbol: "TKN", name: "Token", decimals: 18 }];
@@ -33,7 +33,7 @@ function scanHarness(batches: {
       return "0x" + 1_000_000_000_000_000_000n.toString(16).padStart(64, "0");
     },
   };
-  const none = { getTokenPriceUsd: async () => { over.onPrice?.(); return null; }, getNativePriceUsd: async () => null };
+  const none = { getTokenPriceUsd: async () => { over.onPrice?.(); return null; }, getNativePriceUsd: async () => { over.onNativePrice?.(); return null; } };
   const sources = {
     defillama: { ...none, batchTokenPrices: batches.onLlama },
     geckoterminal: { ...none, batchTokenPrices: batches.onGt },
@@ -154,11 +154,11 @@ test("no token is priced once the caller has left, and nothing half priced is ke
     const ctrl = new AbortController();
     const kept: string[] = [];
     const cache = { get: async () => null, mget: async (keys: string[]) => keys.map(() => null), delete: async () => {}, set: async (key: string) => { kept.push(key); } };
-    let asked = 0;
+    let asked = 0, askedLate = 0;
     const result = await scanHarness({ onLlama: async () => { ctrl.abort(); return new Map(); }, onGt: async () => new Map() }, new MemoryPricingCache(), {
-      batch, signal: ctrl.signal, cache, onPrice: () => { asked += 1; },
+      batch, signal: ctrl.signal, cache, onPrice: () => { asked += 1; }, onNativePrice: () => { if (ctrl.signal.aborted) askedLate += 1; },
     });
-    assert.equal(asked, 0, `batch ${batch}: no price is asked`);
+    assert.deepEqual([asked, askedLate], [0, 0], `batch ${batch}: no price is asked, native coin included`);
     assert.deepEqual(result.tokens.map((t) => [t.balance, t.priceEur]), [[1, null]], "the balance was read, and stays");
     assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] base pricing stopped")), result.errors.join(" | "));
     assert.deepEqual(kept.filter((key) => key.startsWith("bal_cache") || key.includes("emptyWallet")), [], "the next scan starts afresh");

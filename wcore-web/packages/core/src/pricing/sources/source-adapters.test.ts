@@ -433,8 +433,7 @@ test("GeckoTerminal lets a traded pool replace a price it reports itself as untr
   }
 });
 
-// USDB on Arc (2026-12-23): both endpoints gave $0.00084, the price of a $12 pool, while its real pools said $1.
-// Of 17 such tokens with a reference price on twenty networks, 15 were false, one of them 289 times too high.
+// USDB on Arc (2026-12-23): both endpoints gave $0.00084, the price of a $12 pool, while its deeper pools said $0.56 to $1.
 test("GeckoTerminal: a price nobody trades stands only if the deepest pool above the floor supports it", async () => {
   const pool = (price: string, reserve: string) => ({
     attributes: { base_token_price_usd: price, reserve_in_usd: reserve, volume_usd: { h24: "0.0" } },

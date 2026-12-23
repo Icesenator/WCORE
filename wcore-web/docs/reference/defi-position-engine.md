@@ -30,7 +30,7 @@ Mapping explicite contrat → métadonnées DeFi. Utilisé pour les tokens dont 
 {
   chain: "BASE",
   contract: "0x...",           // adresse du token DeFi
-  symbol: "sKAITO",            // optionnel : filtre plus fin
+  symbol: "SDAYS",             // optionnel : filtre plus fin
   protocol: "staked-mirror",
   type: "liquid_staking",
   underlying: "0x...",         // contrat du token sous-jacent (pour le pricing)
@@ -63,7 +63,7 @@ L'agrégation frontend au niveau wallet appelle encore `detectScam` sans bypass 
 
 Quand `pricing.mode = "mirror_underlying"` :
 - Le token DeFi prend le prix du contrat `underlying`
-- Exemple : sKAITO (`0x548d...`) → prix de KAITO (`0x98d0...`)
+- Exemple : SDAYS → prix de DAYS. Un jeton de coffre dont le taux monte (sKAITO) a son propre prix : `pricing.mode = "direct"`
 - Géré par le helper partagé de `gsheet.ts`, appelé par GSheet et `/api/scan/batch`
 
 Quand `pricing.mode = "mirror_native"` :

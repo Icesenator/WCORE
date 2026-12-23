@@ -202,3 +202,11 @@ test("token registry keeps static DeFi metadata while Compound remains dynamic",
   assert.equal(stake?.defi?.liquidityStatus, "lock");
   assert.equal(borrow, undefined);
 });
+
+// 2026-12-23 : un sKAITO vaut 1,204 KAITO (convertToAssets), et l'écart grandit. Le copier sur KAITO le sous-évaluait.
+test("sKAITO, a vault whose rate grows, is priced on its own and not as one KAITO", () => {
+  const meta = getDeFiPositionMetadata("BASE", "0x548d3b444da39686d1a6f1544781d154e7cd1ef7", "sKAITO");
+  assert.equal(meta?.pricing?.mode, "direct");
+  assert.equal(meta?.liquidityStatus, "flex");
+  assert.equal(getDeFiPositionMetadata("BASE", "0x8a337e3f2b63e869b085354ce28dd5902a5db038", "SDAYS")?.pricing?.mode, "mirror_underlying");
+});

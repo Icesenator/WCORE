@@ -12,7 +12,8 @@ import type { WatchSource } from "./sentinel-watch.js";
 export const WATCH_SOURCES: readonly WatchSource[] = [
   // Petites et jeunes chaines (risque de fermeture le plus eleve)
   { chainKey: "astar", url: "https://astar.network/blog", publisher: "Astar Network" },
-  { chainKey: "aurora", url: "https://aurora.dev/blog", publisher: "Aurora" },
+  // Le blog d'Aurora est dessine par JavaScript : aucun texte lisible (23/12/2026).
+  { chainKey: "aurora", url: "https://github.com/aurora-is-near/aurora-engine/releases.atom", publisher: "Aurora", strict: true },
   { chainKey: "bitlayer", url: "https://blog.bitlayer.org/", publisher: "Bitlayer" },
   { chainKey: "bob", url: "https://blog.gobob.xyz/", publisher: "BOB" },
   { chainKey: "camp", url: "https://campnetwork.xyz/blog", publisher: "Camp Network" },

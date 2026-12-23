@@ -41,6 +41,7 @@ let fetchMode: "ok" | "fail" | "changed" = "ok";
 const fetchText: SentinelFetch = async (url) => {
   fetchCalls.push(url);
   if (fetchMode === "fail") throw new Error("network down");
+  if (url.startsWith("https://publish.x.com/")) return { status: 200, text: JSON.stringify({ url: new URL(url).searchParams.get("url"), html: "<blockquote></blockquote>" }) };
   return { status: 200, text: fetchMode === "changed" ? `annonce modifiee ${url}` : `annonce ${url}` };
 };
 
@@ -177,7 +178,9 @@ describe("Chain Sentinel — PostgreSQL + Redis reels", () => {
     const r = await runSentinelCheck({ store: ctx.store, fetchText, watchSources: [] });
     assert.equal(r.ran, true);
     const official = VERIFIED_LIFECYCLE_REGISTRY.flatMap((rec) => Object.values(rec.sources).filter((s) => s.official).map((s) => s.url));
-    assert.deepEqual([...fetchCalls].sort(), [...official].sort());
+    // Une publication X est lue par l'API oEmbed publique : sa page ne rend plus de texte sans JavaScript.
+    const read = official.map((u) => (u.startsWith("https://x.com/") ? `https://publish.x.com/oembed?omit_script=1&url=${encodeURIComponent(u)}` : u));
+    assert.deepEqual([...fetchCalls].sort(), read.sort());
     assert.ok(fetchCalls.every((u) => !/script\.google|googleusercontent|localhost|127\.0\.0\.1/.test(u)));
     assert.ok(r.health!.lastSuccessAt);
   });
@@ -240,7 +243,8 @@ describe("Chain Sentinel — PostgreSQL + Redis reels", () => {
     fetchMode = "ok";
     const props = (await ctx.app.inject({ method: "GET", url: "/api/admin/sentinel/proposals", headers: { "x-admin-token": ADMIN_TOKEN } })).json().proposals;
     const pending = props.filter((p: { status: string; newSha256: string }) => p.status === "AUTO_PUBLISHED");
-    const official = VERIFIED_LIFECYCLE_REGISTRY.flatMap((rec) => Object.values(rec.sources).filter((s) => s.official)).length;
+    // Une publication X ne change pas : sa presence est verifiee, son texte n'est jamais compare.
+    const official = VERIFIED_LIFECYCLE_REGISTRY.flatMap((rec) => Object.values(rec.sources).filter((s) => s.official && !s.url.startsWith("https://x.com/"))).length;
     assert.equal(new Set(pending.map((p: { id: string }) => p.id)).size, pending.length, "aucun doublon");
     assert.equal(pending.filter((p: { newSha256: string; previousSha256: string }) => p.previousSha256 !== null).length >= official, true);
     const regAfter = await ctx.app.inject({ method: "GET", url: "/api/sentinel/chains" });

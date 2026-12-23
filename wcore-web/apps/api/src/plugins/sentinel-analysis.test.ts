@@ -1,6 +1,8 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryCacheStore } from "@wcore/core";
+import { createHash } from "node:crypto";
+import { VERIFIED_LIFECYCLE_REGISTRY } from "@wcore/shared";
 import Fastify from "fastify";
 import {
   analyzeChange, analyzeSnippet, diffLines, extractDates, normalizeSnapshot, sanitizeExcerpt, publicOfficialChanges,
@@ -390,5 +392,193 @@ describe("revue de la correction", () => {
     assert.equal(props.length, 1);
     assert.equal(props[0]!.analysis?.level, "VIGILANCE");
     assert.match(props[0]!.analysis?.excerpts[0] ?? "", /sunset/);
+  });
+});
+
+describe("reclamation : visible quand la fiche ne dit pas la recuperation ouverte", () => {
+  const opened = "Remaining assets can be claimed through the official claim portal.";
+  const diff = (line: string, claims: boolean) => analyzeChange(normalizeSnapshot(page("Mainnet is closed", "Docs")), normalizeSnapshot(page("Mainnet is closed", "Docs", line)), NOW, claims);
+  test("un passage nouveau qui parle de reclamation vaut une vigilance, et seulement dans ce cas", () => {
+    assert.equal(diff(opened, true).level, "VIGILANCE");
+    assert.match(diff(opened, true).excerpts[0]!, /claim portal/);
+    assert.equal(diff(opened, false).level, "INFO", "fiche deja a AVAILABLE : simple information");
+    for (const t of ["Redeem your tokens on Ethereum", "Refunds are being processed", "You can recover your assets on Ethereum", "Les remboursements sont ouverts"]) assert.equal(diff(t, true).level, "VIGILANCE", t);
+    for (const t of ["Step-up, recovery and login history", "New explorer theme"]) assert.notEqual(diff(t, true).level, "VIGILANCE", t);
+  });
+  test("reclamation coupee entre deux blocs de la page : vue aussi", () => {
+    const next = normalizeSnapshot(page("Mainnet is closed", "Docs", "You can recover", "your assets on Ethereum"));
+    assert.equal(analyzeChange(normalizeSnapshot(page("Mainnet is closed", "Docs")), next, NOW, true).level, "VIGILANCE");
+    assert.notEqual(analyzeChange(normalizeSnapshot(page("Mainnet is closed", "Docs")), next, NOW, false).level, "VIGILANCE");
+  });
+  test("mots-cles : liste fermee, jamais du texte de la page", () => {
+    assert.deepEqual(diff("You can recover all of your precious assets here", true).keywords, ["recover"]);
+  });
+  test("collecte : c'est la fiche qui decide", async () => {
+    const pick = (open: boolean) => VERIFIED_LIFECYCLE_REGISTRY.flatMap((r) => ((r.recoveryAfterShutdown === "AVAILABLE") === open
+      ? Object.values(r.sources).filter((s) => s.official && !s.url.startsWith("https://x.com/")).map((s) => ({ chain: r.chainKey, url: s.url })) : []))[0]!;
+    const notOpen = pick(false), open = pick(true);
+    let lines = ["Closed", "Docs"];
+    const store = new MemoryCacheStore();
+    const run = (n: number) => runSentinelCheck({ store, fetchText: async (u) => (u === notOpen.url || u === open.url ? { status: 200, text: page(...lines) } : { status: 404, text: "" }), now: () => n, watchSources: [] });
+    await run(NOW);
+    lines = [...lines, "Claims are now open"];
+    await run(NOW + 6 * 3600_000);
+    assert.deepEqual(((await store.get<Proposal[]>(SENTINEL_KEYS.proposals)) || []).map((p) => `${p.chainKey} ${p.analysis!.level}`).sort(), [`${notOpen.chain} VIGILANCE`, `${open.chain} INFO`].sort());
+    // Fiche repassee ACTIVE par l'administration : « claim » (recompenses, airdrop) n'y annonce plus une recuperation de fonds.
+    await store.set(SENTINEL_KEYS.registry, { version: 2, updatedAt: new Date(NOW).toISOString(), records: [{ ...structuredClone(VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === notOpen.chain)!), status: "ACTIVE" }] });
+    lines = [...lines, "Claim your rewards"];
+    await run(NOW + 12 * 3600_000);
+    assert.equal(((await store.get<Proposal[]>(SENTINEL_KEYS.proposals)) || []).filter((p) => p.chainKey === notOpen.chain).at(-1)!.analysis!.level, "INFO");
+  });
+});
+
+describe("une page n'est signalee que si son texte change", () => {
+  const URL_ = "https://migrate.abs.xyz/";
+  const KEY = "abstract:abs-migrate";
+  const POST = "https://x.com/AbstractChain/status/2132610390798590071";
+  const H = 3600_000;
+  type Src = { url: string; sha256: string | null; status: string; error?: string; httpStatus?: number; checkedAt: string };
+  const setup = () => {
+    const store = new MemoryCacheStore();
+    const pages: Record<string, { status: number; text: string }> = {};
+    const calls: string[] = [];
+    const fetchText = async (u: string) => { calls.push(u); return pages[u] ?? { status: 404, text: "" }; };
+    const run = (at: number) => runSentinelCheck({ store, fetchText, now: () => at, watchSources: [] });
+    const source = async (key = KEY) => ((await store.get<Record<string, Src>>(SENTINEL_KEYS.sources)) || {})[key]!;
+    const proposals = async () => (await store.get<Proposal[]>(SENTINEL_KEYS.proposals)) || [];
+    return { store, pages, calls, run, source, proposals };
+  };
+  const shell = `<html><head><title>Abstract Hub</title><script src="/app.js"></script></head><body><div id="root"></div></body></html>`;
+
+  test("seul le code change (jeton, version) : aucune proposition, source inchangee", async () => {
+    const { pages, run, source, proposals } = setup();
+    for (const [i, build] of ["a1", "b2", "c3"].entries()) {
+      pages[URL_] = { status: 200, text: `<html data-build="${build}"><body><script>v="${build}"</script><p>Welcome</p><p>Docs</p></body></html>` };
+      await run(NOW + i * 6 * H);
+    }
+    assert.deepEqual(await proposals(), []);
+    assert.equal((await source()).status, "OK");
+  });
+  test("empreinte d'avant (sur le code) : meme texte, aucun changement a la premiere passe ; le suivant est vu", async () => {
+    const { store, pages, run, source, proposals } = setup();
+    const before = page("Welcome", "Docs");
+    const raw = createHash("sha256").update(before).digest("hex");
+    await store.set(SENTINEL_KEYS.sources, { [KEY]: { url: URL_, sha256: raw, checkedAt: new Date(NOW).toISOString(), status: "OK" } });
+    await store.set(SENTINEL_KEYS.snap(KEY), { sha: raw, text: normalizeSnapshot(before) });
+    pages[URL_] = { status: 200, text: before.replace("<body>", "<body data-v='2'>") };
+    await run(NOW + 6 * H);
+    assert.deepEqual(await proposals(), []);
+    assert.notEqual((await source()).sha256, raw);
+    pages[URL_] = { status: 200, text: page("Welcome", "Docs", "The chain will sunset") };
+    await run(NOW + 12 * H);
+    assert.deepEqual((await proposals()).map((p) => p.analysis!.level), ["VIGILANCE"]);
+  });
+  test("empreinte d'avant et page plus longue que la zone conservee : pas de faux changement, le suivant est vu, meme apres une panne", async () => {
+    const { store, pages, run, proposals } = setup();
+    const long = Array.from({ length: 3000 }, (_, i) => `paragraphe numero ${i}`);
+    const before = page(...long);
+    const raw = createHash("sha256").update(before).digest("hex");
+    await store.set(SENTINEL_KEYS.sources, { [KEY]: { url: URL_, sha256: raw, checkedAt: new Date(NOW).toISOString(), status: "OK" } });
+    await store.set(SENTINEL_KEYS.snap(KEY), { sha: raw, text: normalizeSnapshot(before) });
+    pages[URL_] = { status: 200, text: before.replace("<body>", "<body data-v='2'>") };
+    await run(NOW + 6 * H);
+    assert.deepEqual(await proposals(), []);
+    pages[URL_] = { status: 503, text: "" };
+    await run(NOW + 12 * H);
+    pages[URL_] = { status: 200, text: page(...long.slice(0, -1), "derniere ligne nouvelle") };
+    await run(NOW + 18 * H);
+    assert.deepEqual((await proposals()).map((p) => p.analysis!.level), ["INFO"]);
+  });
+  test("texte precedent perdu : un vrai changement reste signale, sans extrait ; empreinte d'avant : rien a comparer", async () => {
+    const { store, pages, run, proposals } = setup();
+    await store.set(SENTINEL_KEYS.sources, { [KEY]: { url: URL_, sha256: "a".repeat(64), checkedAt: new Date(NOW).toISOString(), status: "OK" } });
+    pages[URL_] = { status: 200, text: page("Welcome", "Docs") };
+    await run(NOW);
+    assert.deepEqual(await proposals(), []);
+    await store.delete(SENTINEL_KEYS.snap(KEY));
+    pages[URL_] = { status: 200, text: page("Welcome", "Docs", "The chain will sunset") };
+    await run(NOW + 6 * H);
+    await run(NOW + 12 * H);
+    assert.deepEqual((await proposals()).map((p) => [p.analysis!.level, p.analysis!.detail]), [["INFO", "UNAVAILABLE"]]);
+  });
+  test("page longue : un changement au-dela de la zone conservee reste signale", async () => {
+    const { pages, run, proposals } = setup();
+    const long = Array.from({ length: 3000 }, (_, i) => `paragraphe numero ${i}`);
+    pages[URL_] = { status: 200, text: page(...long) };
+    await run(NOW);
+    pages[URL_] = { status: 200, text: page(...long.slice(0, -1), "derniere ligne nouvelle") };
+    await run(NOW + 6 * H);
+    assert.deepEqual((await proposals()).map((p) => p.analysis!.level), ["INFO"]);
+  });
+  test("page dessinee par JavaScript : echec NO_TEXT, et la fermeture apparue entre-temps garde son extrait", async () => {
+    const { pages, run, source, proposals } = setup();
+    pages[URL_] = { status: 200, text: page("Welcome", "Docs") };
+    await run(NOW);
+    pages[URL_] = { status: 200, text: shell };
+    const r = await run(NOW + 6 * H);
+    assert.deepEqual([(await source()).status, (await source()).error], ["CHECK_FAILED", "NO_TEXT"]);
+    assert.equal(r.health!.sourcesFailed, r.health!.sourcesChecked);
+    assert.deepEqual(await proposals(), []);
+    pages[URL_] = { status: 200, text: page("Welcome", "Docs", "The chain will sunset") };
+    await run(NOW + 12 * H);
+    assert.match((await proposals())[0]!.analysis!.excerpts[0]!, /sunset/);
+  });
+  test("texte conserve qui n'etait que cette coquille : la premiere vraie lecture fait la base", async () => {
+    const { store, pages, run, proposals } = setup();
+    await store.set(SENTINEL_KEYS.sources, { [KEY]: { url: URL_, sha256: "a".repeat(64), checkedAt: new Date(NOW).toISOString(), status: "OK" } });
+    await store.set(SENTINEL_KEYS.snap(KEY), { sha: "a".repeat(64), text: normalizeSnapshot(shell) });
+    pages[URL_] = { status: 200, text: shell };
+    await run(NOW + 6 * H);
+    pages[URL_] = { status: 200, text: page("Welcome", "Docs", "Legacy network sunset") };
+    await run(NOW + 12 * H);
+    assert.deepEqual(await proposals(), []);
+  });
+  test("adresse corrigee dans la fiche : deux pages differentes ne se comparent pas", async () => {
+    const { store, pages, run, source, proposals } = setup();
+    await store.set(SENTINEL_KEYS.sources, { [KEY]: { url: "https://ancienne.example/", sha256: "a".repeat(64), checkedAt: new Date(NOW).toISOString(), status: "OK" } });
+    await store.set(SENTINEL_KEYS.snap(KEY), { sha: "a".repeat(64), text: "Ancienne page" });
+    pages[URL_] = { status: 503, text: "" };
+    await run(NOW + 6 * H);
+    pages[URL_] = { status: 200, text: page("Welcome", "Docs", "Legacy network sunset") };
+    await run(NOW + 12 * H);
+    assert.deepEqual(await proposals(), []);
+    assert.equal((await source()).url, URL_);
+  });
+  test("publication X : presence verifiee par l'API oEmbed publique, jamais comparee ; supprimee = echec", async () => {
+    const { pages, calls, run, source, proposals } = setup();
+    const embed = `https://publish.x.com/oembed?omit_script=1&url=${encodeURIComponent(POST)}`;
+    const json = (text: string) => ({ status: 200, text: JSON.stringify({ url: POST, html: `<blockquote><p>${text}</p></blockquote>` }) });
+    pages[embed] = json("Chain sunset");
+    await run(NOW);
+    assert.equal((await source("abstract:abs-x-limited")).status, "OK");
+    pages[embed] = json("Chain sunset, final shutdown");
+    await run(NOW + 6 * H);
+    assert.deepEqual(await proposals(), []);
+    assert.ok(!calls.some((u) => u.startsWith("https://x.com/")), "la page X elle-meme ne rend plus de texte");
+    pages[embed] = { status: 200, text: `<html>Something went wrong: ${POST}</html>` };
+    await run(NOW + 12 * H);
+    assert.deepEqual([(await source("abstract:abs-x-limited")).status, (await source("abstract:abs-x-limited")).error], ["CHECK_FAILED", "NO_TEXT"]);
+    pages[embed] = { status: 404, text: "" };
+    await run(NOW + 18 * H);
+    assert.deepEqual([(await source("abstract:abs-x-limited")).status, (await source("abstract:abs-x-limited")).httpStatus], ["CHECK_FAILED", 404]);
+  });
+  test("propositions deja enregistrees qui ne montrent rien : retirees ; les vraies restent", async () => {
+    const { store, run, proposals } = setup();
+    const mk = (id: string, analysis: Proposal["analysis"], o: Partial<Proposal> = {}): Proposal => ({ id, chainKey: "abstract", sourceId: "abs-migrate", url: URL_, previousSha256: "a", newSha256: id, detectedAt: new Date(NOW - DAY).toISOString(), status: "AUTO_PUBLISHED", kind: "SOURCE_CHANGED", analysis, ...o });
+    const a = (prev: string[], next: string[]) => analyzeChange(normalizeSnapshot(page(...prev)), normalizeSnapshot(page(...next)), NOW);
+    await store.set(SENTINEL_KEYS.proposals, [
+      mk("meme-texte", a(["x y z"], ["x y z"])),
+      mk("sans-version", analyzeChange(null, "x", NOW)),
+      mk("sans-version-recente", analyzeChange(null, "x", NOW), { onText: true }),
+      mk("page-longue-meme-texte", { ...a(["x y z"], ["x y z"]), level: "INFO" }),
+      mk("sans-version-ancienne", analyzeChange(null, "x", NOW), { kind: undefined }),
+      mk("publication-x", a(["x y z"], ["x y z", "Chain sunset"]), { sourceId: "abs-x-limited", url: POST }),
+      mk("mineur-reel", a(["x y z"], ["x y z", "Footer updated"])),
+      mk("vigilance", a(["x y z"], ["x y z", "Chain sunset"])),
+      mk("annonce", analyzeSnippet("chain sunset", NOW), { kind: "ANNOUNCEMENT_KEYWORD", snippet: "chain sunset" }),
+      mk("decision", a(["x y z"], ["x y z"]), { status: "REJECTED", decidedAt: new Date(NOW - DAY).toISOString() }),
+    ]);
+    await run(NOW);
+    assert.deepEqual((await proposals()).map((p) => p.id), ["sans-version-recente", "mineur-reel", "vigilance", "annonce", "decision"]);
   });
 });

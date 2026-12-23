@@ -16,6 +16,23 @@ describe("veille des annonces", () => {
     assert.equal(visibleText("<script>migrate()</script><p>Hello&nbsp;<b>world</b></p>"), "| Hello world |");
   });
 
+  test("texte visible : un <template> est inerte, sauf s'il porte un composant affiche (shadow root)", () => {
+    assert.equal(visibleText(`<p>Hello</p><template id="config">{"seo":"chain shutdown"}</template>`), "| Hello |");
+    assert.match(visibleText(`<x-card><template shadowrootmode="open"><p>Chain shutdown</p></template></x-card>`), /Chain shutdown/);
+  });
+
+  test("page dessinee par JavaScript : comptee en echec, puis premiere vraie lecture en ligne de base", async () => {
+    const store = new MemoryCacheStore();
+    let html = `<html><head><title>Aurora</title><script src="/app.js"></script></head><body><div id="root"></div></body></html>`;
+    const f = fetchOf(() => html);
+    const r = await run(store, f, NOW);
+    assert.deepEqual({ checked: r.checked, failed: r.failed }, { checked: 1, failed: 1 });
+    html = page(["Migration guide for old users"]);
+    assert.equal((await run(store, f, NOW + 3600_000)).proposals.length, 0);
+    html = page(["Migration guide for old users", "The network will shut down on August 15"]);
+    assert.equal((await run(store, f, NOW + 7200_000)).proposals.length, 1);
+  });
+
   test("passages : mot cle trouve avec son contexte, sans doublon", () => {
     const s = keywordSnippets("Moonbeam network relaunches on Base. All GLMR holders must migrate before July 31. Migrate now.");
     assert.ok(s.length >= 2);

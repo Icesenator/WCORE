@@ -1,6 +1,5 @@
 import { getChain } from "../chains/index.js";
 import { EvmRpc, RpcDispatcher, multicall, type MulticallCall } from "../rpc/index.js";
-import { rpcHealth } from "../rpc/rpc-health.js";
 import { getLogScanEndpoints, getRpcEndpoints, getVerifiedEvmRpcEndpoints } from "../rpc/endpoints.js";
 import {
   decodeUint256,
@@ -28,7 +27,6 @@ import {
   type PricingCache,
   type PricingSourceSet,
 } from "../pricing/index.js";
-import type { OnchainV3Rpc } from "../pricing/sources/onchain-v3.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
 import type { CacheStore } from "../cache/index.js";
 import { DISCOVERY_CACHE_TTL_MS } from "../cache/index.js";
@@ -47,7 +45,7 @@ import {
   type EvmWalletAssets,
 } from "./evm-types.js";
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
-import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
+import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey, onchainReader, NO_SOURCES } from "./evm-pricing.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
@@ -152,26 +150,6 @@ export async function getEvmWalletAssets(
     signal: opts.signal,
   });
 
-  const onchainRpc: OnchainV3Rpc = {
-    async batch(calls) {
-      const ethCalls = calls.map((c) => ({ method: "eth_call", params: [{ to: c.to, data: c.data }, "latest"] }));
-      try {
-        const results = await Promise.any(
-          effectiveEndpoints.map(async (endpoint) => {
-            const results = await rpc.batch(endpoint, ethCalls, { timeoutMs: 5000, signal: opts.signal });
-            const mapped = results.map((r) => (r && "result" in r && typeof r.result === "string") ? r.result : null);
-            rpcHealth.recordSuccess(key, endpoint);
-            return mapped;
-          }),
-        );
-        return results;
-      } catch {
-        for (const ep of effectiveEndpoints) rpcHealth.recordFailure(key, ep);
-        return calls.map(() => null);
-      }
-    },
-  };
-
   const cache = opts.cache;
   const balanceCacheKey = `bal_cache:${key.toLowerCase()}:${normalizedAddress}`;
   if (cache && opts.forceRefresh) {
@@ -180,7 +158,7 @@ export async function getEvmWalletAssets(
   const sources = opts.sources ?? {
     ...defaultSources,
     geckoterminal: new GeckoTerminalPriceSource(priceCache),
-    onchainV3: new OnchainV3PriceSource({ cache: priceCache, rpc: onchainRpc }),
+    onchainV3: new OnchainV3PriceSource({ cache: priceCache, rpc: onchainReader(key, effectiveEndpoints, rpc, opts.signal) }),
     realt: new RealTPriceSource(cache),
   };
   const tokenDiscovery = opts.tokenDiscovery ?? registryTokenDiscovery;
@@ -718,10 +696,12 @@ export async function getEvmWalletAssets(
 
   const PRICE_CONCURRENCY = 10;
   tokens.push(...await mapWithConcurrencyLimit(withBalances, PRICE_CONCURRENCY, async ({ known, balance, stale }) => ({
-    ...await priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase()), requestedStatus.has(known.contract.toLowerCase())),
+    ...await priceToken(chain, known, balance, fxRate, opts.signal?.aborted ? NO_SOURCES : sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase()), requestedStatus.has(known.contract.toLowerCase())),
     ...stale,
     ...(known.nonFungible ? { nonFungible: true } : {}),
   })));
+  const pricingCut = opts.signal?.aborted === true;
+  if (pricingCut) errors.push(`[DEGRADED] ${key.toLowerCase()} pricing stopped: the caller has left`);
   const pricingMs = Date.now() - pricingStart;
 
   const totalValueEur = roundMoney(
@@ -749,7 +729,7 @@ export async function getEvmWalletAssets(
   // A balance taken from the cache after a failed live read must not come back as a
   // fresh one through the no-activity shortcut, without its balanceStale mark.
   const hasStaleBalance = native.balanceStale === true || tokens.some((token) => token.balanceStale === true);
-  if (cache && !hasCustomTokens && !hasUnavailableBalance && !hasStaleBalance) {
+  if (cache && !hasCustomTokens && !hasUnavailableBalance && !hasStaleBalance && !pricingCut) {
     cache.set(balanceCacheKey, {
       nativeBalance: String(nativeRaw),
       nativePriceEur: native.priceEur,

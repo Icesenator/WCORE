@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getEvmWalletAssets } from "./evm-scan.js";
 import { getEvmWalletsAssets } from "./evm-batch.js";
+import { onchainReader } from "./evm-pricing.js";
 import { MemoryPricingCache } from "../pricing/index.js";
 import { gtConfirmMarkerKey } from "../pricing/markers.js";
 
@@ -12,7 +13,7 @@ const TOKEN = "0x1111111111111111111111111111111111111111";
 function scanHarness(batches: {
   onLlama: () => Promise<Map<string, number>>;
   onGt: () => Promise<Map<string, number>>;
-}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[] } = {}) {
+}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void } = {}) {
   const discovery = {
     async discoverTokensForWallet() {
       return [{ contract: TOKEN, symbol: "TKN", name: "Token", decimals: 18 }];
@@ -32,11 +33,11 @@ function scanHarness(batches: {
       return "0x" + 1_000_000_000_000_000_000n.toString(16).padStart(64, "0");
     },
   };
-  const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
+  const none = { getTokenPriceUsd: async () => { over.onPrice?.(); return null; }, getNativePriceUsd: async () => null };
   const sources = {
     defillama: { ...none, batchTokenPrices: batches.onLlama },
     geckoterminal: { ...none, batchTokenPrices: batches.onGt },
-    dexscreener: { getTokenPriceUsd: async () => null },
+    dexscreener: none,
     coingecko: none,
     jupiter: { getTokenPriceUsd: async () => null },
     onchainV3: { getTokenPriceUsd: async () => null },
@@ -50,6 +51,8 @@ function scanHarness(batches: {
     sharedPriceCache: priceCache,
     fxRate: 1,
     ...(over.customTokens ? { customTokens: over.customTokens } : {}),
+    ...(over.signal ? { signal: over.signal } : {}),
+    ...(over.cache ? { cache: over.cache as never } : {}),
   };
   return over.batch
     ? getEvmWalletsAssets([OWNER], "base", opts).then((scan) => scan.wallets[0]!.assets)
@@ -144,4 +147,40 @@ test("a token sent by anyone gets no value its pool could not pay, in both scans
     assert.deepEqual(await read(90_000, { batch }), [null, null, null, 0], `batch ${batch}`);
     assert.deepEqual(await read(90_000, { batch, customTokens: [TOKEN] }), [90_000, 90_000, "gt-batch", 90_000], "asked for by its owner");
   }
+});
+
+test("no token is priced once the caller has left, and nothing half priced is kept", async () => {
+  for (const batch of [false, true]) {
+    const ctrl = new AbortController();
+    const kept: string[] = [];
+    const cache = { get: async () => null, mget: async (keys: string[]) => keys.map(() => null), delete: async () => {}, set: async (key: string) => { kept.push(key); } };
+    let asked = 0;
+    const result = await scanHarness({ onLlama: async () => { ctrl.abort(); return new Map(); }, onGt: async () => new Map() }, new MemoryPricingCache(), {
+      batch, signal: ctrl.signal, cache, onPrice: () => { asked += 1; },
+    });
+    assert.equal(asked, 0, `batch ${batch}: no price is asked`);
+    assert.deepEqual(result.tokens.map((t) => [t.balance, t.priceEur]), [[1, null]], "the balance was read, and stays");
+    assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] base pricing stopped")), result.errors.join(" | "));
+    assert.deepEqual(kept.filter((key) => key.startsWith("bal_cache") || key.includes("emptyWallet")), [], "the next scan starts afresh");
+  }
+});
+
+test("a price read on the chain needs two nodes that say the same", async () => {
+  const read = async (words: Array<string | null>) => {
+    const asked: string[] = [];
+    const rpc = {
+      async batch(endpoint: string, calls: unknown[]) {
+        asked.push(endpoint);
+        const word = words[Number(new URL(endpoint).port) - 9000];
+        if (word == null) throw new Error("HTTP 503");
+        return calls.map(() => ({ result: word }));
+      },
+    };
+    const reader = onchainReader("base", words.map((_, i) => `https://node.example:${9000 + i}`), rpc as never);
+    return [await reader.batch([{ to: TOKEN, data: "0x01" }]), asked.length];
+  };
+  assert.deepEqual(await read(["0xa", "0xa", "0xa"]), [["0xa"], 2]);
+  assert.deepEqual(await read(["0xb", "0xa", "0xa"]), [["0xa"], 3], "the first to answer does not decide");
+  assert.deepEqual(await read(["0xb", null, null]), [[null], 3], "alone, it proves nothing");
+  assert.deepEqual(await read(["0xb"]), [["0xb"], 1], "a chain with a single node has nobody else to ask");
 });

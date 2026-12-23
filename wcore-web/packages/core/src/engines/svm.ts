@@ -307,19 +307,22 @@ export async function getSvmWalletAssets(
   }
 
   // One outcome per requested mint. "zero" needs both token programs read in full: any error since
-  // the start of this read leaves an unseen mint "unknown". An entirely empty list also needs a
-  // second operator, mint by mint: without it a wallet could look emptied by one faulty answer.
+  // the start of this read leaves an unseen mint "unknown". An unseen mint is also asked of a second
+  // operator: one faulty answer could empty a wallet. A chain with a single operator has none to ask,
+  // so a list that shows other tokens is taken as it is.
   const complete = errors.length === errorsBeforeAccounts;
   const heldMints = new Set(tokenAccounts.filter((ta) => rawAmountToBigInt(ta.amount) > 0n).map((ta) => ta.mint.toLowerCase()));
-  const emptyCheck = complete && tokenAccounts.length === 0 && requestedMints.length > 0
-    ? await checkMintsElsewhere(rpc, [...endpoints].reverse().filter((e) => rpcOperator(e) !== rpcOperator(taResult.endpoint!)), address, requestedMints, opts.signal)
+  const unseenMints = requestedMints.filter((mint) => !heldMints.has(mint.toLowerCase()));
+  const others = complete ? [...endpoints].reverse().filter((e) => rpcOperator(e) !== rpcOperator(taResult.endpoint!)) : [];
+  const emptyCheck = complete && unseenMints.length > 0 && (others.length > 0 || tokenAccounts.length === 0)
+    ? await checkMintsElsewhere(rpc, others, address, unseenMints, opts.signal)
     : undefined;
   if (emptyCheck?.held.size) errors.push("[DEGRADED] token accounts: another operator still sees a requested token");
   const requestedTokens: RequestedTokenStatus[] = requestedMints.map((contract) => {
     if (heldMints.has(contract.toLowerCase())) return { contract, status: "held" };
     if (!complete) return { contract, status: "unknown", reason: "accounts_incomplete" };
     if (emptyCheck?.held.has(contract)) return { contract, status: "unknown", reason: "sources_disagree" };
-    if (emptyCheck && !emptyCheck.absent.has(contract)) return { contract, status: "unknown", reason: "empty_uncorroborated" };
+    if (emptyCheck && !emptyCheck.absent.has(contract)) return { contract, status: "unknown", reason: tokenAccounts.length === 0 ? "empty_uncorroborated" : "absence_uncorroborated" };
     return { contract, status: "zero" };
   });
 

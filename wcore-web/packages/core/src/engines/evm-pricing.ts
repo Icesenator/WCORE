@@ -17,8 +17,12 @@ import {
   type PricingSourceSet,
   type PricingToken,
 } from "../pricing/index.js";
+import type { OnchainV3Rpc } from "../pricing/sources/onchain-v3.js";
 import { roundUnitPrice } from "../pricing/rounding.js";
 import type { CacheStore } from "../cache/index.js";
+import { rpcHealth } from "../rpc/rpc-health.js";
+import { readAgreed } from "../rpc/agreed.js";
+import type { EvmRpc } from "../rpc/index.js";
 import { formatUnits, isListedToken, prefetchTokenLogo, resolveTokenLogoCachedOrFallback } from "../tokens/index.js";
 import type { DiscoveredToken } from "../tokens/index.js";
 import { type WalletAssetPrice, type EvmWalletToken, roundMoney, getNativeLogo } from "./evm-types.js";
@@ -74,6 +78,30 @@ export async function priceNative(
     logoUrl: getNativeLogo(chain),
     priceSource: priced.priceEur == null ? null : (priced.source ?? null),
     ...(priced.stale ? { priceStale: true, priceTs: priced.priceTs } : {}),
+  };
+}
+
+const noPrice = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
+/** For a scan nobody waits for any more: only prices already in cache. */
+export const NO_SOURCES: PricingSourceSet = { defillama: noPrice, dexscreener: noPrice, geckoterminal: noPrice, coingecko: noPrice, jupiter: noPrice, onchainV3: noPrice };
+
+/** Pool reads for on-chain prices: two nodes must say the same, since the price is kept for every wallet. */
+export function onchainReader(chainKey: string, endpoints: string[], rpc: Pick<EvmRpc, "batch">, signal?: AbortSignal): OnchainV3Rpc {
+  return {
+    async batch(calls) {
+      const ethCalls = calls.map((c) => ({ method: "eth_call", params: [{ to: c.to, data: c.data }, "latest"] }));
+      const { value } = await readAgreed(endpoints, async (endpoint) => {
+        try {
+          const results = await rpc.batch(endpoint, ethCalls, { timeoutMs: 5000, signal });
+          rpcHealth.recordSuccess(chainKey, endpoint);
+          return results.map((r) => (r && "result" in r && typeof r.result === "string") ? r.result : null);
+        } catch (error) {
+          if (!signal?.aborted) rpcHealth.recordFailure(chainKey, endpoint);
+          throw error;
+        }
+      });
+      return value ?? calls.map(() => null);
+    },
   };
 }
 

@@ -43,7 +43,7 @@ import {
   type EvmWalletAssets,
 } from "./evm-types.js";
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
-import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
+import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey, NO_SOURCES } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
@@ -712,7 +712,7 @@ export async function getEvmWalletsAssets(
       token,
       0, // each wallet below puts its own balance on this price
       fxRate,
-      sources,
+      opts.signal?.aborted ? NO_SOURCES : sources,
       priceCache,
       opts.cache,
       pricingErrors,
@@ -722,6 +722,8 @@ export async function getEvmWalletsAssets(
     ));
   });
 
+  const pricingCut = opts.signal?.aborted === true;
+  if (pricingCut) pricingErrors.push(`[DEGRADED] ${key.toLowerCase()} pricing stopped: the caller has left`);
   const pricingMs = Date.now() - pricingStart;
 
   // Step 7: Build wallet assets ÔÇö merge completed (cache-hit) + active results.
@@ -787,7 +789,7 @@ export async function getEvmWalletsAssets(
     const hasUnavailableBalance = allErrs.some((error) => error.includes("balance unavailable"));
     // A stale balance must not come back as a fresh one through the no-activity shortcut.
     const hasStaleBalance = nativePrice.balanceStale === true || tokens.some((t) => t.balanceStale === true);
-    if (opts.cache && !hasCustomTokens && !hasUnavailableBalance && !hasStaleBalance) {
+    if (opts.cache && !hasCustomTokens && !hasUnavailableBalance && !hasStaleBalance && !pricingCut) {
       const balCacheKey = `bal_cache:${key.toLowerCase()}:${addr}`;
       cacheWrites.push({ key: balCacheKey, value: {
         nativeBalance: String(nativeRaw),

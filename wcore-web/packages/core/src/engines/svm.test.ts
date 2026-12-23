@@ -351,7 +351,10 @@ const statusesOf = (assets: { requestedTokens?: Array<{ contract: string; status
   Object.fromEntries((assets.requestedTokens ?? []).map((t) => [t.contract, t.status]));
 
 test("getSvmWalletAssets gives every requested token a status: held, or zero after a complete read", async () => {
-  const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: heldAccounts });
+  const rpc = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: (_endpoint: string, params: unknown[]) => ("mint" in (params[1] as object) ? { value: [] } : heldAccounts()),
+  });
   const absent = "9zDVnLvyAbsentMintMintMintMintMintMintMintM1";
   const result = await getSvmWalletAssets(OWNER, "solana", {
     rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: [HELD_MINT.toLowerCase(), SOLD_MINT, absent, SOLD_MINT],
@@ -360,6 +363,29 @@ test("getSvmWalletAssets gives every requested token a status: held, or zero aft
 
   const none = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1 });
   assert.equal(none.requestedTokens, undefined, "nothing requested, nothing reported");
+});
+
+test("getSvmWalletAssets does not take one operator's word for a token missing from a list with others", async () => {
+  // The list shows a token, and leaves out the one that was asked for.
+  const read = async (second: () => unknown, chain = "solana") => {
+    const asked: string[] = [];
+    const rpc = mockRpc({
+      getBalance: () => ({ value: 0 }),
+      getTokenAccountsByOwner: (_endpoint: string, params: unknown[]) => {
+        const { mint } = params[1] as { mint?: string };
+        if (!mint) return heldAccounts();
+        asked.push(mint);
+        return second();
+      },
+    });
+    const result = await getSvmWalletAssets(OWNER, chain, { rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: [HELD_MINT, USDC] });
+    return [result.requestedTokens!.find((t) => t.contract === USDC), result.errors.some((e) => e.startsWith("[DEGRADED] token accounts:")), asked.includes(HELD_MINT)];
+  };
+  assert.deepEqual(await read(() => ({ value: [] })), [{ contract: USDC, status: "zero" }, false, false]);
+  assert.deepEqual(await read(() => ({ value: [accountOf(USDC, "5000000")] })), [{ contract: USDC, status: "unknown", reason: "sources_disagree" }, true, false]);
+  assert.deepEqual(await read(() => { throw new Error("RPC error -32010: refused"); }), [{ contract: USDC, status: "unknown", reason: "absence_uncorroborated" }, false, false]);
+  // Fogo has a single operator: nobody else to ask, and its complete answer stands.
+  assert.deepEqual(await read(() => { throw new Error("not asked"); }, "fogo"), [{ contract: USDC, status: "zero" }, false, false]);
 });
 
 test("getSvmWalletAssets never says zero when one of the two token programs was not read", async () => {

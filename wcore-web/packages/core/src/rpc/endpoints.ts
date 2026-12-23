@@ -17,6 +17,16 @@ const IDENTITY_OK_TTL_MS = 10 * 60 * 1000;
 const IDENTITY_FAILURE_TTL_MS = 60 * 1000;
 const identityCache = new Map<string, { matches: boolean; ts: number }>();
 const identityInflight = new Map<string, Promise<boolean>>();
+/** Au-delà, un nœud est tenu pour arrêté. Mesure du 23/12/2026, 350 nœuds : aucun retard entre deux minutes et deux jours. */
+export const LATE_NODE_MS = 60 * 60 * 1000;
+const HEAD_TIMEOUT_MS = 2000;
+/** Avance tolérée d'un bloc sur notre horloge. Au-delà, il ne sert pas de référence : il ferait passer les autres pour arrêtés. */
+const CLOCK_MARGIN_MS = 60 * 1000;
+/** Par nœud : heure de la dernière comparaison, et la première, que la lecture attend. */
+const headChecks = new Map<string, { ts: number; first: Promise<void> }>();
+const stoppedNodes = new Set<string>();
+/** Heure du bloc le plus récent déjà vu sur chaque chaîne, tous nœuds confondus. */
+const newestHead = new Map<string, number>();
 
 function normalizeChainKey(chainKey: string): string {
   return chainKey.trim().toUpperCase();
@@ -101,8 +111,48 @@ export async function getVerifiedEvmRpcEndpoints(
   const matches = await Promise.all(endpoints.map(async (endpoint) => (
     !staticEndpoints.has(endpoint) || await endpointMatchesChain(rpc, endpoint, expectedChainId, options.signal)
   )));
-  const verified = endpoints.filter((_, index) => matches[index]);
+  const onChain = endpoints.filter((_, index) => matches[index]);
+  await findStoppedNodes(key, onChain, rpc);
+  const verified = onChain.filter((endpoint) => !stoppedNodes.has(endpoint));
   return typeof limit === "number" ? verified.slice(0, limit) : verified;
+}
+
+/**
+ * Un nœud arrêté répond comme les autres, avec les soldes de son dernier jour. Les nœuds d'une chaîne sont
+ * comparés entre eux, jamais à l'horloge : une chaîne arrêtée ou lente garde tous les siens.
+ * Toutes les dix minutes, en arrière-plan ; seule la première lecture d'un nœud attend, deux secondes au plus.
+ */
+function findStoppedNodes(chainKey: string, endpoints: string[], rpc: EvmRpc): Promise<unknown> {
+  const now = Date.now();
+  if (endpoints.some((endpoint) => now - (headChecks.get(endpoint)?.ts ?? 0) > IDENTITY_OK_TTL_MS)) {
+    const check = Promise.all(endpoints.map((endpoint) => readHeadTime(rpc, endpoint, { aheadMs: CLOCK_MARGIN_MS }))).then((heads) => {
+      const newest = Math.max(newestHead.get(chainKey) ?? 0, ...heads.map((at) => at ?? 0));
+      newestHead.set(chainKey, newest);
+      endpoints.forEach((endpoint, index) => {
+        const at = heads[index];
+        if (at == null) return;
+        if (newest - at > LATE_NODE_MS) stoppedNodes.add(endpoint);
+        else stoppedNodes.delete(endpoint);
+      });
+    });
+    for (const endpoint of endpoints) headChecks.set(endpoint, { ts: now, first: headChecks.get(endpoint)?.first ?? check });
+  }
+  return Promise.all(endpoints.map((endpoint) => headChecks.get(endpoint)?.first));
+}
+
+/** Heure (ms) du dernier bloc d'un nœud ; null s'il ne la donne pas, ou s'il annonce un bloc à venir. */
+export async function readHeadTime(
+  rpc: EvmRpc,
+  endpoint: string,
+  options: { now?: number; signal?: AbortSignal; aheadMs?: number } = {},
+): Promise<number | null> {
+  try {
+    const block = await rpc.call<{ timestamp?: string } | null>(endpoint, "eth_getBlockByNumber", ["latest", false], { signal: options.signal, timeoutMs: HEAD_TIMEOUT_MS });
+    const at = Number(block?.timestamp) * 1000;
+    return at > 0 && at < (options.now ?? Date.now()) + (options.aheadMs ?? LATE_NODE_MS) ? at : null;
+  } catch {
+    return null;
+  }
 }
 
 async function endpointMatchesChain(

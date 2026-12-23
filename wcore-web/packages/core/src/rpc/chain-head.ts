@@ -1,13 +1,10 @@
 import { getChain } from "../chains/index.js";
 import { EvmRpc } from "./client.js";
-import { getRpcEndpoints } from "./endpoints.js";
+import { getRpcEndpoints, LATE_NODE_MS, readHeadTime } from "./endpoints.js";
 
 /** Live chains can stay long without a block: up to 43 h on AppChain, measured on 2026-12-22. */
 const HALTED_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
-/** Older than this, a block is compared with the other nodes'; newer than now by this much, it is ignored. */
-const HOUR_MS = 60 * 60 * 1000;
-/** Two rounds at most: the scan it runs beside is never held more than four seconds. */
-const NODE_TIMEOUT_MS = 2000;
+/** Two rounds of two seconds at most: the scan it runs beside is never held more than four seconds. */
 const MAX_NODES = 5;
 
 export interface ChainHead {
@@ -33,19 +30,11 @@ export async function readChainHead(
   if (getChain(chainKey)?.vm !== "EVM") return null;
   const rpc = opts.rpc ?? new EvmRpc();
   const now = opts.now ?? Date.now();
-  const read = async (endpoint: string): Promise<number | null> => {
-    try {
-      const block = await rpc.call<{ timestamp?: string } | null>(endpoint, "eth_getBlockByNumber", ["latest", false], { signal: opts.signal, timeoutMs: NODE_TIMEOUT_MS });
-      const at = Number(block?.timestamp) * 1000;
-      return at > 0 && at < now + HOUR_MS ? at : null;
-    } catch {
-      return null;
-    }
-  };
+  const read = (endpoint: string) => readHeadTime(rpc, endpoint, { now, signal: opts.signal });
   const [first, ...others] = getRpcEndpoints(chainKey, { useHealth: false, includeDynamic: false, limit: MAX_NODES });
   if (!first) return null;
   const heads = [await read(first)];
-  if (heads[0] == null || now - heads[0] > HOUR_MS) heads.push(...await Promise.all(others.map(read)));
+  if (heads[0] == null || now - heads[0] > LATE_NODE_MS) heads.push(...await Promise.all(others.map(read)));
   const seen = heads.filter((at): at is number => at != null);
   if (seen.length === 0) return null;
   const latest = Math.max(...seen);

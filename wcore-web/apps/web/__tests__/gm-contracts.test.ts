@@ -49,7 +49,7 @@ describe("GM contract helpers", () => {
     assert.equal(withdrawBlockedMessage("5000000000000000", "ETH", "en"), null);
     // The button must show that message rather than returning silently.
     const source = readFileSync(new URL("../components/GmWithdrawButton.tsx", import.meta.url), "utf8");
-    assert.match(source, /const blocked = withdrawBlockedMessage\(refreshed, symbol, language\);\s*if \(blocked\) \{ setError\(blocked\); return; \}/);
+    assert.match(source, /const blocked = withdrawBlockedMessage\(refreshed, symbol, language\);\s*if \(blocked\) \{ setError\(\(\) => \(lang: Language\) => withdrawBlockedMessage\(refreshed, symbol, lang\) \?\? blocked\); return; \}/);
   });
 });
 
@@ -58,6 +58,6 @@ describe("unreadable balance", () => {
     assert.match(balanceUnreadableMessage("fr"), /Solde illisible/);
     assert.match(balanceUnreadableMessage("en"), /Balance unreadable/);
     const source = readFileSync(new URL("../components/GmWithdrawButton.tsx", import.meta.url), "utf8");
-    assert.match(source, /if \(refreshed == null\) \{ setError\(\(e\) => e \|\| balanceUnreadableMessage\(language\)\); return; \}/);
+    assert.match(source, /if \(refreshed == null\) \{ setError\(\(e\) => e \?\? balanceUnreadableMessage\); return; \}/);
   });
 });

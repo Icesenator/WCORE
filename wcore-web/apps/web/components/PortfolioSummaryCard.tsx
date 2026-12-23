@@ -3,6 +3,7 @@ import { Download, Plus, RefreshCw, Share2 } from "lucide-react";
 import Link from "next/link";
 import type { ChainScan } from "@wcore/shared";
 import { usePreferences } from "@/components/PreferencesProvider";
+import { fill, withCount } from "@/lib/i18n";
 import { exportCSV, hasFailedChains } from "@/lib/csv-export";
 import { getApiUrl } from "@/lib/api";
 import { buildShareCardUrl, portfolioOutputAvailability } from "@/lib/share-card";
@@ -43,15 +44,15 @@ export function PortfolioSummaryCard({
   const outputs = portfolioOutputAvailability({ scanComplete, chains: allChainCards });
   const shareHref = outputs.share ? buildShareCardUrl(getApiUrl(), { totalEur, walletCount: addresses.length, chainCount: outputs.usableChains, cexCount }) : null;
   const blockedTitle = outputs.reason === "scan_in_progress"
-    ? "Available when the scan is complete"
+    ? t("exportNeedsScan")
     : outputs.reason === "partial_result"
-      ? `${outputs.failedChains} chain(s) failed: the share card needs a complete scan`
-      : "No scan result to export or share yet";
+      ? withCount(t("shareNeedsAllChains"), outputs.failedChains)
+      : t("exportNoResult");
   // The CSV covers every wallet in displayResultsAdjusted, so its partial flag uses that same scope.
   const exportPartial = hasFailedChains(displayResultsAdjusted);
   const exportTitle = exportPartial
-    ? "Export partial CSV (failed chains are not included)"
-    : (t("exportCSV") ?? "Export CSV");
+    ? t("exportPartialTitle")
+    : t("exportCSV");
   const trackAction = (action: PortfolioAction) => {
     void trackFunnelEvent({ event: "portfolio_action", campaign, surface: "wallet", variant: "control", dimensions: { action } });
   };
@@ -66,7 +67,7 @@ export function PortfolioSummaryCard({
           </div>
           <p className="mt-1 text-3xl font-bold">{formatValue(totalEur)}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link href={`/?campaign=${campaign}`} onClick={() => trackAction("add")} className="flex items-center gap-1 rounded-lg border border-border/60 px-2.5 py-1.5 text-xs font-medium text-muted hover:text-fg hover:border-accent/30 transition" title={t("walletAddTitle")}><Plus className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("walletAdd")}</Link>
           <button
             type="button"
@@ -105,7 +106,7 @@ export function PortfolioSummaryCard({
               disabled
               className="inline-flex items-center gap-1 rounded-lg border border-accent/30 px-3 py-1.5 text-xs font-medium cursor-not-allowed text-muted opacity-50"
               title={blockedTitle}
-              aria-label={`Share unavailable: ${blockedTitle}`}
+              aria-label={fill(t("shareUnavailable"), { why: blockedTitle })}
             ><Share2 className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("walletShare")}</button>
           )}
         </div>
@@ -126,7 +127,7 @@ export function PortfolioSummaryCard({
         </div>
         <div className="rounded-lg border border-border/60 bg-bg/30 px-3 py-2">
           <p className="text-[11px] uppercase tracking-wider text-muted">Scan</p>
-          <p className="text-lg font-bold text-fg">{deepScan ? "Deep" : "Standard"}</p>
+          <p className="text-lg font-bold text-fg">{deepScan ? t("scanDeepShort") : "Standard"}</p>
         </div>
       </div>
 

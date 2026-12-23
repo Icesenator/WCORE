@@ -1,5 +1,6 @@
 "use client";
 import { Check, Fuel, RefreshCw, Rocket, Timer, TriangleAlert, Zap } from "lucide-react";
+import { fill } from "@/lib/i18n";
 import { getApiUrl, apiFetch } from "@/lib/api";
 
 import { useState, useEffect, useCallback, useMemo, memo } from "react";
@@ -48,14 +49,15 @@ export interface ChainCardProps {
 }
 
 function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connectedAddress, gmContracts = [], gmStatus, withdrawingId, onWithdrawCreator, onWithdrawPlatform, lastKnown }: ChainCardProps) {
-  const { formatValue, t } = usePreferences();
+  const { formatValue, t, language } = usePreferences();
   const [refreshing, setRefreshing] = useState(false);
   const [showDiag, setShowDiag] = useState(false);
   const isCurrentWallet = walletAddress?.toLowerCase() === connectedAddress?.toLowerCase();
   const [showAddToken, setShowAddToken] = useState(false);
   const [newCtContract, setNewCtContract] = useState("");
   const [ctSending, setCtSending] = useState(false);
-  const [ctError, setCtError] = useState("");
+  // A key, translated when shown: a text would keep the old language after a switch. "detail" comes from the API or network.
+  const [ctError, setCtError] = useState<{ key?: string; detail?: string } | null>(null);
   const [ctAdded, setCtAdded] = useState(false);
   const chainKeyLower = chain.chainKey?.toLowerCase();
   const isPlatformOwner = connectedAddress?.toLowerCase() === "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
@@ -90,22 +92,22 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
   const addCustomToken = useCallback(async () => {
     const contract = newCtContract.trim().toLowerCase();
     if (!contract || !/^0x[0-9a-f]{40}$/.test(contract)) {
-      setCtError("Invalid contract address");
+      setCtError({ key: "customTokenInvalid" });
       return;
     }
-    setCtSending(true); setCtError("");
+    setCtSending(true); setCtError(null);
     try {
       const API_URL = getApiUrl();
       const res = await apiFetch(`${API_URL}/api/custom-tokens`, {
         method: "POST",
         body: JSON.stringify({ contract, label: null, chainType: chain.vm || "EVM" }),
       });
-      if (!res.ok) { const d = await res.json().catch(() => ({ error: "failed" })) as { error?: string }; setCtError(d.error || "Failed"); setCtSending(false); return; }
+      if (!res.ok) { const d = await res.json().catch(() => ({})) as { error?: string }; setCtError({ key: "customTokenFailed", detail: d.error && `(${d.error})` }); setCtSending(false); return; }
       setCtAdded(true);
       setNewCtContract("");
       setTimeout(() => { setCtAdded(false); setShowAddToken(false); }, 1500);
       if (onRefresh) { try { await onRefresh(); } catch { /* refresh best-effort */ } }
-    } catch (e) { setCtError((e as Error).message); }
+    } catch (e) { setCtError({ detail: (e as Error).message }); }
     setCtSending(false);
   }, [newCtContract, chain.vm, onRefresh]);
 
@@ -155,19 +157,19 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
               <h2 className="truncate text-base font-semibold sm:text-lg">{chain.chainName}</h2>
               <SentinelChainBadge chainKey={chain.chainKey} />
               {isTimedOut ? (
-                <span className="inline-flex items-center gap-1 shrink-0 rounded bg-orange-900/70 px-2 py-0.5 text-xs font-bold uppercase text-orange-200 animate-pulse" title="Scan still running in background — partial data is being saved"><Timer className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> TIMEOUT</span>
+                <span className="inline-flex items-center gap-1 shrink-0 rounded bg-orange-900/70 px-2 py-0.5 text-xs font-bold uppercase text-orange-200 animate-pulse" title={t("scanTimeoutTitle")}><Timer className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("scanTimeoutBadge")}</span>
               ) : isCircuitOpen ? (
-                <span className="inline-flex items-center gap-1 shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-xs font-bold uppercase text-red-200" title="Circuit breaker open — chain skipped to avoid wasting quota"><Zap className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> CIRCUIT OPEN</span>
+                <span className="inline-flex items-center gap-1 shrink-0 rounded bg-red-900/60 px-2 py-0.5 text-xs font-bold uppercase text-red-200" title={t("scanPausedNote")}><Zap className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("scanPausedBadge")}</span>
               ) : chain.degraded ? (
-                <span className="shrink-0 rounded bg-yellow-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-yellow-300">DEGRADED</span>
+                <span className="shrink-0 rounded bg-yellow-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-yellow-300">{t("scanDegradedBadge")}</span>
               ) : null}
             </div>
             <div className="flex items-center gap-2">
               {cexProviderMeta ? <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-accent">CEX</span> : <VmBadge vm={chain.vm} />}
                 {walletLabel ? <span className="text-xs text-muted">{walletLabel}</span> : null}
-                {!cexProviderMeta && cacheAgeLabel(chain.cachedAt) ? (
-                  <span className="text-[11px] text-muted" title={`Balances and prices observed at ${new Date(chain.cachedAt as string).toLocaleString()}; refresh the chain for a new scan`}>
-                    {cacheAgeLabel(chain.cachedAt)}
+                {!cexProviderMeta && cacheAgeLabel(chain.cachedAt, undefined, language) ? (
+                  <span className="text-[11px] text-muted" title={fill(t("scanObservedTitle"), { at: new Date(chain.cachedAt as string).toLocaleString(language) })}>
+                    {cacheAgeLabel(chain.cachedAt, undefined, language)}
                   </span>
                 ) : null}
                 {onRefresh && !cexProviderMeta ? (
@@ -177,7 +179,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                     disabled={refreshing}
                     className={`text-xs transition flex items-center justify-center ${refreshing ? "text-accent" : "text-accent hover:bg-accent/10 rounded-full p-0.5 w-5 h-5"}`}
                     title={t("refreshChain") + " " + chain.chainName}
-                    aria-label={`Refresh ${chain.chainName}`}
+                    aria-label={t("refreshChain") + " " + chain.chainName}
                   >
                     <RefreshCw className={`inline-block h-3.5 w-3.5 shrink-0${refreshing ? " animate-spin" : ""}`} aria-hidden="true" />
                   </button>
@@ -186,12 +188,12 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
           {connectedAddress && isCurrentWallet ? (
             <button
               type="button"
-              onClick={() => { setShowAddToken(!showAddToken); setCtError(""); setCtAdded(false); setNewCtContract(""); }}
+              onClick={() => { setShowAddToken(!showAddToken); setCtError(null); setCtAdded(false); setNewCtContract(""); }}
               className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition shrink-0 ${ctAdded ? "border-green-400/30 bg-green-400/5 text-green-400" : "border-blue-400/20 text-blue-400 hover:bg-blue-400/5"}`}
-              title="Add a custom token contract"
-              aria-label="Add custom token"
+              title={t("customTokenTitle")}
+              aria-label={t("customTokenTitle")}
             >
-              {ctAdded ? <><Check className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Added</> : "+ Token"}
+              {ctAdded ? <><Check className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {t("customTokenAdded")}</> : "+ Token"}
             </button>
           ) : null}
                 {totalErrors > 0 ? (
@@ -210,8 +212,8 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                 onClick={handleSendGm}
                 disabled={sending || alreadyGmToday}
                 className={`inline-flex items-center gap-1 rounded border px-3 py-1 text-xs font-medium transition shrink-0 ${alreadyGmToday ? "border-accent/20 bg-accent/5 text-accent/60 cursor-default" : "border-accent/30 text-accent hover:bg-accent/10"}`}
-                title={sending ? "Waiting for on-chain confirmation…" : alreadyGmToday ? "GM already done today" : "On-chain GM for this chain (~$0.05 tip)"}
-                aria-label={sending ? "Waiting for on-chain confirmation" : alreadyGmToday ? "GM already done today" : "Send on-chain GM with ~$0.05 tip"}
+                title={t(sending ? "gmWaiting" : alreadyGmToday ? "gmDoneToday" : "gmSendTitle")}
+                aria-label={t(sending ? "gmWaiting" : alreadyGmToday ? "gmDoneToday" : "gmSendTitle")}
               >
                 {sending ? <Logo className="h-3 w-3 text-accent animate-spin inline-block" /> : alreadyGmToday ? <><Check className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> GM</> : <><Fuel className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> GM</>}
               </button>
@@ -221,7 +223,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
                   className="inline-flex items-center gap-1 rounded border border-yellow-400/20 bg-yellow-400/5 px-2 py-0.5 text-[11px] font-medium text-yellow-400/80 shrink-0"
                   title={gmDeployBlockedMessage(getGmWindDown(chainKeyLower)!)}
                 >
-                  <TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {getGmWindDown(chainKeyLower)!.chainKey} winding down {getGmWindDown(chainKeyLower)!.announcedShutdown}
+                  <TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {fill(t("gmWindingDown"), { chain: getGmWindDown(chainKeyLower)!.chainKey, date: getGmWindDown(chainKeyLower)!.announcedShutdown })}
                 </span>
               ) : (
               <button
@@ -257,11 +259,11 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
             />
           )) : null}
           {currentValue === null ? (
-            <p className="shrink-0 text-base font-bold sm:text-lg text-muted" title="Refresh failed: current balance unknown">Unknown</p>
+            <p className="shrink-0 text-base font-bold sm:text-lg text-muted" title={t("refreshFailedTitle")}>{t("unknownValue")}</p>
           ) : isTimedOut ? (
-            <p className="shrink-0 text-base font-bold sm:text-lg text-orange-300 animate-pulse" title="Scan still running — partial data being saved. Retry to see it." role="img" aria-label="Scan still running — partial data being saved. Retry to see it."><Timer className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
+            <p className="shrink-0 text-base font-bold sm:text-lg text-orange-300 animate-pulse" title={t("scanTimeoutTitle")} role="img" aria-label={t("scanTimeoutTitle")}><Timer className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
           ) : isCircuitOpen ? (
-            <p className="shrink-0 text-base font-bold sm:text-lg text-red-300" title="Circuit breaker open" role="img" aria-label="Circuit breaker open"><Zap className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
+            <p className="shrink-0 text-base font-bold sm:text-lg text-red-300" title={t("scanPausedNote")} role="img" aria-label={t("scanPausedNote")}><Zap className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></p>
           ) : (
             <p className="shrink-0 text-base font-bold sm:text-lg">
               {formatValue(cleanTotal)}
@@ -272,7 +274,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
 
       {showAddToken ? (
         <div className="mt-3 rounded-md border border-border bg-card p-3 space-y-2">
-          <p className="text-xs text-fg font-medium">Add Custom Token — {chain.chainName} <span className="text-muted font-normal">(visible to all users)</span></p>
+          <p className="text-xs text-fg font-medium">{fill(t("customTokenFor"), { chain: chain.chainName })} <span className="text-muted font-normal">{t("customTokenVisible")}</span></p>
           <div className="flex items-center gap-2">
             <input
               type="text"
@@ -288,23 +290,23 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
               disabled={ctSending || !newCtContract.trim()}
               className="rounded bg-accent/20 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/30 disabled:opacity-40 transition"
             >
-              {ctSending ? <Logo className="h-3 w-3 text-accent animate-spin inline-block" /> : "Add"}
+              {ctSending ? <Logo className="h-3 w-3 text-accent animate-spin inline-block" /> : t("add")}
             </button>
           </div>
-          {ctError ? <p className="text-xs text-red-400">{ctError}</p> : null}
+          {ctError ? <p className="text-xs text-red-400">{ctError.key ? t(ctError.key) : ""} {ctError.detail}</p> : null}
         </div>
       ) : null}
 
       {isTimedOut ? (
         <div className="mt-3 rounded-md border-2 border-orange-500/50 bg-orange-950/30 px-3 py-2 text-xs text-orange-200 flex items-center gap-2">
-          <span>Scan <strong>still running in background</strong> — partial data is being saved. <strong>Retry now</strong> or the next scan will show it.</span>
+          <span><strong>{t("scanTimeoutTitle")}.</strong> {t("scanTimeoutNext")}</span>
         </div>
       ) : isCircuitOpen ? (
         <div className="mt-3 rounded-md border-2 border-red-500/40 bg-red-950/20 px-3 py-2 text-xs text-red-200 flex items-center gap-2">
-          <span>Chain <strong>skipped</strong> to save quota — will retry automatically after cooldown.</span>
+          <span>{t("scanPausedNote")}</span>
         </div>
       ) : null}
-      {lastKnown && currentValue === null ? <LastKnownChainNotice entry={lastKnown} formatValue={formatValue} /> : null}
+      {lastKnown && currentValue === null ? <LastKnownChainNotice entry={lastKnown} formatValue={formatValue} t={t} /> : null}
       <TokenTable native={currentValue === null ? null : chain.native} tokens={chain.tokens} chainKey={chain.chainKey} connectedAddress={connectedAddress} />                {showDiag && totalErrors > 0 ? (
         <div className="mt-3 rounded-md border border-yellow-900/30 bg-yellow-950/10 p-3 text-xs space-y-1">
           {rpcErrors.length > 0 ? (
@@ -313,12 +315,12 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
               {rpcErrors.slice(0, 5).map((e, i) => (
                 <p key={i} className="text-yellow-200 ml-3 break-all">{e.message}</p>
               ))}
-              {rpcErrors.length > 5 ? <p className="text-yellow-200 ml-3">+{rpcErrors.length - 5} more</p> : null}
+              {rpcErrors.length > 5 ? <p className="text-yellow-200 ml-3">{fill(t("errorsMore"), { n: rpcErrors.length - 5 })}</p> : null}
             </details>
           ) : null}
           {priceErrors.length > 0 ? (
             <details>
-              <summary className="text-orange-300 cursor-pointer">Pricing ({priceErrors.length})</summary>
+              <summary className="text-orange-300 cursor-pointer">{t("errorsPricing")} ({priceErrors.length})</summary>
               {priceErrors.slice(0, 5).map((e, i) => (
                 <p key={i} className="text-orange-200 ml-3 break-all">{e.message}</p>
               ))}
@@ -326,7 +328,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
           ) : null}
           {otherErrors.length > 0 ? (
             <details>
-              <summary className="text-muted cursor-pointer">Other ({otherErrors.length})</summary>
+              <summary className="text-muted cursor-pointer">{t("errorsOther")} ({otherErrors.length})</summary>
               {otherErrors.slice(0, 5).map((e, i) => (
                 <p key={i} className="text-muted ml-3 break-all">{e.message}</p>
               ))}

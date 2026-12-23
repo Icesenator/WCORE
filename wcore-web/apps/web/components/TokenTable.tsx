@@ -218,15 +218,15 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                         <span className="ml-1.5 rounded bg-orange-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-orange-300">{t("stalePrice")}</span>
                       ) : null}
                       {!isNative && isScam ? <span className="inline-flex items-center gap-1 ml-1.5 rounded bg-red-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-red-300" title={(asset as AugmentedTokenAsset)._scamReasons?.join(", ")}><TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> SCAM</span> : null}
-                      {isDefi ? <span className="ml-1.5 rounded bg-blue-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-blue-300" title="DeFi position (staked, locked, liquid staking, flex)">DeFi</span> : null}
+                      {isDefi ? <span className="ml-1.5 rounded bg-blue-900/40 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-blue-300" title={t("defiTitle")}>DeFi</span> : null}
                       {!isNative && !isCexAsset ? (
                         <button
                           type="button"
                           onClick={() => handleReport(asset, isScam)}
-                          aria-label={reportDone === asset.contract ? "Reported, thanks!" : isScam ? "Report this token as LEGIT (not scam)" : "Report this token as SCAM"}
+                          aria-label={t(reportDone === asset.contract ? "reportThanks" : isScam ? "reportLegit" : "reportScam")}
                           disabled={reportingToken === asset.contract}
                           className={`ml-1 text-xs hover:opacity-80 transition ${reportDone === asset.contract ? "text-green-400" : isScam ? "text-green-400/60" : "text-red-400/60"}`}
-                          title={reportDone === asset.contract ? "Reported, thanks!" : isScam ? "Report this token as LEGIT (not scam)" : "Report this token as SCAM"}
+                          title={t(reportDone === asset.contract ? "reportThanks" : isScam ? "reportLegit" : "reportScam")}
                         >
                           {reportingToken === asset.contract ? "..." : reportDone === asset.contract ? <Check className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : isScam ? <CircleCheck className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Flag className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                         </button>
@@ -237,13 +237,13 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                           <span className="inline-flex items-center gap-1 ml-1">
                             <code
                               className="text-[11px] text-muted font-mono cursor-pointer hover:text-fg transition"
-                              title="Click to copy"
+                              title={t("clickToCopy")}
                               onClick={async (e) => {
                                 try { await navigator.clipboard.writeText(asset.contract); const el = e.currentTarget; el.setAttribute('data-copied', '1'); setTimeout(() => el.removeAttribute('data-copied'), 1500); } catch { /* noop */ }
                               }}
                             >{asset.contract}</code>
                             {explorerUrl ? (
-                              <a href={explorerUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-muted hover:text-accent transition" title="Open in explorer" aria-label="Open in explorer">
+                              <a href={explorerUrl} target="_blank" rel="noopener noreferrer" className="text-[11px] text-muted hover:text-accent transition" title={t("openInExplorer")} aria-label={t("openInExplorer")}>
                                 <ExternalLink className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               </a>
                           ) : null}
@@ -263,7 +263,7 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
                 </td>
                 <td className={`py-2.5 text-right font-mono font-semibold ${isNative ? "text-accent" : "text-fg"}`}>
                   {isScam ? (
-                    <span className="text-red-400/60" title="Scam token — excluded from total" role="img" aria-label="Scam token — excluded from total"><TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></span>
+                    <span className="text-red-400/60" title={t("scamExcluded")} role="img" aria-label={t("scamExcluded")}><TriangleAlert className="inline-block h-3.5 w-3.5 shrink-0" aria-hidden="true" /></span>
                   ) : asset.valueEur == null ? (
                     <span className="text-muted">&mdash;</span>
                   ) : (

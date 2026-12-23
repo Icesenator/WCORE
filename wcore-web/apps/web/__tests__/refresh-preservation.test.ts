@@ -7,6 +7,7 @@ import type { ChainScan } from "@wcore/shared";
 import { mergeChainRefreshResult, applyRefreshedChain } from "../hooks/useScanOrchestrator";
 import { applyRefreshToLastKnown, chainCurrentValue, lastKnownKey, type LastKnownState } from "../lib/refresh-outcome";
 import { portfolioOutputAvailability } from "../lib/share-card";
+import { TRANSLATIONS } from "../lib/i18n";
 import { buildPortfolioCsv, hasFailedChains, withoutFailedChains } from "../lib/csv-export";
 
 const A = "0x000000000000000000000000000000000000dEaD";
@@ -184,22 +185,26 @@ describe("display keeps stale values visibly separate", () => {
     const mod = await import("../components/LastKnownChainNotice").catch(() => null);
     assert.ok(mod, "LastKnownChainNotice exists");
     const entry = { status: "stale_refresh_failed" as const, provenance: "browser_session_previous_result" as const, chain: known(), observedAt: "2026-10-28T10:00:00.000Z", failure: "chain_timeout" };
-    const html = renderToStaticMarkup(createElement(mod.LastKnownChainNotice, { entry, formatValue: (n: number) => `EUR ${n}` }));
+    const t = (key: string) => TRANSLATIONS[key]?.en ?? key;
+    const html = renderToStaticMarkup(createElement(mod.LastKnownChainNotice, { entry, formatValue: (n: number) => `EUR ${n}`, t }));
     assert.match(html, /data-testid="last-known-chain"/);
     assert.match(html, /Last known value/);
     assert.match(html, /not current/i);
     assert.match(html, /EUR 25/);
     assert.match(html, /not included in totals, share or export/);
     assert.match(html, /2026-10-28 10:00 UTC/);
-    const unknownHtml = renderToStaticMarkup(createElement(mod.LastKnownChainNotice, { entry: { ...entry, observedAt: null }, formatValue: (n: number) => `EUR ${n}` }));
+    const unknownHtml = renderToStaticMarkup(createElement(mod.LastKnownChainNotice, { entry: { ...entry, observedAt: null }, formatValue: (n: number) => `EUR ${n}`, t }));
     assert.match(unknownHtml, /Observed: Unknown/);
+    const french = renderToStaticMarkup(createElement(mod.LastKnownChainNotice, { entry, formatValue: (n: number) => `EUR ${n}`, t: (key: string) => TRANSLATIONS[key]?.fr ?? key }));
+    assert.match(french, /Dernière valeur connue \(pas actuelle\) : EUR 25/);
+    assert.match(french, /ne compte ni dans les totaux, ni dans le partage, ni dans l(&#x27;|')export/);
   });
 
   test("chain card shows Unknown instead of a zero for failed chains and hides the placeholder native row", () => {
     const card = readFileSync(new URL("../components/ChainCard.tsx", import.meta.url), "utf8");
     assert.match(card, /const currentValue = chainCurrentValue\(chain\);/);
     assert.match(card, /currentValue === null \?/);
-    assert.match(card, />Unknown</);
+    assert.match(card, />\{t\("unknownValue"\)\}</);
     assert.match(card, /native=\{currentValue === null \? null : chain\.native\}/);
     assert.match(card, /<LastKnownChainNotice entry=\{lastKnown\}/);
   });

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ChainScan } from "@wcore/shared";
 import { usePreferences } from "./PreferencesProvider";
+import { withCount } from "@/lib/i18n";
 import { ChainIcon } from "./ChainIcon";
 import { getDistributionVm, isCexDistributionChain } from "@/lib/value-distribution";
 
@@ -60,7 +61,7 @@ export function ValueDistribution({ chains }: ValueDistributionProps) {
     <div className="rounded-lg border border-border bg-card p-4">
       <div className="flex items-center justify-between mb-3">
         <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-          {t("valueDistribution")} · {chainCount} active chains{cexCount > 0 ? ` · ${cexCount} CEX` : ""}
+          {t("valueDistribution")} · {withCount(t("activeChains"), chainCount)}{cexCount > 0 ? ` · ${cexCount} CEX` : ""}
         </p>
         <span className="text-sm font-bold tabular-nums">{formatValue(total)}</span>
       </div>

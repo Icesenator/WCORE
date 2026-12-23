@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import { fill } from "@/lib/i18n";
 import { usePreferences } from "@/components/PreferencesProvider";
 import type { ChainScan } from "@wcore/shared";
 
@@ -90,7 +91,7 @@ export function AllTokensTable({
           onClick={() => setVisibleCount((c) => c + ROW_INCREMENT)}
           className="w-full py-2 text-xs text-accent hover:bg-accent/5 transition border-t border-border/30"
         >
-          + {Math.min(ROW_INCREMENT, rows.length - visibleCount)} more ({rows.length - visibleCount} hidden)
+          {fill(t("moreRows"), { n: Math.min(ROW_INCREMENT, rows.length - visibleCount), total: rows.length - visibleCount })}
         </button>
       ) : null}
     </div>

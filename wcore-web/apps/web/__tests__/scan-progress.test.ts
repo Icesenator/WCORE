@@ -15,8 +15,8 @@ describe("scan progress display", () => {
     });
 
     assert.equal(display.percent, 4);
-    assert.equal(display.primaryLabel, "41/990 chain checks");
-    assert.equal(display.secondaryLabel, "0/9 wallets");
+    assert.deepEqual(display.primary, { key: "scanChainChecks", n: 41, total: 990 });
+    assert.deepEqual(display.secondary, { key: "scanWalletsDone", n: 0, total: 9 });
   });
 
   test("weights mixed wallet VMs by compatible chain counts", () => {
@@ -31,8 +31,8 @@ describe("scan progress display", () => {
     });
 
     assert.equal(display.percent, 5);
-    assert.equal(display.primaryLabel, "6/115 chain checks");
-    assert.equal(display.secondaryLabel, "0/3 wallets");
+    assert.deepEqual(display.primary, { key: "scanChainChecks", n: 6, total: 115 });
+    assert.deepEqual(display.secondary, { key: "scanWalletsDone", n: 0, total: 3 });
   });
 
   test("does not treat current wallet chain progress as global progress", () => {
@@ -47,8 +47,8 @@ describe("scan progress display", () => {
     });
 
     assert.equal(display.percent, 1);
-    assert.equal(display.primaryLabel, "6/990 chain checks");
-    assert.equal(display.secondaryLabel, "0/9 wallets");
+    assert.deepEqual(display.primary, { key: "scanChainChecks", n: 6, total: 990 });
+    assert.deepEqual(display.secondary, { key: "scanWalletsDone", n: 0, total: 9 });
   });
 
   test("does not stay at zero percent once deep scan chains are progressing", () => {
@@ -63,8 +63,8 @@ describe("scan progress display", () => {
     });
 
     assert.equal(display.percent, 1);
-    assert.equal(display.primaryLabel, "6/990 chain checks");
-    assert.equal(display.secondaryLabel, "0/9 wallets");
+    assert.deepEqual(display.primary, { key: "scanChainChecks", n: 6, total: 990 });
+    assert.deepEqual(display.secondary, { key: "scanWalletsDone", n: 0, total: 9 });
   });
 
   test("shows non-zero percent once at least one chain check completed", () => {
@@ -79,7 +79,7 @@ describe("scan progress display", () => {
     });
 
     assert.equal(display.percent, 1);
-    assert.equal(display.primaryLabel, "1/348 chain checks");
+    assert.deepEqual(display.primary, { key: "scanChainChecks", n: 1, total: 348 });
   });
 
   test("keeps wallet progress for standard scans", () => {
@@ -92,7 +92,7 @@ describe("scan progress display", () => {
     });
 
     assert.equal(display.percent, 50);
-    assert.equal(display.primaryLabel, "2/4 wallets");
-    assert.equal(display.secondaryLabel, null);
+    assert.deepEqual(display.primary, { key: "scanWalletsDone", n: 2, total: 4 });
+    assert.equal(display.secondary, null);
   });
 });

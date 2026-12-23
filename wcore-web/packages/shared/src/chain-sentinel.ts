@@ -141,12 +141,12 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     status: "RETIRED",
     deadlines: [{ kind: "NETWORK_SHUTDOWN", at: "2026-11-02T00:00:00Z", sourceIds: ["lisk-blog"] }],
     sources: {
-      "lisk-blog": { url: "https://lisk.com/blog/posts/lisk-chain-has-closed", publisher: "Lisk (blog officiel)", publisherEn: "Lisk (official blog)", official: true, retrievedAt: "2026-11-07T12:22:00Z" },
+      "lisk-blog": { url: "https://lisk.com/blog/posts/lisk-chain-has-closed", publisher: "Lisk (blog officiel)", publisherEn: "Lisk (official blog)", official: true, retrievedAt: "2026-12-23T07:16:00Z" },
     },
     recoveryAfterShutdown: "PLANNED",
     recoveryNote: "Portal et Bridge fermes le 02/11/2026 ; « manual claims process in January 2027 », details a venir, aucune garantie.",
     recoveryNoteEn: "Portal and Bridge closed on 2026-11-02; “manual claims process in January 2027”, details to come, no guarantee.",
-    lastVerifiedAt: "2026-11-07T12:22:00Z",
+    lastVerifiedAt: "2026-12-23T07:16:00Z",
   },
   {
     chainKey: "blast",
@@ -173,6 +173,8 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainId: 50104,
     name: "Sophon",
     status: "RETIRED",
+    // 2026-12-23 : toutes les sources officielles relues (deux publications X, docs, portails, sophon.com) ; farm.sophon.xyz renvoie vers
+    // sophon.com, qui ne parle pas des actifs restes sur la chaine. Conclusion inchangee.
     // 2026-12-08 : arret effectif constate apres le 30/11 : rpc.sophon.xyz et explorer.sophon.xyz n'ont plus d'enregistrement DNS ;
     // claim.sophon.com et farm.sophon.xyz repondent encore (HTTP 200 le 08/12/2026), sans preuve qu'il permette un retrait depuis la chaine (guide de retrait retire, note reecrite).
     // 2026-11-08 : dates confirmees par le compte X officiel @Sophon (fil 1/4-4/4 du 19/10/2026, rappel du 02/11/2026,
@@ -183,15 +185,15 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
       { kind: "NETWORK_SHUTDOWN", at: "2026-11-30T00:00:00Z", sourceIds: ["sophon-x-timeline", "sophon-x-reminder"] },
     ],
     sources: {
-      "sophon-x-timeline": { url: "https://x.com/Sophon/status/2112253258030882831", publisher: "Sophon (compte X officiel, fil du 19/10/2026)", publisherEn: "Sophon (official X account, thread of 2026-10-19)", official: true, retrievedAt: "2026-11-08T18:45:00Z" },
-      "sophon-x-reminder": { url: "https://x.com/Sophon/status/2117352374679244928", publisher: "Sophon (compte X officiel, rappel du 02/11/2026)", publisherEn: "Sophon (official X account, reminder of 2026-11-02)", official: true, retrievedAt: "2026-11-08T18:47:00Z" },
-      "sophon-docs": { url: "https://docs.sophon.xyz/migration", publisher: "Sophon Documentation (officiel, guide sans date fixe, anterieur au 19/10)", publisherEn: "Sophon Documentation (official, undated guide, earlier than 2026-10-19)", official: true, retrievedAt: "2026-11-08T18:50:00Z" },
+      "sophon-x-timeline": { url: "https://x.com/Sophon/status/2112253258030882831", publisher: "Sophon (compte X officiel, fil du 19/10/2026)", publisherEn: "Sophon (official X account, thread of 2026-10-19)", official: true, retrievedAt: "2026-12-23T07:41:00Z" },
+      "sophon-x-reminder": { url: "https://x.com/Sophon/status/2117352374679244928", publisher: "Sophon (compte X officiel, rappel du 02/11/2026)", publisherEn: "Sophon (official X account, reminder of 2026-11-02)", official: true, retrievedAt: "2026-12-23T07:41:00Z" },
+      "sophon-docs": { url: "https://docs.sophon.xyz/migration", publisher: "Sophon Documentation (officiel, guide sans date fixe, anterieur au 19/10)", publisherEn: "Sophon Documentation (official, undated guide, earlier than 2026-10-19)", official: true, retrievedAt: "2026-12-23T07:41:00Z" },
       "cointelegraph-sophon": { url: "https://cointelegraph.com/news/sophon-sets-nov-25-withdrawal-deadline-ahead-of-mainnet-shutdown", publisher: "Cointelegraph (relais)", publisherEn: "Cointelegraph (relay)", official: false, retrievedAt: "2026-11-07T12:27:00Z" },
     },
     recoveryAfterShutdown: "NOT_AVAILABLE",
-    recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Reseau arrete : le RPC et l'explorateur officiels ne repondent plus (08/12/2026), aucun moyen publie ne permet de retirer depuis la chaine. Les portails claim.sophon.com (recompenses staking/Guardian) et farm.sophon.xyz (farms) repondent encore, mais aucune source ne dit qu'ils permettent de recuperer des actifs restes sur la chaine. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
-    recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Network shut down: the official RPC and explorer no longer respond (2026-12-08), and no published means allows withdrawing from the chain. The claim.sophon.com (staking/Guardian rewards) and farm.sophon.xyz (farms) portals still respond, but no source says they can recover assets left on the chain. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
-    lastVerifiedAt: "2026-12-08T06:30:00Z",
+    recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Reseau arrete : le RPC et l'explorateur officiels ne repondent plus (relus le 23/12/2026), aucun moyen publie ne permet de retirer depuis la chaine. Le portail claim.sophon.com (recompenses staking/Guardian) repond encore, mais aucune source ne dit qu'il permet de recuperer des actifs restes sur la chaine ; farm.sophon.xyz renvoie vers sophon.com. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
+    recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Network shut down: the official RPC and explorer no longer respond (checked again on 2026-12-23), and no published means allows withdrawing from the chain. The claim.sophon.com portal (staking/Guardian rewards) still responds, but no source says it can recover assets left on the chain; farm.sophon.xyz now redirects to sophon.com. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
+    lastVerifiedAt: "2026-12-23T07:41:00Z",
   },
   {
     chainKey: "zetachain",
@@ -246,31 +248,23 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainKey: "zilliqa_evm",
     chainId: 32769,
     name: "Zilliqa",
-    status: "WINDING_DOWN",
-    // 2026-12-09 : page officielle de migration (zilliqa.com/migration.html, relue) : hard fork final au bloc 42 940 800,
-    // « Expected time 18 December 2026, around 13:00 UTC » ; « Dates with ~ are expected and may move by a few days » ;
-    // apres le fork, Zilliqa 2 est gele (« no more transactions »). Gel lie a un bloc : debut de journee UTC du 18/12 retenu
-    // (lecture la plus prudente), marque approximate. Sortie des contrats : la fenetre « 30 Nov – 17 Dec » inclut le 17,
-    // d'ou la fin de journee UTC du 17 (l'interface n'affiche que le jour d'une echeance approximative).
-    // Le dernier retrait vaut pour toute exposition, ZIL natif compris : le scan ne distingue pas un portefeuille ordinaire
-    // d'un contrat (une adresse Safe scannee montre des ZIL natifs qui ne seront PAS repris), et les autres jetons ne
-    // bougeront plus apres le gel. La recuperation PLANNED ne vaut que pour le ZIL (une seule valeur par fiche) : la note
-    // le dit explicitement. Les ZIL laisses dans un contrat (Safe, liquidite PlunderSwap, WZIL)
-    // ne sont pas dans l'instantane : les sortir vers un portefeuille ordinaire pendant « 30 Nov – 17 Dec ». Les
-    // portefeuilles ordinaires et le staking sont repris un pour un, reclamation sur Ethereum vers le 4 janvier 2027, sans
-    // date limite. La page ne dit rien des jetons autres que ZIL : apres le gel, ils ne peuvent plus bouger.
-    // Relire la page avant le 17/12 : elle annonce que tout changement de date y est publie d'abord.
+    status: "RETIRED",
+    // 2026-12-23 : page officielle relue (zilliqa.com/migration.html) : hard fork final au bloc 42 940 800 le 18/12/2026 a
+    // 19:40:52 UTC, « Zilliqa 2 is frozen: no more transactions ». Reclamations « ~4 Jan 2027 » (peut bouger de quelques jours),
+    // sans date limite. Une seule valeur de recuperation par fiche : PLANNED ne vaut que pour le ZIL, la note le dit. Le scan ne
+    // distingue pas un portefeuille ordinaire d'un contrat (une adresse Safe montre des ZIL qui ne sont pas dans la liste).
+    // Relire la page vers le 04/01 : a l'ouverture, la fiche et son guide passent a AVAILABLE.
     deadlines: [
-      { kind: "WITHDRAW_LAST", at: "2026-12-17T23:59:59Z", sourceIds: ["zilliqa-migration"], approximate: true },
-      { kind: "NETWORK_SHUTDOWN", at: "2026-12-18T00:00:00Z", sourceIds: ["zilliqa-migration"], approximate: true },
+      { kind: "WITHDRAW_LAST", at: "2026-12-18T19:40:52Z", sourceIds: ["zilliqa-migration"] },
+      { kind: "NETWORK_SHUTDOWN", at: "2026-12-18T19:40:52Z", sourceIds: ["zilliqa-migration"] },
     ],
     sources: {
-      "zilliqa-migration": { url: "https://www.zilliqa.com/migration.html", publisher: "Zilliqa (page officielle de migration)", publisherEn: "Zilliqa (official migration page)", official: true, retrievedAt: "2026-12-09T05:35:00Z" },
+      "zilliqa-migration": { url: "https://www.zilliqa.com/migration.html", publisher: "Zilliqa (page officielle de migration)", publisherEn: "Zilliqa (official migration page)", official: true, retrievedAt: "2026-12-23T06:45:00Z" },
     },
     recoveryAfterShutdown: "PLANNED",
-    recoveryNote: "Les ZIL d'un portefeuille ordinaire ou en staking sont repris un pour un : réclamation sur Ethereum vers le 4 janvier 2027, sans date limite. Les ZIL laissés dans un contrat (Safe, liquidité PlunderSwap, WZIL) ne sont pas repris : les sortir vers un portefeuille ordinaire au plus tard le 17/12. La page ne dit rien des autres jetons, qui ne bougeront plus après le gel.",
-    recoveryNoteEn: "ZIL in a regular wallet or staked is recorded one to one: claim on Ethereum from around 4 January 2027, with no deadline. ZIL left in a contract (Safe, PlunderSwap liquidity, WZIL) is not recorded: move it to a regular wallet by 17 Dec. The page says nothing about other tokens, which cannot move after the freeze.",
-    lastVerifiedAt: "2026-12-09T05:35:00Z",
+    recoveryNote: "Réseau gelé depuis le 18/12/2026. Les ZIL d'un portefeuille ordinaire, ceux en staking et les retraits en attente sont repris un pour un : à réclamer soi-même sur Ethereum à partir du 4 janvier 2027 environ, sans date limite. Les ZIL laissés dans un contrat (Safe, PlunderSwap, WZIL) ne sont pas repris : récupération au cas par cas, à demander par les canaux officiels après l'ouverture. La page ne dit rien des autres jetons, qui ne peuvent plus bouger.",
+    recoveryNoteEn: "Network frozen since 18 Dec 2026. ZIL in a regular wallet, staked ZIL and pending withdrawals are recorded one to one: claim them yourself on Ethereum from around 4 January 2027, with no deadline. ZIL left in a contract (Safe, PlunderSwap, WZIL) is not recorded: it can only be recovered case by case, on request through the official channels after claims open. The page says nothing about other tokens, which can no longer move.",
+    lastVerifiedAt: "2026-12-23T06:45:00Z",
   },
   {
     chainKey: "kiteai",
@@ -369,21 +363,24 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     // « ZERϴ Network is winding down on July 31, 2026 » ; le bridge d'entree est suspendu des l'annonce. Arret ANNONCE pour le
     // 31/07/2026 et constate par zero.network (la chaine ne produit plus de blocs) ; observation WCORE, hors source officielle :
     // les deux RPC (rpc.zerion.io, thirdweb) repondent « Node is not available » le 21/11/2026.
+    // 2026-12-23 : la page d'aide citee renvoie depuis le 09/12 vers un article sur les points, qui confirme l'arret (« ZERϴ
+    // Network has shut down ») ; la date du 31/07 vient de sa version du 21/05, relue le 21/11. zero.network ajoute comme source.
     // Aucune regle de recuperation apres la date limite n'est publiee : seul un formulaire d'aide figure sur zero.network
     // (« submit your address and we'll help you recover them »), cas par cas : UNKNOWN, jamais NOT_AVAILABLE ni AVAILABLE.
     // Aucun successeur de chaine. Heure non precisee : debut de journee UTC, marque approximate. Reseau retire du scan WCORE
     // (isRetiredChain) : l'exposition reste NOT_COVERED, jamais un zero.
     deadlines: [
-      { kind: "BRIDGE_WITHDRAW_LAST", at: "2026-07-31T00:00:00Z", sourceIds: ["zero-bridge-off"], approximate: true },
-      { kind: "NETWORK_SHUTDOWN", at: "2026-07-31T00:00:00Z", sourceIds: ["zero-bridge-off"], approximate: true },
+      { kind: "BRIDGE_WITHDRAW_LAST", at: "2026-07-31T00:00:00Z", sourceIds: ["zero-site", "zero-bridge-off"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2026-07-31T00:00:00Z", sourceIds: ["zero-site", "zero-bridge-off"], approximate: true },
     ],
     sources: {
-      "zero-bridge-off": { url: "https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network", publisher: "Zerion (page d'aide officielle)", publisherEn: "Zerion (official help page)", official: true, retrievedAt: "2026-11-21T18:00:00Z" },
+      "zero-site": { url: "https://zero.network/", publisher: "ZERϴ Network (site officiel)", publisherEn: "ZERϴ Network (official website)", official: true, retrievedAt: "2026-12-23T07:16:00Z" },
+      "zero-bridge-off": { url: "https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network", publisher: "Zerion (page d'aide officielle)", publisherEn: "Zerion (official help page)", official: true, retrievedAt: "2026-12-23T07:16:00Z" },
     },
     recoveryAfterShutdown: "UNKNOWN",
-    recoveryNote: "Arret du reseau ANNONCE pour le 31/07/2026 (page d'aide Zerion du 21/05/2026) ; bridge d'entree suspendu des l'annonce ; chaine constatee a l'arret par zero.network et RPC « Node is not available » le 21/11/2026 (observation WCORE). Aucune regle de recuperation apres la date limite n'est publiee : seul un formulaire d'aide figure sur zero.network (« submit your address and we'll help you recover them »).",
-    recoveryNoteEn: "Network shutdown ANNOUNCED for 2026-07-31 (Zerion help page of 2026-05-21); inbound bridge suspended since the announcement; chain reported halted by zero.network and RPCs answering “Node is not available” on 2026-11-21 (WCORE observation). No recovery rule after the deadline is published: only a help form appears on zero.network (“submit your address and we'll help you recover them”).",
-    lastVerifiedAt: "2026-11-21T18:00:00Z",
+    recoveryNote: "Réseau arrêté : la page d'aide de Zerion (« ZERϴ Network has shut down ») et zero.network, qui dit que la chaîne ne produit plus de blocs, le confirment. Pour des fonds restés dessus, zero.network propose un formulaire officiel (« submit your address and we'll help you recover them ») ; aucune règle ni aucun délai n'est publié.",
+    recoveryNoteEn: "Network shut down: Zerion's help page (“ZERϴ Network has shut down”) and zero.network, which says the blockchain has stopped producing blocks, confirm it. For funds left on it, zero.network offers an official form (“submit your address and we'll help you recover them”); no rule or timeline is published.",
+    lastVerifiedAt: "2026-12-23T07:16:00Z",
   },
   {
     chainKey: "dogechain",

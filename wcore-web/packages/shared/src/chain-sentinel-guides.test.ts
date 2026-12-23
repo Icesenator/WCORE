@@ -16,13 +16,21 @@ describe("guides de recuperation", () => {
   });
 
   it("couvre les fiches demandees", () => {
-    for (const key of ["abstract", "neon", "cronos_zkevm", "lisk", "blast", "gravity", "bob", "stride"]) expect(RECOVERY_GUIDES[key], key).toBeDefined();
+    for (const key of ["abstract", "neon", "cronos_zkevm", "lisk", "blast", "gravity", "bob", "stride", "zilliqa_evm"]) expect(RECOVERY_GUIDES[key], key).toBeDefined();
   });
 
   it("Gravity Alpha : le guide mene au portail officiel et dit ce qu'il ne couvre pas", () => {
     const g = RECOVERY_GUIDES.gravity!;
     expect(g.links.map((l) => g.sources[l.sourceId]!.url)).toContain("https://app.galxe.com/sunset");
     expect(g.eligibility!.some((i) => /USDT, USDC/.test(i.fr) && /not covered/.test(i.en))).toBe(true);
+  });
+
+  it("Zilliqa : le guide dit que rien n'est encore ouvert et ce que la liste ne reprend pas", () => {
+    const g = RECOVERY_GUIDES.zilliqa_evm!;
+    expect(g.opensAt).toMatchObject({ at: "2027-01-04T00:00:00Z", approximate: true });
+    expect(g.links.map((l) => g.sources[l.sourceId]!.url)).toEqual(["https://www.zilliqa.com/migration.html"]);
+    expect(g.steps[0]!.fr).toMatch(/pas ouvert/);
+    expect(g.eligibility!.some((i) => /Safe, PlunderSwap, WZIL/.test(i.fr) && /case by case/.test(i.en))).toBe(true);
   });
 
   it("une fiche dont l'etat de recuperation a change ne recoit pas le guide perime", () => {

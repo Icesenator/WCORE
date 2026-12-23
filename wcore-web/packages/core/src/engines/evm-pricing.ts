@@ -84,8 +84,10 @@ export async function priceNative(
 
 /** How long a scan reads the pools at the same block. */
 const SHARED_BLOCK_MS = 10_000;
-/** Beyond this, the lower of two heads belongs to a node that is late, or that would have us read an old price. */
-const MAX_HEADS_APART = 128;
+/** Two nodes stuck at the same height would agree on an old price. */
+const MAX_BLOCK_AGE_S = 300;
+/** Multicall3's getCurrentBlockTimestamp(). */
+const BLOCK_TIMESTAMP_CALL = { target: MULTICALL3_ADDRESS, callData: "0x0f28c97d" };
 /** A public node spreads its requests over several servers, not all at the height it has just given. */
 const BLOCKS_BEHIND = 3;
 
@@ -101,7 +103,8 @@ export function onchainReader(chainKey: string, endpoints: string[], rpc: Pick<E
         return NaN;
       }
     }))).filter((head) => Number.isSafeInteger(head) && head > 0).sort((a, b) => b - a);
-    const block = endpoints.length === 1 ? heads[0] : heads.find((head, i) => i > 0 && heads[i - 1]! - head <= MAX_HEADS_APART);
+    // The highest one that two nodes have reached.
+    const block = heads[endpoints.length === 1 ? 0 : 1];
     return block === undefined ? null : `0x${Math.max(0, block - BLOCKS_BEHIND).toString(16)}`;
   };
   return {
@@ -110,11 +113,11 @@ export function onchainReader(chainKey: string, endpoints: string[], rpc: Pick<E
       const block = await shared.block;
       if (block == null) return calls.map(() => null);
       // In one call: several public nodes refuse a request that groups more than a few.
-      const data = encodeTryAggregate(false, calls.map((c) => ({ target: c.to, callData: c.data })));
+      const data = encodeTryAggregate(false, [...calls.map((c) => ({ target: c.to, callData: c.data })), BLOCK_TIMESTAMP_CALL]);
       const { value } = await readAgreed(endpoints, async (endpoint) => {
         try {
           const answer = await rpc.call<string>(endpoint, "eth_call", [{ to: MULTICALL3_ADDRESS, data }, block], { timeoutMs: 5000, signal });
-          if (!isCanonicalAnswer(answer, calls.length)) throw new Error("unreadable grouped answer");
+          if (!isCanonicalAnswer(answer, calls.length + 1)) throw new Error("unreadable grouped answer");
           rpcHealth.recordSuccess(chainKey, endpoint);
           return decodeTryAggregateResult(answer).map((r) => (r.success ? r.returnData : null));
         } catch (error) {
@@ -122,7 +125,8 @@ export function onchainReader(chainKey: string, endpoints: string[], rpc: Pick<E
           throw error;
         }
       });
-      return value ?? calls.map(() => null);
+      const readAt = Number(value?.at(-1) ?? 0);
+      return value && Date.now() / 1000 - readAt <= MAX_BLOCK_AGE_S ? value.slice(0, -1) : calls.map(() => null);
     },
   };
 }

@@ -177,9 +177,10 @@ test("a price search already begun goes no further once the caller has left", as
 });
 
 const word = (n: number) => n.toString(16).padStart(64, "0");
-/** What Multicall3 answers when each of `count` calls returns the same number. */
-const grouped = (count: number, value: number) =>
-  `0x${word(32)}${word(count)}${Array.from({ length: count }, (_, i) => word((count + i * 4) * 32)).join("")}${`${word(1)}${word(64)}${word(32)}${word(value)}`.repeat(count)}`;
+/** What Multicall3 answers when each call returns one number. */
+const grouped = (values: number[]) =>
+  `0x${word(32)}${word(values.length)}${values.map((_, i) => word((values.length + i * 4) * 32)).join("")}${values.map((v) => `${word(1)}${word(64)}${word(32)}${word(v)}`).join("")}`;
+const now = () => Math.floor(Date.now() / 1000);
 const nodes = (count: number) => Array.from({ length: count }, (_, i) => `https://node.example:${9000 + i}`);
 const nodeIndex = (endpoint: string) => Number(new URL(endpoint).port) - 9000;
 const TWO_READS = [{ to: TOKEN, data: "0x01" }, { to: TOKEN, data: "0x02" }];
@@ -193,7 +194,7 @@ test("a price read on the chain needs two nodes that say the same", async () => 
         asked.push(endpoint);
         const value = values[nodeIndex(endpoint)];
         if (value == null) throw new Error("HTTP 503");
-        return grouped(2, value);
+        return grouped([value, value, now()]);
       },
     };
     const rows = await onchainReader("base", nodes(values.length), rpc as never).batch(TWO_READS);
@@ -217,7 +218,7 @@ test("both nodes read a pool at the same block, one that each of them has", asyn
         // A pool that moves with every block, as busy ones do.
         const at = params[1] === "latest" ? head : Number(params[1]);
         if (at > head) throw new Error("header not found");
-        return grouped(2, at);
+        return grouped([at, at, now() - (1_003 - at)]);
       },
     };
     const reader = onchainReader("base", nodes(heads.length), rpc as never);
@@ -229,7 +230,8 @@ test("both nodes read a pool at the same block, one that each of them has", asyn
   assert.equal(await read([1_000, 1_003]), 997, "a little below: a public node spreads its requests over servers of its own");
   assert.equal(await read([1_000, 1_003, 1_001]), 998);
   assert.equal(await read([1_000, null, 1_003]), 997);
-  assert.equal(await read([9_999_999, 1_003, 1_001]), 998, "a false height stops nothing");
+  assert.equal(await read([9_999_999, 1_003, 1_001]), 1_000, "a false height stops nothing");
+  assert.equal(await read([1_003, 101, 100]), null, "two nodes stuck on the same old block do not make a price");
   assert.equal(await read([100, 1_003]), null, "no price from an old block");
   assert.equal(await read([1_000]), 997, "a single node reads its own");
 });

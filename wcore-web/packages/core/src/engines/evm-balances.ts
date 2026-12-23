@@ -94,6 +94,16 @@ export function answeredLive(decision: BalanceDecision): boolean {
   return decision.votes.some((vote) => vote.source !== "cache" && !vote.error);
 }
 
+/** Same proof for a chain without a native balance to read: a head block read now, never the one kept 30 s. */
+export async function headAnswersLive(dispatcher: RpcDispatcher, rpc: EvmRpc, endpoints: string[]): Promise<boolean> {
+  try {
+    const res = await dispatcher.run(endpoints, (endpoint, rpcOpts) => rpc.blockNumber(endpoint, rpcOpts), (value) => String(value));
+    return res.attempts.some((a) => a.ok && a.value != null);
+  } catch {
+    return false;
+  }
+}
+
 export async function readNativeBalance(
   dispatcher: RpcDispatcher,
   rpc: EvmRpc,

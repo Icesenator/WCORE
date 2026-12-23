@@ -15,13 +15,13 @@ const sources: PricingSourceSet = { defillama: none, dexscreener: none, geckoter
 const counter = () => { const c = { n: 0, onChainAnswered: () => { c.n++; } }; return c; };
 
 const OWNER = "0x00000000000000000000000000000000000000a1";
-const evmOptions = (answers: boolean, onChainAnswered: () => void) => ({
+const evmOptions = (answers: boolean, onChainAnswered: () => void, head = true) => ({
   dispatcher: { run: async (_e: ReadonlyArray<string>, call: (endpoint: string, opts: object) => Promise<unknown>) => {
-    try { return { consensus: true, value: await call("https://rpc.example", {}), votes: 1, total: 1, attempts: [] }; }
+    try { const value = await call("https://rpc.example", {}); return { consensus: true, value, votes: 1, total: 1, attempts: [{ endpoint: "https://rpc.example", ok: true, value }] }; }
     catch (error) { return { consensus: false, value: null, votes: 0, total: 1, attempts: [{ endpoint: "https://rpc.example", ok: false, error: String(error) }] }; }
   } } as never,
   rpc: {
-    blockNumber: async () => 20_000_000,
+    blockNumber: async () => { if (!head) throw new Error("down"); return 20_000_000; },
     getBalance: async () => { if (!answers) throw new Error("down"); return 0n; },
     getLogs: async () => [], call: async () => "0x", batch: async () => [], ethCall: async () => "0x",
   } as never,
@@ -47,6 +47,19 @@ test("EVM en lot : la monnaie lue suffit, pas un numéro de bloc seul", async ()
   const up = counter();
   await getEvmWalletsAssets([OWNER], "ZORA", evmOptions(true, up.onChainAnswered));
   assert.equal(up.n, 1);
+});
+
+test("chaîne sans monnaie à lire (Tempo) : un bloc lu en direct, jamais celui gardé en cache", async () => {
+  for (const scan of [
+    (o: ReturnType<typeof evmOptions>) => getEvmWalletAssets(OWNER, "TEMPO", o),
+    (o: ReturnType<typeof evmOptions>) => getEvmWalletsAssets([OWNER], "TEMPO", o),
+  ]) {
+    for (const [head, expected] of [[true, 1], [false, 0], [true, 1]] as const) {
+      const c = counter();
+      await scan(evmOptions(head, c.onChainAnswered, head)).catch(() => {});
+      assert.equal(c.n > 0 ? 1 : 0, expected, head ? "le nœud répond" : "le nœud est muet, son bloc est encore en cache");
+    }
+  }
 });
 
 test("Solana, Cosmos, TON et ATLAS le disent aussi", async () => {

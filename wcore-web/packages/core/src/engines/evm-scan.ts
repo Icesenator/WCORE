@@ -45,7 +45,7 @@ import {
   type EvmWalletToken,
   type EvmWalletAssets,
 } from "./evm-types.js";
-import { answeredLive, getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
+import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
@@ -221,7 +221,7 @@ export async function getEvmWalletAssets(
       : await readNativeBalance(dispatcher, rpc, effectiveEndpoints, normalizedAddress, key, cache);
     const nativeBalance = nativeDecision.raw;
     pushBalanceDecisionError(errors, "native", nativeDecision);
-    if (answeredLive(nativeDecision)) opts.onChainAnswered?.();
+    if (disableNative ? await headAnswersLive(dispatcher, rpc, effectiveEndpoints) : answeredLive(nativeDecision)) opts.onChainAnswered?.();
     const nativeReadMs = Date.now() - nativeStart;
 
     const nativePriceStart = Date.now();
@@ -296,8 +296,6 @@ export async function getEvmWalletAssets(
     } else {
       const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, errors, key, maxBlocks);
       currentBlock = parseInt(logRange.toBlock, 16) || 0;
-      // Without a native balance to read, the head block is the proof.
-      if (disableNative && currentBlock > 0) opts.onChainAnswered?.();
 
       // Search the unseen delta, no more and no less, when a valid cursor exists.
       if (cachedLastBlock != null && hasCachedDiscovery && currentBlock > cachedLastBlock) {

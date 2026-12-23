@@ -41,6 +41,10 @@
  * ethereum-lists/chains, là où le registre donnait le nom ou le prix d'une autre monnaie. Le nom, le symbole et le
  * prix se corrigent ensemble : un prix juste sur un solde mal nommé tromperait autant.
  *
+ * EXCLUDE_CONTRACTS (2026-12-23) = contrat système qui rend le solde de la monnaie elle-même (balanceOf = eth_getBalance,
+ * vérifié sur des adresses actives de chaque chaîne) et l'annonce comme un jeton : elle était comptée deux fois. Pas une
+ * règle commune : sur Boba, l'adresse 0xdeaddead…0000 porte un autre jeton.
+ *
  * REST_URLS (2026-12-23) = trois nœuds d'opérateurs différents par chaîne Cosmos, relevés dans cosmos/chain-registry
  * et vérifiés (bon chain_id, tête à moins de 15 s, mêmes soldes). rest.cosmos.directory relaie vers d'autres nœuds et
  * rend parfois leur erreur en HTTP 200 : toujours en dernier. publicnode a cessé de servir Neutron, Noble et Stride (404
@@ -56,7 +60,15 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     NAME?: string; NATIVE_SYMBOL?: string; NATIVE_NAME?: string; NATIVE_LLAMA_ID?: string; NATIVE_GECKO_ID?: string;
     LLAMA_CHAIN_SLUG?: string; GT_NETWORK?: string; DEX_SLUG?: string;
   };
+  FLAGS?: { EXCLUDE_CONTRACTS?: string[] };
 }>> = {
+  METIS: { FLAGS: { EXCLUDE_CONTRACTS: ["0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"] } },
+  OPTIMISM: { FLAGS: { EXCLUDE_CONTRACTS: ["0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"] } },
+  MANTLE: { FLAGS: { EXCLUDE_CONTRACTS: ["0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"] } },
+  ZORA: { FLAGS: { EXCLUDE_CONTRACTS: ["0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"] } },
+  MEZO: { FLAGS: { EXCLUDE_CONTRACTS: ["0x7b7c000000000000000000000000000000000000"] } },
+  PEAQ: { FLAGS: { EXCLUDE_CONTRACTS: ["0x0000000000000000000000000000000000000809"] } },
+  XRPLEVM: { FLAGS: { EXCLUDE_CONTRACTS: ["0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"] } },
   // Ses deux nœuds servaient BitYuan, qui répond aussi 2999 : ses soldes passaient pour de l'ETH. Chainlist range
   // BitYuan sous ce numéro : ne jamais importer ses nœuds pour Aevo.
   AEVO: { RPC: { ENDPOINTS: ["https://rpc-aevo-mainnet-prod-0.t.conduit.xyz"] } },
@@ -150,7 +162,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   NOBLE: { API: { REST_URLS: [
     "https://noble-api.polkachu.com", "https://rest.lavenderfive.com/noble", "https://rest.cosmos.directory/noble",
   ] } },
-  OPBNB: { RPC: { LOG_CHUNK_BLOCKS: 50_000 } },
+  OPBNB: { RPC: { LOG_CHUNK_BLOCKS: 50_000 }, FLAGS: { EXCLUDE_CONTRACTS: ["0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"] } },
   // 2026-11-09 : HTTP 400 -32602 au-delà de 1 000 blocs (rpc.openledger.xyz ; Pocket zkLink Nova).
   OPENLEDGER: { RPC: { MAX_LOG_RANGE: 1000 } },
   OSMOSIS: { API: { REST_URLS: [
@@ -189,7 +201,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   SOMNIA: { RPC: { MAX_LOG_SCAN_BLOCKS: 100_000 } },
   SONEIUM: { RPC: { LOG_CHUNK_BLOCKS: 1_000 } },
   // 2026-12-22 : rpc.stable.xyz refuse au-delà de 1 024 blocs (-32000).
-  STABLE: { RPC: { MAX_LOG_RANGE: 1000 } },
+  STABLE: { RPC: { MAX_LOG_RANGE: 1000 }, FLAGS: { EXCLUDE_CONTRACTS: ["0x779ded0c9e1022225f8e0630b35a9b54be713736"] } },
   STORY: { CHAIN: { LLAMA_CHAIN_SLUG: "sty" } },
   TERRA: { API: { REST_URLS: [
     "https://terra-rest.publicnode.com", "https://terra-api.polkachu.com", "https://rest.cosmos.directory/terra2",

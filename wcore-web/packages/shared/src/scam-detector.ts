@@ -3,7 +3,7 @@
 // disagrees with the totalEur computed by the API. Bump SCAM_RULES_VERSION whenever
 // rules change so consumers can invalidate their cached results.
 
-export const SCAM_RULES_VERSION = 43;
+export const SCAM_RULES_VERSION = 44;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -217,6 +217,8 @@ const _TRUSTED_DEFI_CONTRACTS = new Set([
   "0x521b4c065bbdbe3e20b3727340730936912dfa46", // Optimism: WCT stake
   "0xe36a30d249f7761327fd973001a32010b521b6fd", // Optimism: Compound V3 cWETHv3 Comet
   "0x87eee96d50fb761ad85b1c982d28a042169d61b1", // Optimism: Compound V3 wrsETH collateral
+  // Lending share, traded nowhere: GoPlus takes it for a honeypot. Listed in github.com/layerbank-foundation/v2-contracts
+  "0xe5c40a3331d4fb9a26f5e48b494813d977ec0a8e", // Scroll: LayerBank lSTONE
 ]);
 
 // Admin overrides — tokens explicitly marked as scam/legit by platform owner

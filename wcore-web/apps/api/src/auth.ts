@@ -276,7 +276,7 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
   /** The text to sign (EIP-4361): it names the site, so that a wallet can compare it with the page that asks. */
   function signingMessage(
     req: { headers: { origin?: string } },
-    { address, account, statement, chainId, nonce }: { address: string; account: string; statement: string; chainId: number | string; nonce: string },
+    { address, account, statement, chainId, nonce }: { address: string; account: string; statement: string; chainId?: number | string; nonce: string },
   ): string {
     // Use the web app's domain for the SIWE message, not the API host.
     // The user signs in from the web app, so the domain should match the web origin.
@@ -308,7 +308,7 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       "",
       `URI: ${origin}`,
       "Version: 1",
-      `Chain ID: ${chainId}`,
+      ...(chainId == null ? [] : [`Chain ID: ${chainId}`]),
       `Nonce: ${nonce}`,
       `Issued At: ${issuedAt}`,
       `Expiration Time: ${expiration}`,
@@ -614,9 +614,11 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     const nonce = randomBytes(16).toString("hex");
     const trimmed = address.trim();
     const normalized = /^0x[0-9a-fA-F]{40}$/.test(trimmed) ? trimmed.toLowerCase() : trimmed;
+    const family = detectChainType(normalized);
     const message = signingMessage(req, {
-      address: normalized, account: { EVM: "Ethereum", SVM: "Solana", COSMOS: "Cosmos" }[detectChainType(normalized) as string] ?? "wallet",
-      statement: `Link this wallet to the WCORE account ${req.user.address ?? req.user.id}.`, chainId: 1, nonce,
+      address: normalized, account: { EVM: "Ethereum", SVM: "Solana", COSMOS: "Cosmos", TON: "TON" }[family],
+      statement: `Link this wallet to the WCORE account ${req.user.address ?? req.user.id}.`, nonce,
+      ...(family === "EVM" ? { chainId: 1 } : {}),
     });
     await cacheStore.set(linkNonceKey(req.user.id, normalized, nonce), message, NONCE_TTL_MS);
     return { nonce, message };

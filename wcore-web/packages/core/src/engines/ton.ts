@@ -12,6 +12,7 @@ import {
   MemoryPricingCache,
   OnchainV3PriceSource,
   priceTokenCascade,
+  sourcesUntil,
   type IntraScanCache,
   type PricingCache,
   type PricingSourceSet,
@@ -184,13 +185,13 @@ export async function getTonWalletAssets(
   // 3) Price native.
   // opts.sources was declared in the options but never read: an injected source set was
   // silently ignored here, unlike in every other engine.
-  const sources = opts.sources ?? (opts.sharedPriceCache
+  const sources = sourcesUntil(opts.sources ?? (opts.sharedPriceCache
     ? {
         ...defaultSources,
         geckoterminal: new GeckoTerminalPriceSource(priceCache),
         onchainV3: new OnchainV3PriceSource(priceCache),
       }
-    : defaultSources);
+    : defaultSources), opts.signal);
   const nativeStart = Date.now();
   const native = await priceTonNative(tonChain, nativeBalance, fxRate, sources, priceCache, errors, opts.intraScanCache);
   const nativeMs = Date.now() - nativeStart;

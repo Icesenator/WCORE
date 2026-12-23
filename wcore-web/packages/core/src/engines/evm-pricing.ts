@@ -81,10 +81,6 @@ export async function priceNative(
   };
 }
 
-const noPrice = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
-/** For a scan nobody waits for any more: only prices already in cache. */
-export const NO_SOURCES: PricingSourceSet = { defillama: noPrice, dexscreener: noPrice, geckoterminal: noPrice, coingecko: noPrice, jupiter: noPrice, onchainV3: noPrice };
-
 /** Pool reads for on-chain prices: two nodes must say the same, since the price is kept for every wallet. */
 export function onchainReader(chainKey: string, endpoints: string[], rpc: Pick<EvmRpc, "batch">, signal?: AbortSignal): OnchainV3Rpc {
   return {

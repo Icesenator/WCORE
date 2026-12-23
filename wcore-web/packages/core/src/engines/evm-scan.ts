@@ -23,6 +23,7 @@ import {
   GeckoTerminalPriceSource,
   OnchainV3PriceSource,
   RealTPriceSource,
+  sourcesUntil,
   type IntraScanCache,
   type PricingCache,
   type PricingSourceSet,
@@ -45,7 +46,7 @@ import {
   type EvmWalletAssets,
 } from "./evm-types.js";
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
-import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey, onchainReader, NO_SOURCES } from "./evm-pricing.js";
+import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey, onchainReader } from "./evm-pricing.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
@@ -155,12 +156,12 @@ export async function getEvmWalletAssets(
   if (cache && opts.forceRefresh) {
     await cache.delete(balanceCacheKey);
   }
-  const sources = opts.sources ?? {
+  const sources = sourcesUntil(opts.sources ?? {
     ...defaultSources,
     geckoterminal: new GeckoTerminalPriceSource(priceCache),
     onchainV3: new OnchainV3PriceSource({ cache: priceCache, rpc: onchainReader(key, effectiveEndpoints, rpc, opts.signal) }),
     realt: new RealTPriceSource(cache),
-  };
+  }, opts.signal);
   const tokenDiscovery = opts.tokenDiscovery ?? registryTokenDiscovery;
   if (!opts.fxRate) throw new Error("FX rate required in opts (use getEurUsdRate from ./fx.js)");
   const fxRate: number = opts.fxRate;
@@ -696,7 +697,7 @@ export async function getEvmWalletAssets(
 
   const PRICE_CONCURRENCY = 10;
   tokens.push(...await mapWithConcurrencyLimit(withBalances, PRICE_CONCURRENCY, async ({ known, balance, stale }) => ({
-    ...await priceToken(chain, known, balance, fxRate, opts.signal?.aborted ? NO_SOURCES : sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase()), requestedStatus.has(known.contract.toLowerCase())),
+    ...await priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase()), requestedStatus.has(known.contract.toLowerCase())),
     ...stale,
     ...(known.nonFungible ? { nonFungible: true } : {}),
   })));

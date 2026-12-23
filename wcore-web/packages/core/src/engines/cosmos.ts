@@ -13,6 +13,7 @@ import {
   MemoryPricingCache,
   OnchainV3PriceSource,
   priceTokenCascade,
+  sourcesUntil,
   type IntraScanCache,
   type PricingCache,
   type PricingSourceSet,
@@ -140,9 +141,9 @@ export async function getCosmosWalletAssets(
       }
       throw lastErr ?? new Error("all REST endpoints failed");
     };
-  const sources = opts.sources ?? (opts.sharedPriceCache
+  const sources = sourcesUntil(opts.sources ?? (opts.sharedPriceCache
     ? { ...defaultSources, geckoterminal: new GeckoTerminalPriceSource(priceCache), onchainV3: new OnchainV3PriceSource(priceCache) }
-    : defaultSources);
+    : defaultSources), opts.signal);
   if (!opts.fxRate) throw new Error("FX rate required in opts (use getEurUsdRate from ./fx.js)");
   const fxRate: number = opts.fxRate;
   const errors: string[] = [];

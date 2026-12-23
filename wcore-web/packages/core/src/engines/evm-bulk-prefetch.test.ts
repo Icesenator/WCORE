@@ -165,6 +165,17 @@ test("no token is priced once the caller has left, and nothing half priced is ke
   }
 });
 
+test("a price search already begun goes no further once the caller has left", async () => {
+  for (const batch of [false, true]) {
+    const ctrl = new AbortController();
+    let asked = 0;
+    await scanHarness({ onLlama: async () => new Map(), onGt: async () => new Map() }, new MemoryPricingCache(), {
+      batch, signal: ctrl.signal, onPrice: () => { asked += 1; ctrl.abort(); },
+    });
+    assert.equal(asked, 1, `batch ${batch}: the other sources are left alone`);
+  }
+});
+
 test("a price read on the chain needs two nodes that say the same", async () => {
   const read = async (words: Array<string | null>) => {
     const asked: string[] = [];

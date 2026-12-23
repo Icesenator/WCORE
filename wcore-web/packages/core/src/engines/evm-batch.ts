@@ -24,6 +24,7 @@ import {
   type PricingCache,
   type PricingSourceSet,
   holdingValue,
+  sourcesUntil,
 } from "../pricing/index.js";
 import type { CacheStore } from "../cache/index.js";
 import { DISCOVERY_CACHE_TTL_MS } from "../cache/index.js";
@@ -43,7 +44,7 @@ import {
   type EvmWalletAssets,
 } from "./evm-types.js";
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
-import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey, NO_SOURCES } from "./evm-pricing.js";
+import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
@@ -639,7 +640,7 @@ export async function getEvmWalletsAssets(
   const pricingStart = Date.now();
   if (!opts.fxRate) throw new Error("FX rate required in opts (use getEurUsdRate from ./fx.js)");
   const fxRate: number = opts.fxRate;
-  const sources = opts.sources ?? buildSources(priceCache, chain, opts.cache);
+  const sources = sourcesUntil(opts.sources ?? buildSources(priceCache, chain, opts.cache), opts.signal);
   const priceMap = new Map<string, EvmWalletToken>();
 
   // Collect tokens that have a balance in at least one active wallet
@@ -712,7 +713,7 @@ export async function getEvmWalletsAssets(
       token,
       0, // each wallet below puts its own balance on this price
       fxRate,
-      opts.signal?.aborted ? NO_SOURCES : sources,
+      sources,
       priceCache,
       opts.cache,
       pricingErrors,
@@ -745,7 +746,7 @@ export async function getEvmWalletsAssets(
     const nativeRaw = nativeDecision?.raw ?? 0n;
 
     // Price native token
-    const nativePrice = { ...await priceNative(chain, nativeRaw, fxRate, pricingCut ? NO_SOURCES : sources, priceCache, [], opts.intraScanCache, opts.forceRefresh && !pricingCut), ...staleBalanceFields(nativeDecision) };
+    const nativePrice = { ...await priceNative(chain, nativeRaw, fxRate, sources, priceCache, [], opts.intraScanCache, opts.forceRefresh && !pricingCut), ...staleBalanceFields(nativeDecision) };
 
     const tokens: EvmWalletToken[] = [];
     let totalValueEur = nativePrice.valueEur ?? 0;

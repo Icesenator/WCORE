@@ -279,10 +279,10 @@ describe("getTonWalletAssets after the caller has left", () => {
     const { fetch: fetchImpl } = makeFetch({ balance: "1000000000" }, { balances });
     const ctrl = new AbortController();
     let asked = 0;
-    const none = { getTokenPriceUsd: async () => { asked += 1; ctrl.abort(); return null; }, getNativePriceUsd: async () => null };
+    const none = { getTokenPriceUsd: async () => { if (ctrl.signal.aborted) asked += 1; ctrl.abort(); return null; }, getNativePriceUsd: async () => null };
     const sources = { defillama: none, dexscreener: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: none } as never;
     const result = await getTonWalletAssets("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "TON", { fetchImpl, fxRate: 0.92, sources, priceCache: new MemoryPricingCache(), signal: ctrl.signal });
-    assert.ok(asked < 100, `${asked} price calls`);
+    assert.equal(asked, 0, "not even the next source of a search already begun");
     assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] ton pricing stopped")), result.errors.join(" | "));
   });
 });

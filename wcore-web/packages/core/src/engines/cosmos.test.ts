@@ -902,3 +902,19 @@ test("a node that never ends its list is a failed read, after a bounded number o
   assert.ok(result.errors.some((e) => e.startsWith("balances error:")), JSON.stringify(result.errors));
   assert.ok(node.reads() <= 20, `${node.reads()} requests`);
 });
+
+test("getCosmosWalletAssets asks no further price source once the caller has left", async () => {
+  const ctrl = new AbortController();
+  let asked = 0;
+  const price = async () => { if (ctrl.signal.aborted) asked += 1; ctrl.abort(); return null; };
+  const none = { getTokenPriceUsd: price, getNativePriceUsd: price };
+  const sources = { defillama: none, dexscreener: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: none } as never;
+  const fetchImpl = async (url: string) => ({
+    ok: true,
+    json: async () => (url.includes("/bank/") ? { balances: [{ denom: "uatom", amount: "5000000" }] } : { delegation_responses: [] }),
+  }) as Response;
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: fetchImpl as never, sources, fxRate: 1, sharedPriceCache: new MemoryPricingCache(), signal: ctrl.signal });
+  assert.equal(result.native.balance, 5);
+  assert.ok(ctrl.signal.aborted);
+  assert.equal(asked, 0);
+});

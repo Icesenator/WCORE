@@ -46,7 +46,7 @@ import { registerLogoRoutes } from "./market-cap/logo.js";
 import { rowChanges, withHistoryChanges } from "./market-cap/price-history.js";
 import { allowForcedRefresh } from "./market-cap/forced-refresh.js";
 import { RealTPriceSource } from "@wcore/core";
-import { buildChainScan, findUnreachableChains, isAllowedCsrfOrigin, registerPostAuthRateLimit, requiresCsrfOriginCheck, validateChains, validateCustomToken } from "./server-helpers.js";
+import { buildChainScan, deleteOldScans, findUnreachableChains, isAllowedCsrfOrigin, registerPostAuthRateLimit, requiresCsrfOriginCheck, validateChains, validateCustomToken } from "./server-helpers.js";
 import { isAdminAuthorized, safeEq } from "./admin-auth.js";
 import { apiConfig } from "./config.js";
 import { describePositionalTrust, positionalTrustProxy, trustProxyStartupWarning } from "./trust-proxy.js";
@@ -297,6 +297,7 @@ async function snapshotMetrics() {
     await prisma.systemMetricSnapshot.deleteMany({ where: { createdAt: { lt: new Date(now - 7 * 24 * 60 * 60 * 1000) } } });
     await prisma.opsEvent.deleteMany({ where: { createdAt: { lt: new Date(now - 7 * 24 * 60 * 60 * 1000) } } });
     await prisma.funnelEventAggregate.deleteMany({ where: { bucketDate: { lt: new Date(now - 180 * 24 * 60 * 60 * 1000) } } });
+    await deleteOldScans(prisma);
   } catch (e) { console.error("snapshotMetrics DB error:", (e).message || String(e)); }
 }
 

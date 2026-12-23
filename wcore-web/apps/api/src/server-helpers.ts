@@ -1,6 +1,7 @@
 import pLimit from "p-limit";
 import { CORE_VERSION, getChain, isListedToken, metrics } from "@wcore/core";
 import type { CacheStore, WalletAssets, WalletAssetsCommon } from "@wcore/core";
+import type { PrismaClient } from "@wcore/db";
 import { isRetiredChain, type ChainScan, type TokenAsset } from "@wcore/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 
@@ -412,6 +413,16 @@ export async function scanHistoryHasRoom(sharedCache: CacheStore, caller: { user
   } catch {
     return false;
   }
+}
+
+/** How long a scan stays in the history (decision of Florian, 23/12/2026). The history page says the same. */
+const SCAN_HISTORY_MS = 365 * 24 * 60 * 60 * 1000;
+
+/** Deletes the scans older than that, except those whose share link still works. */
+export async function deleteOldScans(prisma: PrismaClient, now = new Date()): Promise<void> {
+  await prisma.walletScan.deleteMany({
+    where: { createdAt: { lt: new Date(now.getTime() - SCAN_HISTORY_MS) }, OR: [{ shareToken: null }, { expiresAt: { lt: now } }] },
+  });
 }
 
 /**

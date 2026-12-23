@@ -11,7 +11,7 @@ export default async function ScansPage({ searchParams }: { searchParams: Promis
     <main className="mx-auto w-full px-4 py-8 sm:px-6 sm:py-10">
 
       <h1 className="mb-2 text-2xl font-bold">Scan History</h1>
-      <p className="mb-8 text-sm text-muted">View your past wallet scans across all chains.</p>
+      <p className="mb-8 text-sm text-muted">View your past wallet scans across all chains. Scans are kept for one year, or for as long as you share them.</p>
 
       <SessionScope><ScansClient page={page} /></SessionScope>
     </main>

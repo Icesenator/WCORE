@@ -1,7 +1,7 @@
 // Run: node --import tsx --test packages/core/src/engines/known-tokens-cache.test.ts
-// 2026-12-23 : la liste des jetons d'une adresse est gardée 24 h, et chaque lecture la réécrit. Un contrat connu
-// retiré du code (BRETT sur Base, sans aucun code à cette adresse) y restait donc sans fin : son solde illisible
-// marquait toute lecture « incomplète ». La liste des jetons connus vient du code, jamais de la mémoire.
+// 2026-12-23 : la liste des jetons d'une adresse est gardée 24 h, et chaque lecture la réécrit. L'ancienne adresse de
+// BRETT sur Base, sans aucun code, y restait donc sans fin : son solde illisible marquait toute lecture « incomplète ».
+// Seules les adresses déclarées erronées sont oubliées : tout le reste peut avoir été reçu et reste lu.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getEvmWalletAssets, getEvmWalletsAssets } from "./evm.js";
@@ -14,7 +14,8 @@ import { TOKEN_REGISTRY } from "../tokens/registry.js";
 import type { DiscoveredToken } from "../tokens/types.js";
 
 const OWNER = "0x00000000000000000000000000000000000000a1";
-const RETIRED = "0x2222222222222222222222222222222222222222";
+const WRONG = "0x768be13bab521ff9adee643c99617b40d9b3e76c";
+const UNLISTED = "0x2222222222222222222222222222222222222222"; // connu autrefois, peut-être détenu
 const RECEIVED = "0x3333333333333333333333333333333333333333";
 const KNOWN = TOKEN_REGISTRY.BASE!.find((t) => t.symbol === "BRETT")!.contract.toLowerCase();
 const HEAD = 40_000_000;
@@ -58,11 +59,12 @@ const engines: Record<string, (rpc: EvmRpc, cache: MemoryCacheStore) => Promise<
 };
 
 for (const [name, read] of Object.entries(engines)) {
-  test(`${name} : un contrat connu retiré du code n'est plus lu, ce que la recherche a trouvé reste`, async () => {
+  test(`${name} : une adresse connue erronée n'est plus lue, tout le reste de la mémoire l'est encore`, async () => {
     const cache = new MemoryCacheStore();
     const key = getDiscoveryCacheKey(OWNER, "BASE");
     await cache.set(key, [
-      { contract: RETIRED, symbol: "BRETT", name: "Brett", decimals: 18, source: "registry" },
+      { contract: WRONG, symbol: "BRETT", name: "Brett", decimals: 18, source: "registry" },
+      { contract: UNLISTED, symbol: "OLD", name: "Once known", decimals: 18, source: "registry" },
       { contract: RECEIVED, symbol: "RCV", name: "Received", decimals: 18, source: "logs" },
     ] satisfies DiscoveredToken[], DAY_MS);
     await cache.set(`${key}:block`, HEAD - 10, DAY_MS);
@@ -71,10 +73,11 @@ for (const [name, read] of Object.entries(engines)) {
     await read(node.rpc, cache);
     assert.ok(node.reads(KNOWN), "le contrat connu d'aujourd'hui est lu");
     assert.ok(node.reads(RECEIVED), "le jeton trouvé par la recherche est lu");
-    assert.ok(!node.reads(RETIRED), "l'ancien contrat connu n'est plus lu");
+    assert.ok(node.reads(UNLISTED), "un jeton sorti de la liste sans être déclaré erroné est lu");
+    assert.ok(!node.reads(WRONG), "l'adresse erronée n'est plus lue");
 
     const kept = (await cache.get<DiscoveredToken[]>(key))!.map((t) => t.contract.toLowerCase());
-    assert.ok(kept.includes(RECEIVED) && kept.includes(KNOWN));
-    assert.ok(!kept.includes(RETIRED), "ni gardé en mémoire pour la lecture suivante");
+    assert.ok([RECEIVED, KNOWN, UNLISTED].every((contract) => kept.includes(contract)));
+    assert.ok(!kept.includes(WRONG), "ni gardé en mémoire pour la lecture suivante");
   });
 }

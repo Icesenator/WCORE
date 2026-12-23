@@ -1,4 +1,4 @@
-import { TOKEN_REGISTRY, normalizeTokenChainKey } from "./registry.js";
+import { TOKEN_REGISTRY, WRONG_KNOWN_CONTRACTS, normalizeTokenChainKey } from "./registry.js";
 import type { DiscoveredToken, TokenDiscovery } from "./types.js";
 import type { TransferLogDiscoveryResult } from "./log-discovery.js";
 import type { Erc20MetadataResult } from "./metadata.js";
@@ -29,14 +29,10 @@ export function getDiscoveryCacheKey(address: string, chainKey: string): string 
   return `disc:${String(address).trim().toLowerCase()}:${normalizeTokenChainKey(chainKey).toLowerCase()}`;
 }
 
-/**
- * Known tokens come from the code, never from the memory of an earlier reading: that memory is rewritten by every
- * reading, so a contract corrected or removed in the registry would otherwise be read for ever.
- * Positions (`defi`) are rebuilt elsewhere and tokens found by a search are kept.
- */
-export function forgetRetiredKnownTokens(chainKey: string, cached: DiscoveredToken[]): DiscoveredToken[] {
-  const known = new Set((TOKEN_REGISTRY[normalizeTokenChainKey(chainKey)] ?? []).map((token) => token.contract.toLowerCase()));
-  return cached.filter((token) => token?.source !== "registry" || token.defi || known.has(token.contract.toLowerCase()));
+/** Drops the addresses declared wrong from the memory of an earlier reading, which every reading writes again. */
+export function forgetWrongKnownContracts(chainKey: string, cached: DiscoveredToken[]): DiscoveredToken[] {
+  const wrong = WRONG_KNOWN_CONTRACTS[normalizeTokenChainKey(chainKey)];
+  return wrong ? cached.filter((token) => !wrong.includes(String(token?.contract).toLowerCase())) : cached;
 }
 
 export async function discoverTokensForWallet(

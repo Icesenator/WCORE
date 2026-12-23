@@ -196,6 +196,15 @@ export const TOKEN_REGISTRY: Record<string, DiscoveredToken[]> = {
   ],
 };
 
+/**
+ * Addresses once listed above by mistake (lower case). A wallet's token list is kept 24 h and written again by every
+ * reading: without this list, a corrected address would still be read for ever. Tokens merely removed from the
+ * registry do not belong here: a wallet may hold them.
+ */
+export const WRONG_KNOWN_CONTRACTS: Record<string, readonly string[]> = {
+  BASE: ["0x768be13bab521ff9adee643c99617b40d9b3e76c"], // "BRETT" until 2026-12-23, no code at this address
+};
+
 export function normalizeTokenChainKey(chainKey: string): string {
   const key = String(chainKey || "").trim().toUpperCase();
   if (key === "ETH" || key === "ETHEREUM") return "ETHEREUM";

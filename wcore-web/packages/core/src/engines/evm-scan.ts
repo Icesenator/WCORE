@@ -10,7 +10,7 @@ import {
   encodeBalanceOf,
   formatUnits,
   getErc20Metadata,
-  forgetRetiredKnownTokens,
+  forgetWrongKnownContracts,
   getDiscoveryCacheKey,
   hasExplorerDiscovery,
   registryTokenDiscovery,
@@ -236,7 +236,7 @@ export async function getEvmWalletAssets(
     try {
       const results = await cache.mget([discoveryKey, `${discoveryKey}:block`]);
       const cached = normalizeCachedDiscoveryTokens(results[0], errors);
-      cachedDiscoveryTokens = cached && forgetRetiredKnownTokens(key, cached);
+      cachedDiscoveryTokens = cached && forgetWrongKnownContracts(key, cached);
       cachedLastBlock = results[1] as number | undefined;
     } catch { /* cache miss */ }
   }

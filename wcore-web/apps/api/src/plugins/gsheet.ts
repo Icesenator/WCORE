@@ -588,14 +588,19 @@ function isNoMarketToken(token: unknown, protectedContracts?: Set<string>, known
   return false;
 }
 
-function isAbsurdGsheetPrice(token: unknown): boolean {
+/** Wrapped ether where the registry does not list it: OP Stack chains, Linea, Scroll. */
+const WRAPPED_ETHER = ["0x4200000000000000000000000000000000000006", "0xe5d7c2a44ffddf6b295a15c148167daaaf5cf34f", "0x5300000000000000000000000000000000000004"];
+
+function isAbsurdGsheetPrice(token: unknown, listedContracts: ReadonlySet<string>): boolean {
   const priceEur = tokenNumberField(token, "priceEur");
   const valueEur = tokenNumberField(token, "valueEur");
   const symbol = tokenStringField(token, "symbol").toUpperCase();
   const trustedLargeValueSymbols = new Set(["ETH", "WETH", "USDC", "USDT", "DAI", "WBTC", "BTC", "SOL", "BNB", "LINK", "AAVE", "UNI", "OP", "ARB", "SOLVBTC", "CBBTC", "BTCB"]);
   if (priceEur != null && (!Number.isFinite(priceEur) || priceEur > 1_000_000_000)) return true;
   if (valueEur != null && (!Number.isFinite(valueEur) || valueEur > 1_000_000_000)) return true;
-  if (valueEur != null && priceEur != null && valueEur > 100_000 && priceEur > 1 && !trustedLargeValueSymbols.has(symbol)) return true;
+  // Anyone can name a token WETH: a big value needs the main token's own address.
+  const trusted = trustedLargeValueSymbols.has(symbol) && listedContracts.has(gsheetTokenId(token).toLowerCase());
+  if (valueEur != null && priceEur != null && !trusted && valueEur > (priceEur > 1 ? 100_000 : 1_000_000)) return true;
   return false;
 }
 
@@ -942,8 +947,13 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     if (isProtected) return true;
     return true;
   });
+  const listedContracts = new Set([
+    ...WRAPPED_ETHER,
+    ...Object.keys((chainKnownTokens as Record<string, unknown> | undefined) ?? {}),
+    ...(await core.getKnownTokensForChain(String(result.chain || fallbackChain))).map((token) => token.contract),
+  ].map((id) => id.toLowerCase()));
   const sanitizedTokens = tokens.map((token) => {
-    if (!isAbsurdGsheetPrice(token)) return token;
+    if (!isAbsurdGsheetPrice(token, listedContracts)) return token;
     const symbol = tokenStringField(token, "symbol") || "TOKEN";
     extraErrors.push(`${symbol} price: ABSURD_PRICE`);
     return { ...(token as Record<string, unknown>), priceEur: null, valueEur: null };

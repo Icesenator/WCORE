@@ -162,3 +162,28 @@ test("MemoryCacheStore pipeline respects TTL", async () => {
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(await cache.get("ttl1"), undefined);
 });
+
+test("the memory cache gives copies, as Redis does: changing a value read or written changes nothing kept", async () => {
+  const cache = new MemoryCacheStore();
+  const list = [{ symbol: "A" }];
+  await cache.set("k", list);
+  list.push({ symbol: "B" });
+  (await cache.get<typeof list>("k"))!.push({ symbol: "C" });
+  (await cache.mget<typeof list>(["k"]))[0]!.push({ symbol: "D" });
+  assert.deepEqual(await cache.get("k"), [{ symbol: "A" }]);
+});
+
+test("the memory cache is bounded: expired entries go first, then the oldest", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const cache = new MemoryCacheStore(3);
+  await cache.set("a", 1);
+  await cache.set("short", 1, 10);
+  await cache.set("b", 1);
+  t.mock.timers.tick(20_000);
+  await cache.set("c", 1);
+  assert.deepEqual(await cache.mget(["a", "short", "b", "c"]), [1, undefined, 1, 1]);
+  await cache.set("d", 1);
+  assert.deepEqual(await cache.mget(["a", "b", "c", "d"]), [undefined, 1, 1, 1]);
+  await cache.incr("e", 60);
+  assert.deepEqual(await cache.mget(["b", "c", "d", "e"]), [undefined, 1, 1, 1]);
+});

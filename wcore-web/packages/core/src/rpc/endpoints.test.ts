@@ -169,3 +169,43 @@ describe("nodes left behind by their chain", () => {
     assert.deepEqual(await kept([Infinity, Infinity, Infinity]), [0, 1, 2], "a silent node does not hold the scan");
   });
 });
+
+describe("nodes taken from the public list", () => {
+  let instance = 0;
+  /** What is verified for `chain` when the public list offers these nodes, all answering for the right chain. */
+  const verifiedWith = async (chain: string, chainId: number, listed: string[], ages: Record<string, number> = {}) => {
+    const mod = (await import(`./endpoints.js?listed=${instance++}`)) as typeof import("./endpoints.js");
+    const asked: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown) => {
+      asked.push(String(input));
+      return Response.json(String(input).includes("chainid.network") ? [{ chainId, name: chain, rpc: listed }] : { result: `0x${chainId.toString(16)}` });
+    }) as typeof fetch;
+    const chainlist = await import("../chainlist.js");
+    try {
+      chainlist.resetChainlistForTests();
+      await mod.refreshDynamicRpcEndpoints(chain);
+    } finally { globalThis.fetch = real; chainlist.resetChainlistForTests(); }
+    const rpc = { async chainId() { return chainId; }, async call(url: string) { return { timestamp: `0x${Math.floor(Date.now() / 1000 - (ages[url] ?? 0) * 3600).toString(16)}` }; } };
+    return { nodes: await mod.getVerifiedEvmRpcEndpoints(chain, { useHealth: false, rpc: rpc as never }), configured: mod.getStaticRpcEndpoints(chain), asked };
+  };
+  const listed = ["https://a.example", "https://b.example", "https://c.example", "https://d.example"];
+
+  test("they are never more than the configured ones: they make no majority on their own", async () => {
+    const { nodes, configured } = await verifiedWith("VANA", 1480, listed);
+    assert.equal(configured.length, 1);
+    assert.deepEqual(nodes, [...configured, listed[0]]);
+  });
+
+  test("a private or bare host is never asked", async () => {
+    const { asked } = await verifiedWith("VANA", 1480, ["https://localhost:8545", "https://10.0.0.5", "https://[::1]/", "https://api.railway.internal", "https://redis", "https://user:pw@e.example", "https://a.example"]);
+    assert.deepEqual(asked.filter((url) => !url.includes("chainid.network")), ["https://a.example"]);
+  });
+
+  test("a listed node alone does not make the configured ones look late", async () => {
+    const mod = await import("./endpoints.js");
+    const configured = mod.getStaticRpcEndpoints("ZETACHAIN");
+    const { nodes } = await verifiedWith("ZETACHAIN", 7000, listed.slice(0, 1), Object.fromEntries(configured.map((url) => [url, 307])));
+    assert.deepEqual(nodes.filter((url) => configured.includes(url)), configured);
+  });
+});

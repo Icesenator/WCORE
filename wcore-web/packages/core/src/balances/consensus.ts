@@ -91,7 +91,14 @@ export function resolveBalance(
     })[0];
   const liveFailed = votes.some((v) => LIVE_SOURCES.has(v.source) && (v.error || v.confidence === 0));
 
-  if (strongLive) {
+  // Nodes that contradict each other, with no majority: any of them may be the wrong one.
+  const contradicted = new Set(usable.filter((v) => LIVE_SOURCES.has(v.source)).map((v) => v.raw)).size > 1;
+  if (strongLive && contradicted && !fallback) {
+    const lowest = usable.filter((v) => LIVE_SOURCES.has(v.source)).reduce((low, v) => (v.raw < low.raw ? v : low));
+    return { raw: lowest.raw, source: lowest.source, confidence: Math.min(lowest.confidence, 0.5), degraded: true, reason: "live_conflict", votes };
+  }
+
+  if (strongLive && !contradicted) {
     const staleFallback = fallback && fallback.adjustedConfidence < strongLive.confidence;
     const partialZeroAgainstFreshCache = strongLive.raw === 0n
       && liveFailed

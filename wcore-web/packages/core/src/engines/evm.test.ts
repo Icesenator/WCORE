@@ -13,6 +13,12 @@ import { MemoryCacheStore } from "../cache/memory-cache.js";
 const OWNER = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
 const CUSTOM = "0x9999999999999999999999999999999999999999";
 
+test("pushBalanceDecisionError reports a balance the nodes contradict as unavailable, so that it is not kept as a sure one", () => {
+  const errors: string[] = [];
+  pushBalanceDecisionError(errors, "SYND", { raw: 0n, source: "rpc", confidence: 0.5, degraded: true, reason: "live_conflict", votes: [] });
+  assert.deepEqual(errors, ["[DEGRADED] SYND balance unavailable: live_conflict"]);
+});
+
 test("pushBalanceDecisionError reports unavailable balances with no reliable source", () => {
   const errors: string[] = [];
 
@@ -1819,8 +1825,8 @@ test("discoveredTokenVariantKey treats selector extra args case-insensitively", 
 
 test("getEvmWalletsAssets: preserves custom selector variants on the same contract", async () => {
   const COMET = "0xE36A30D249f7761327fd973001A32010b521b6Fd";
-  const CTOKEN = "0x87eEE96D50Fb761AD85B1c982d28A042169d61b1";
-  const COLLATERAL_ARG = `0x000000000000000000000000${CTOKEN.slice(2)}`;
+  const WRSETH_COLLATERAL = "0x87eEE96D50Fb761AD85B1c982d28A042169d61b1";
+  const COLLATERAL_ARG = `0x000000000000000000000000${WRSETH_COLLATERAL.slice(2)}`;
   const borrowRaw = 2_000_000_000_000_000_000n;
   const collateralRaw = 3_000_000_000_000_000_000n;
   const ethCalls: string[] = [];
@@ -1846,7 +1852,7 @@ test("getEvmWalletsAssets: preserves custom selector variants on the same contra
         },
         {
           contract: COMET,
-          pricingContract: CTOKEN,
+          pricingContract: WRSETH_COLLATERAL,
           symbol: "Comp wrsETH",
           name: "Compound V3 cWETHv3 Collateral",
           decimals: 18,
@@ -1855,7 +1861,7 @@ test("getEvmWalletsAssets: preserves custom selector variants on the same contra
           defi: {
             protocol: "compound-v3",
             type: "lending_collateral",
-            underlying: CTOKEN,
+            underlying: WRSETH_COLLATERAL,
             liquidityStatus: "flex",
             confidence: "high",
             pricing: { mode: "direct", sign: "asset" },
@@ -1897,7 +1903,7 @@ test("getEvmWalletsAssets: preserves custom selector variants on the same contra
   assert.deepEqual(wallet.assets.tokens.map((t) => t.symbol).sort(), ["Comp WETH Borrow", "Comp wrsETH"]);
   assert.equal(wallet.assets.tokens.find((t) => t.symbol === "Comp WETH Borrow")?.balance, 2);
   assert.equal(wallet.assets.tokens.find((t) => t.symbol === "Comp wrsETH")?.balance, 3);
-  assert.equal(wallet.assets.tokens.find((t) => t.symbol === "Comp wrsETH")?.contract.toLowerCase(), CTOKEN.toLowerCase());
+  assert.equal(wallet.assets.tokens.find((t) => t.symbol === "Comp wrsETH")?.contract.toLowerCase(), WRSETH_COLLATERAL.toLowerCase());
   assert.equal((wallet.assets.tokens.find((t) => t.symbol === "Comp WETH Borrow")?.defi as { pricing?: { sign?: string } } | undefined)?.pricing?.sign, "debt");
   assert.ok(ethCalls.some((data) => data.startsWith("0x374c49b4")), "borrow selector should be called");
   assert.ok(
@@ -2647,3 +2653,24 @@ test("registry tokens do not use broken spothq SVG logos for major assets", asyn
   assert.deepEqual(offenders, [], `registry tokens still using broken spothq SVG logos: ${offenders.join(", ")}`);
 });
 
+test("getEvmWalletsAssets: an added token of another chain takes no part in the grouped read", async () => {
+  const targets: string[] = [];
+  const word = "0x" + 0n.toString(16).padStart(64, "0");
+  const rpc = {
+    async blockNumber() { return 20_000_000; },
+    async getBalance() { return 1n; },
+    async call() { return word; },
+    async ethCall(_endpoint: string, to: string) { targets.push(to); return word; },
+    async batch() { return []; },
+  };
+  await getEvmWalletsAssets([WALLET_A], "base", {
+    dispatcher: mockDispatcherWithAttempts([{ endpoint: "https://rpc.example", ok: true }]) as never,
+    rpc: rpc as never,
+    tokenDiscovery: { async discoverTokensForWallet() { return []; } },
+    sources: { defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null }, dexscreener: { getTokenPriceUsd: async () => null }, geckoterminal: { getTokenPriceUsd: async () => null }, coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null }, jupiter: { getTokenPriceUsd: async () => null }, onchainV3: { getTokenPriceUsd: async () => null } },
+    sharedPriceCache: new MemoryPricingCache(),
+    fxRate: 1,
+    customTokens: ["JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", "0x1234"],
+  });
+  assert.deepEqual(targets.filter((to) => !/^0x[0-9a-f]{40}$/i.test(to)), []);
+});

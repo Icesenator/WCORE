@@ -36,6 +36,11 @@ export async function loadChainlist(): Promise<void> {
   return _loading;
 }
 
+export function resetChainlistForTests(): void {
+  _cache = _byChainId = _loading = null;
+  _lastAttempt = 0;
+}
+
 export function isChainlistReady(): boolean {
   return _cache !== null;
 }

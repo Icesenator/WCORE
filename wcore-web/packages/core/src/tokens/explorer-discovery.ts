@@ -1,6 +1,7 @@
 import type { DiscoveredToken } from "./types.js";
 import type { CacheStore } from "../cache/index.js";
 import { METADATA_CACHE_TTL_MS } from "../cache/index.js";
+import { readBoundedJson } from "../rpc/bounded-json.js";
 import { prefetchTokenLogo, resolveTokenLogoCachedOrFallback } from "./token-logo-resolver.js";
 
 interface ExplorerTokenResult {
@@ -62,6 +63,7 @@ const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
   NEON: 245022934,
 };
 
+const MAX_ANSWER_BYTES = 8 * 1024 * 1024;
 const BLOCKSCOUT_PRO_URL = "https://api.blockscout.com/v2/api";
 
 // Explorateurs Blockscout tenus par les chaînes elles-mêmes, sans clé, absents de la Pro API. Chacun a répondu le
@@ -103,6 +105,7 @@ export async function discoverTokensFromExplorer(
   chainKey: string,
   fetchImpl: typeof fetch = fetch,
   cache?: CacheStore,
+  signal?: AbortSignal,
 ): Promise<ExplorerTokenResult> {
   const normalizedChain = chainKey.toUpperCase();
   const chainId = BLOCKSCOUT_CHAIN_IDS[normalizedChain];
@@ -125,6 +128,9 @@ export async function discoverTokensFromExplorer(
   const timeoutMs = getPositiveEnvNumber("BLOCKSCOUT_TIMEOUT_MS", 2500);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const stop = () => controller.abort();
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop, { once: true });
 
   try {
     const query = `module=account&action=tokenlist&address=${address.toLowerCase()}`;
@@ -137,7 +143,7 @@ export async function discoverTokensFromExplorer(
       errors.push(`explorer HTTP ${res.status} for ${normalizedChain}`);
       return { tokens: [], errors };
     }
-    const data = (await res.json()) as {
+    const data = (await readBoundedJson(res, MAX_ANSWER_BYTES)) as {
       status?: string;
       message?: string;
       result?: Array<{
@@ -163,10 +169,7 @@ export async function discoverTokensFromExplorer(
 
     const result = noTokens ? [] : data.result!;
     const maxTokenlist = getPositiveEnvNumber("BLOCKSCOUT_MAX_TOKENLIST", 500);
-    if (result.length > maxTokenlist) {
-      errors.push(`explorer tokenlist too large for ${normalizedChain}: ${result.length}`);
-      return { tokens: [], errors };
-    }
+    let usable = 0;
 
     const tokens: DiscoveredToken[] = [];
     for (const item of result) {
@@ -181,6 +184,8 @@ export async function discoverTokensFromExplorer(
       if (!symbol || symbol.length < 2) { console.log(`[Blockscout] Skip ${normalizedChain}: empty symbol for ${contract}`); continue; }
       if (name === "Unknown Token" || name === "" || symbol === "UNKNOWN") { console.log(`[Blockscout] Skip ${normalizedChain}: ${symbol} / ${name}`); continue; }
       if (isLikelySpam(symbol, name)) { console.log(`[Blockscout] Skip ${normalizedChain}: spam ${symbol}`); continue; }
+      // Counted once the spam is out: anyone can send it, and it must not hide what the wallet holds.
+      if (++usable > maxTokenlist) continue;
       const logoUrl = await resolveTokenLogoCachedOrFallback({ symbol, chainKey, contract, cache });
       prefetchTokenLogo({ symbol, chainKey, contract, cache, fetchImpl });
       const token: DiscoveredToken = {
@@ -204,13 +209,16 @@ export async function discoverTokensFromExplorer(
       }
     }
 
+    if (usable > maxTokenlist) errors.push(`explorer tokenlist too large for ${normalizedChain}: ${usable}`);
     return { tokens, errors };
   } catch (error) {
-    startCooldown(normalizedChain);
+    // The end of the scan is no failure of the explorer.
+    if (!signal?.aborted) startCooldown(normalizedChain);
     errors.push(`explorer error ${normalizedChain}: ${error instanceof Error ? error.message : String(error)}`);
     return { tokens: [], errors };
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener("abort", stop);
   }
 }
 

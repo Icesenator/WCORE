@@ -267,7 +267,7 @@ export async function getEvmWalletAssets(
     // CToken addresses are constant per market — cached 7 days to avoid
     // repeated on-chain calls on every scan (saves ~17 RPC calls/scan).
     try {
-      const comp3 = await getCompoundV3Tokens(key, normalizedAddress, rpc, effectiveEndpoints[0] ?? "https://mainnet.optimism.io", { cache });
+      const comp3 = await getCompoundV3Tokens(key, normalizedAddress, rpc, effectiveEndpoints, { cache });
       for (const t of comp3.tokens) {
         const k = discoveredTokenVariantKey(t);
         if (seen.has(k)) continue;
@@ -309,6 +309,7 @@ export async function getEvmWalletAssets(
         // we merge them back below, regardless of whether the range is incremental.
         cache: hasCachedDiscovery ? undefined : cache,
         cacheKey: discoveryKey,
+        retry: cache ? { cache, key: `${discoveryKey}:retry` } : undefined,
         logDiscovery: async () => {
           const logs = await discoverTokensByTransferLogs({
             address: normalizedAddress,
@@ -320,11 +321,12 @@ export async function getEvmWalletAssets(
             maxBlockRange: chunkSize,
             maxChunksPerDirection: Math.ceil(maxBlocks / chunkSize),
             skipped: { chainKey: key, blocks: skippedBlocks },
+            signal: opts.signal,
           });
           logCoverage = logs.coverage;
           return logs;
         },
-        explorerDiscovery: () => discoverTokensFromExplorer(normalizedAddress, key, undefined, cache),
+        explorerDiscovery: () => discoverTokensFromExplorer(normalizedAddress, key, undefined, cache, opts.signal),
         trustExplorerWhenClean: hasExplorerDiscovery(key),
         metadata: (contract) => getErc20Metadata({
           contract,

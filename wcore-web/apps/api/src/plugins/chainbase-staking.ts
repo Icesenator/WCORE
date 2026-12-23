@@ -4,12 +4,14 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getRpcEndpoints, readBoundedJson } from "@wcore/core";
+import { getRpcEndpoints, readAgreed, readBoundedJson } from "@wcore/core";
 import { safeFetch } from "../lib/safe-http.js";
 
 const STAKING_PROXY = "0x0297E997b56017164110f75F71ecd58dA823085B";
 const AIRDROP_PROXY = "0x3F2061547174d206613Bc70869A454c25F84A0dF";
 const CHAINBASE_RPC_TIMEOUT_MS = Math.max(1_000, Math.floor(Number(process.env.CHAINBASE_RPC_TIMEOUT_MS) || 5_000));
+/** For the whole reading: the scan that waits for it holds one of the few slots. */
+const CHAINBASE_BUDGET_MS = 20_000;
 
 export function getChainbaseRpcEndpoints(): string[] {
   const endpoints = getRpcEndpoints("BASE");
@@ -175,45 +177,42 @@ function loadClaimableConfig(): Record<string, { amount: number; projectId: numb
   return {};
 }
 
-async function rpcCall(to: string, data: string): Promise<string> {
-  let lastError: unknown = new Error("no BASE RPC endpoint configured");
-  for (const endpoint of getChainbaseRpcEndpoints()) {
-    try {
-      const r = await safeFetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
-        signal: AbortSignal.timeout(CHAINBASE_RPC_TIMEOUT_MS),
+async function rpcCall(to: string, data: string, budget?: AbortSignal): Promise<string> {
+  budget?.throwIfAborted();
+  const { value, errors } = await readAgreed(getChainbaseRpcEndpoints(), async (endpoint) => {
+    const r = await safeFetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
+      signal: AbortSignal.any([AbortSignal.timeout(CHAINBASE_RPC_TIMEOUT_MS), ...(budget ? [budget] : [])]),
       });
       if (!r.ok) throw new Error(`HTTP_${r.status}`);
       const j = (await readBoundedJson(r, 2 * 1024 * 1024)) as { error?: { message: string }; result?: string };
       if (j.error) throw new Error(j.error.message);
       if (!j.result || j.result === "0x") throw new Error("empty result");
       return j.result;
-    } catch (e) {
-      lastError = e;
-    }
-  }
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+  });
+  if (value === null) throw new Error(errors[0] ?? "no BASE RPC endpoint configured");
+  return value;
 }
 
-export async function getChainbaseLocked(address: string): Promise<number> {
+export async function getChainbaseLocked(address: string, budget?: AbortSignal): Promise<number> {
   const addr32 = encodeAddress(address);
-  const res = await rpcCall(STAKING_PROXY, SEL_GET_DELEGATION + addr32);
+  const res = await rpcCall(STAKING_PROXY, SEL_GET_DELEGATION + addr32, budget);
   return Number(BigInt(res)) / 1e18;
 }
 
-export async function getChainbaseDelegationLiquidityStatus(address: string, now = Math.floor(Date.now() / 1000)): Promise<ChainbaseLiquidityStatus> {
+export async function getChainbaseDelegationLiquidityStatus(address: string, now = Math.floor(Date.now() / 1000), budget?: AbortSignal): Promise<ChainbaseLiquidityStatus> {
   const addr32 = encodeAddress(address);
-  const balanceHex = await rpcCall(STAKING_PROXY, SEL_BALANCE_OF + addr32);
+  const balanceHex = await rpcCall(STAKING_PROXY, SEL_BALANCE_OF + addr32, budget);
   const nftCount = Number(BigInt(balanceHex));
   if (!Number.isFinite(nftCount) || nftCount < 0 || nftCount > MAX_DELEGATION_NFTS) return "lock";
   if (nftCount === 0) return "flex";
 
   for (let i = 0; i < nftCount; i++) {
-    const tokenIdHex = await rpcCall(STAKING_PROXY, SEL_TOKEN_OF_OWNER_BY_INDEX + addr32 + encodeUint256(i));
+    const tokenIdHex = await rpcCall(STAKING_PROXY, SEL_TOKEN_OF_OWNER_BY_INDEX + addr32 + encodeUint256(i), budget);
     const tokenId = BigInt(tokenIdHex);
-    const requestHex = await rpcCall(STAKING_PROXY, SEL_UNDELEGATE_REQUESTS + encodeUint256(tokenId));
+    const requestHex = await rpcCall(STAKING_PROXY, SEL_UNDELEGATE_REQUESTS + encodeUint256(tokenId), budget);
     const amount = decodeUint256At(requestHex, 0);
     const unlockTime = decodeUint256At(requestHex, 1);
     if (amount <= 0n || unlockTime > BigInt(now)) return "lock";
@@ -221,12 +220,13 @@ export async function getChainbaseDelegationLiquidityStatus(address: string, now
   return "flex";
 }
 
-export async function getChainbaseStaking(address: string): Promise<ChainbaseStaking> {
-  const locked = await getChainbaseLocked(address);
+export async function getChainbaseStaking(address: string, budgetMs = CHAINBASE_BUDGET_MS): Promise<ChainbaseStaking> {
+  const budget = AbortSignal.timeout(budgetMs);
+  const locked = await getChainbaseLocked(address, budget);
   let liquidityStatus: ChainbaseLiquidityStatus = locked > 0 ? "lock" : "flex";
   if (locked > 0) {
     try {
-      liquidityStatus = await getChainbaseDelegationLiquidityStatus(address);
+      liquidityStatus = await getChainbaseDelegationLiquidityStatus(address, undefined, budget);
     } catch {
       liquidityStatus = "lock";
     }

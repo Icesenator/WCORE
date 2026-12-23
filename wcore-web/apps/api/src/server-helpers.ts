@@ -193,6 +193,7 @@ const BENIGN_ERROR_PATTERNS: ReadonlyArray<RegExp> = [
   /decimals_unknown/i, // denom IBC/factory sans décimales connues — info metadata
   /\bprice: NO_PRICE$/i, // gap pricing token isolé — non destructif
   /explorer API No tokens found/i, // réponse valide de l'explorer
+  /^\[logs\] SKIPPED /, // blocs trop anciens pour être cherchés : dit, mais une relecture ne ferait pas mieux
 ];
 
 /**

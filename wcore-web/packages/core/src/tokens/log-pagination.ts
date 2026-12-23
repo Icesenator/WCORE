@@ -11,8 +11,10 @@ import { LOG_HEAD_MARGIN_BLOCKS } from "../rpc/endpoints.js";
  * couvert sans trou : la suite est reprise au scan suivant, jamais déclarée couverte.
  */
 
-/** Budget par direction (from/to) et par scan : 10 segments couvrent 10 000 blocs de 1 000. */
-export const LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION = 10;
+/** Budget par direction (from/to) et par scan, sauf `RPC.MAX_LOG_SCAN_BLOCKS`. */
+export const LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION = 40;
+/** Segment des chaînes sans limite connue. Plusieurs acceptent 5 000 blocs et en refusent 10 000. */
+const DEFAULT_LOG_CHUNK_BLOCKS = 5_000;
 
 export interface LogCoverage {
   fromBlock: number;
@@ -31,47 +33,57 @@ export interface LogCoverage {
   pendingFrom: number | null;
 }
 
-/** Segments inclusifs, contigus, sans doublon : [from..to] découpé en tranches de `size` blocs. */
+/** Segments inclusifs, contigus, sans doublon : [from..to] découpé en tranches de `size` blocs, la plus récente entière. */
 export function planLogChunks(fromBlock: number, toBlock: number, size: number): Array<[number, number]> {
   if (!Number.isInteger(size) || size <= 0) throw new Error(`invalid log chunk size: ${size}`);
   const chunks: Array<[number, number]> = [];
-  for (let start = fromBlock; start <= toBlock; start += size) {
-    chunks.push([start, Math.min(start + size - 1, toBlock)]);
-  }
-  return chunks;
+  for (let end = toBlock; end >= fromBlock; end -= size) chunks.push([Math.max(end - size + 1, fromBlock), end]);
+  return chunks.reverse();
 }
 
 /**
- * Pagination activée uniquement par `RPC.PAGINATE_LOGS === true` avec une plage valide : `RPC.MAX_LOG_RANGE`
- * (limite des nœuds de la chaîne, lue aussi par le GM) ou, sinon, `RPC.LOG_CHUNK_BLOCKS` (cette recherche seule).
+ * Découpage de la recherche, en blocs. `chunkSize` : `RPC.MAX_LOG_RANGE` (limite des nœuds de la chaîne, lue aussi
+ * par le GM), sinon `RPC.LOG_CHUNK_BLOCKS` (cette recherche seule). `maxBlocks` : jusqu'où une lecture peut remonter.
  */
-export function resolveLogPagination(chainKey: string): { paginate: boolean; chunkSize?: number } {
-  const chain = getChain(String(chainKey || "").trim().toUpperCase());
-  const range = chain?.RPC?.MAX_LOG_RANGE ?? chain?.RPC?.LOG_CHUNK_BLOCKS;
-  if (chain?.RPC?.PAGINATE_LOGS !== true) return { paginate: false };
-  if (typeof range !== "number" || !Number.isInteger(range) || range <= 0) return { paginate: false };
-  return { paginate: true, chunkSize: range };
+export function resolveLogPagination(chainKey: string): { chunkSize: number; maxBlocks: number } {
+  const rpc = getChain(String(chainKey || "").trim().toUpperCase())?.RPC;
+  const chunkSize = Number(rpc?.MAX_LOG_RANGE ?? rpc?.LOG_CHUNK_BLOCKS ?? DEFAULT_LOG_CHUNK_BLOCKS);
+  return { chunkSize, maxBlocks: Number(rpc?.MAX_LOG_SCAN_BLOCKS ?? LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION * chunkSize) };
+}
+
+/**
+ * Premier bloc à parcourir quand une lecture précédente a laissé un curseur : le suivant, même plus vieux que la
+ * fenêtre habituelle, sinon personne ne lirait les blocs entre les deux. Au-delà de `maxBlocks`, les plus anciens
+ * sont abandonnés : `skippedBlocks` les compte.
+ */
+export function resumeFromCursor(cursor: number, currentBlock: number, maxBlocks: number): { fromBlock: string; skippedBlocks: number } {
+  const from = Math.max(cursor + 1, currentBlock - maxBlocks + 1);
+  return { fromBlock: `0x${from.toString(16)}`, skippedBlocks: from - cursor - 1 };
 }
 
 /**
  * Prochaine valeur du curseur incrémental, ou undefined pour ne pas l'écrire (l'ancien reste).
- * - Chaîne non paginée, ou logs non parcourus : comportement historique (tête de fenêtre).
- * - Chaîne paginée : jamais au-delà du dernier bloc couvert sans trou, ni dans les derniers blocs de la
- *   fenêtre (LOG_HEAD_MARGIN_BLOCKS), jamais en arrière.
+ * - Logs non parcourus (explorateur suffisant) : tête de fenêtre.
+ * - Sinon jamais au-delà du dernier bloc couvert sans trou, ni dans les derniers blocs de la fenêtre
+ *   (LOG_HEAD_MARGIN_BLOCKS), jamais en arrière.
  */
 export function nextDiscoveryCursor(params: {
-  paginated: boolean;
   currentBlock: number;
   cachedLastBlock?: number;
   coverage?: LogCoverage;
 }): number | undefined {
-  const { paginated, currentBlock, cachedLastBlock, coverage } = params;
-  if (!paginated || !coverage) return currentBlock > 0 ? currentBlock : undefined;
+  const { currentBlock, cachedLastBlock, coverage } = params;
+  if (!coverage) return currentBlock > 0 ? currentBlock : undefined;
   if (coverage.completeThrough == null) return undefined;
   const target = Math.min(coverage.completeThrough, coverage.toBlock - LOG_HEAD_MARGIN_BLOCKS);
   if (target <= 0) return undefined;
   if (cachedLastBlock != null && target <= cachedLastBlock) return undefined;
   return target;
+}
+
+/** Dit par la lecture, sans la dégrader (API : liste bénigne) : la suivante ne pourra pas faire mieux. */
+export function formatSkippedBlocks(blocks: number): string {
+  return `[logs] SKIPPED ${blocks} blocks since the last reading: too old to be searched`;
 }
 
 export function formatPartialCoverageError(c: LogCoverage): string {

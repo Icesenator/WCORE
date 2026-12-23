@@ -33,6 +33,7 @@ const BENIGN_CHAIN_ERROR_PATTERNS: ReadonlyArray<RegExp> = [
   /decimals_unknown/i,
   /\bprice: NO_PRICE$/i,
   /explorer API No tokens found/i,
+  /^\[logs\] SKIPPED /,
 ];
 
 function isBenignChainError(message: string): boolean {

@@ -1,4 +1,4 @@
-import { mapLifiStep, type LifiStep } from "@wcore/core";
+import { mapLifiStep, readBoundedJson, type LifiStep } from "@wcore/core";
 import {
   isNativeToken,
   lower,
@@ -15,6 +15,7 @@ import type { AdapterDeps, PrepareOutcome, PrepareRequest, ProviderAdapter, Stat
 
 const API = "https://li.quest/v1";
 const MAX_ROUTES = 5;
+const MAX_ANSWER_BYTES = 32 * 1024 * 1024; // the token list of a large chain weighs several MB
 
 interface RawFee {
   name?: unknown;
@@ -59,7 +60,7 @@ function toRoute(route: LifiRoute): BridgeRoute | null {
 }
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
-const digits = (value: unknown): value is string => typeof value === "string" && /^\d+$/.test(value);
+const digits = (value: unknown): value is string => typeof value === "string" && /^\d{1,78}$/.test(value);
 const hexToDecimal = (value: unknown): string | null => (typeof value === "string" && /^0x[0-9a-fA-F]*$/.test(value) ? (value === "0x" ? "0" : BigInt(value).toString()) : null);
 
 interface QuoteToken {
@@ -162,7 +163,7 @@ export function createLifiAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdapt
   async function getJson(path: string, signal: AbortSignal): Promise<Record<string, unknown>> {
     const res = await fetch(`${API}${path}`, { headers: auth, signal });
     if (!res.ok) throw new Error(`LI.FI HTTP ${res.status}`);
-    return (await res.json()) as Record<string, unknown>;
+    return (await readBoundedJson(res, MAX_ANSWER_BYTES)) as Record<string, unknown>;
   }
 
   return {
@@ -198,7 +199,7 @@ export function createLifiAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdapt
         });
         if (res.status === 429) return result("quota");
         if (!res.ok) return result("unavailable");
-        const body = (await res.json()) as { routes?: unknown };
+        const body = (await readBoundedJson(res, MAX_ANSWER_BYTES)) as { routes?: unknown };
         if (!Array.isArray(body.routes)) return result("unavailable");
         if (body.routes.length === 0) return result("no_route");
         const offered = (body.routes as LifiRoute[]).filter(singleStep);
@@ -232,7 +233,7 @@ export function createLifiAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdapt
         if (res.status === 429) return { status: "quota" };
         if (res.status === 404) return { status: "no_route" };
         if (!res.ok) return { status: "unavailable" };
-        const prepared = toPrepared((await res.json()) as Record<string, unknown>, req, Date.now());
+        const prepared = toPrepared((await readBoundedJson(res, MAX_ANSWER_BYTES)) as Record<string, unknown>, req, Date.now());
         return prepared ? { status: "ok", prepared } : { status: "unavailable" };
       } catch {
         // The error is dropped on purpose: it may carry request headers.
@@ -245,7 +246,7 @@ export function createLifiAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdapt
         const params = new URLSearchParams({ txHash: req.txHash, fromChain: String(req.fromChainId), toChain: String(req.toChainId) });
         const res = await fetch(`${API}/status?${params}`, { headers: auth, signal });
         if (!res.ok) return { state: "unknown", destTxHash: null };
-        return toStatus((await res.json()) as Record<string, unknown>, req);
+        return toStatus((await readBoundedJson(res, MAX_ANSWER_BYTES)) as Record<string, unknown>, req);
       } catch {
         return { state: "unknown", destTxHash: null };
       }

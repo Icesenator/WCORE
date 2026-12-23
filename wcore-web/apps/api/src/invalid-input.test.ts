@@ -45,11 +45,12 @@ describe("invalid input answers 400, not 500", () => {
     assert.equal((JSON.parse(res.payload) as { code?: string }).code, "FST_ERR_CTP_INVALID_JSON_BODY");
   });
 
-  test("a route error keeps its status, message and headers (429, 500)", async () => {
+  test("a route error keeps its status and headers; past 500 its message stays in the logs", async () => {
     for (const status of [429, 500]) {
       const res = await app.inject({ method: "GET", url: `/__test/error/${status}` });
       assert.equal(res.statusCode, status);
-      assert.equal((JSON.parse(res.payload) as { message?: string }).message, "test-failure");
+      if (status === 429) assert.equal((JSON.parse(res.payload) as { message?: string }).message, "test-failure");
+      else assert.deepEqual(JSON.parse(res.payload), { error: "internal_error" });
       assert.equal(res.headers["retry-after"], "7");
     }
   });

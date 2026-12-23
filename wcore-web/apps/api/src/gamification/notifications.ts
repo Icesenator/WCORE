@@ -3,6 +3,11 @@ import type { PrismaClient } from "@wcore/db";
 import { randomBytes } from "node:crypto";
 
 // Scan notifications are client-side toasts now — never persist them.
+/** A stream costs two timers and a read per minute. Past its time the page goes on by asking, with its session checked again. */
+export const MAX_STREAMS_PER_USER = 5;
+const MAX_STREAMS = 1_000;
+export const MAX_STREAM_MS = 15 * 60_000;
+
 const EXCLUDED_NOTIFICATION_TYPES = ["scan_done", "scan_degraded"];
 
 export async function registerNotificationRoutes(
@@ -10,6 +15,8 @@ export async function registerNotificationRoutes(
   prisma: PrismaClient,
 ) {
   const _streamTokens = new Map<string, { userId: string; address: string; expiresAt: number }>();
+
+  const openStreams = new Map<string, number>();
 
   // Cleanup expired stream tokens every 60s
   setInterval(() => {
@@ -73,6 +80,11 @@ export async function registerNotificationRoutes(
       user = { id: streamEntry.userId, address: streamEntry.address };
     } else return reply.code(401).send({ error: "not_authenticated" });
 
+    const mine = openStreams.get(user.id) ?? 0;
+    const all = [...openStreams.values()].reduce((sum, n) => sum + n, 0);
+    if (mine >= MAX_STREAMS_PER_USER || all >= MAX_STREAMS) return reply.code(429).send({ error: "too_many_streams" });
+    openStreams.set(user.id, mine + 1);
+
     const sendSnapshot = async () => {
       const [notifications, unreadCount] = await Promise.all([
         prisma.notification.findMany({
@@ -94,7 +106,15 @@ export async function registerNotificationRoutes(
 
     // Registered before the first await: a client that leaves during the snapshot must stop the timers too.
     const timers: Array<ReturnType<typeof setInterval>> = [];
-    reply.raw.on("close", () => timers.forEach((timer) => clearInterval(timer)));
+    const end = setTimeout(() => reply.raw.end(), MAX_STREAM_MS);
+    end.unref();
+    reply.raw.on("close", () => {
+      clearTimeout(end);
+      timers.forEach((timer) => clearInterval(timer));
+      const left = (openStreams.get(user.id) ?? 1) - 1;
+      if (left > 0) openStreams.set(user.id, left);
+      else openStreams.delete(user.id);
+    });
 
     await sendSnapshot();
     if (reply.raw.destroyed) return reply;

@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@wcore/core";
 import {
   isNativeToken,
   lower,
@@ -16,6 +17,7 @@ import { toBridgeTokens } from "./tokens.js";
 import type { AdapterDeps, PrepareOutcome, PrepareRequest, ProviderAdapter, StatusRequest } from "./types.js";
 
 const API = "https://api.relay.link";
+const MAX_ANSWER_BYTES = 32 * 1024 * 1024;
 /** `quote/v3` requires a user: a neutral one with `indicativeQuote`, never a visitor's address. */
 export const RELAY_INDICATIVE_USER = "0x1111111111111111111111111111111111111111";
 /** https://docs.relay.link/references/api/api_core_concepts/handling-errors.md */
@@ -32,7 +34,7 @@ interface RelayQuote {
   details?: { timeEstimate?: unknown; currencyOut?: { amount?: unknown; minimumAmount?: unknown } };
 }
 
-const positiveRaw = (value: unknown): value is string => typeof value === "string" && /^\d+$/.test(value) && BigInt(value) > 0n;
+const positiveRaw = (value: unknown): value is string => typeof value === "string" && /^\d{1,78}$/.test(value) && BigInt(value) > 0n;
 
 function usd(value: unknown): number | null {
   const n = typeof value === "string" && value.trim() !== "" ? Number(value) : NaN;
@@ -91,7 +93,7 @@ interface RelayPrepared extends RelayQuote {
 function toStep(raw: RelayStep): PreparedStep {
   const data = raw.data ?? raw.items?.[0]?.data;
   const chainId = Number(data?.chainId);
-  const ok = data && typeof data.to === "string" && typeof data.data === "string" && typeof data.value === "string" && /^\d+$/.test(data.value) && Number.isInteger(chainId);
+  const ok = data && typeof data.to === "string" && typeof data.data === "string" && typeof data.value === "string" && /^\d{1,78}$/.test(data.value) && Number.isInteger(chainId);
   const address = raw.depositAddress;
   return {
     id: typeof raw.id === "string" ? raw.id : "",
@@ -106,7 +108,7 @@ function toStep(raw: RelayStep): PreparedStep {
 function nativePrice(gas: RelayPrepared["originGas"]): { price: number | null; decimals: number } {
   const decimals = typeof gas?.currency?.decimals === "number" ? gas.currency.decimals : 18;
   const usdValue = usd(gas?.amountUsd);
-  if (!gas || usdValue === null || usdValue <= 0 || !isNativeToken(String(gas.currency?.address ?? "")) || typeof gas.amount !== "string" || !/^\d+$/.test(gas.amount)) return { price: null, decimals };
+  if (!gas || usdValue === null || usdValue <= 0 || !isNativeToken(String(gas.currency?.address ?? "")) || typeof gas.amount !== "string" || !/^\d{1,78}$/.test(gas.amount)) return { price: null, decimals };
   const coins = Number(gas.amount) / 10 ** decimals;
   return { price: coins > 0 ? usdValue / coins : null, decimals };
 }
@@ -206,7 +208,7 @@ export function createRelayAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdap
       signal,
     });
     if (!res.ok) throw new Error(`Relay HTTP ${res.status}`);
-    return res.json();
+    return readBoundedJson(res, MAX_ANSWER_BYTES);
   }
 
   return {
@@ -245,10 +247,10 @@ export function createRelayAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdap
         });
         if (res.status === 429) return result("quota");
         if (!res.ok) {
-          const { errorCode } = (await res.json()) as { errorCode?: string };
+          const { errorCode } = (await readBoundedJson(res, MAX_ANSWER_BYTES)) as { errorCode?: string };
           return result((RELAY_NO_ROUTE_CODES as readonly string[]).includes(errorCode ?? "") ? "no_route" : "unavailable");
         }
-        const route = toRoute((await res.json()) as RelayQuote);
+        const route = toRoute((await readBoundedJson(res, MAX_ANSWER_BYTES)) as RelayQuote);
         return route ? result("ok", [route]) : result("unavailable");
       } catch {
         // The error is dropped on purpose: it may carry request headers.
@@ -281,10 +283,10 @@ export function createRelayAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdap
         });
         if (res.status === 429) return { status: "quota" };
         if (!res.ok) {
-          const { errorCode } = (await res.json()) as { errorCode?: string };
+          const { errorCode } = (await readBoundedJson(res, MAX_ANSWER_BYTES)) as { errorCode?: string };
           return { status: (RELAY_NO_ROUTE_CODES as readonly string[]).includes(errorCode ?? "") ? "no_route" : "unavailable" };
         }
-        const prepared = toPrepared((await res.json()) as RelayPrepared, req, Date.now());
+        const prepared = toPrepared((await readBoundedJson(res, MAX_ANSWER_BYTES)) as RelayPrepared, req, Date.now());
         return prepared ? { status: "ok", prepared } : { status: "unavailable" };
       } catch {
         // The error is dropped on purpose: it may carry request headers.
@@ -297,7 +299,7 @@ export function createRelayAdapter({ fetch, apiKey }: AdapterDeps): ProviderAdap
         // `requestId` is the order id the deposit committed to (see `toPrepared`).
         const res = await fetch(`${API}/requests/v2?orderId=${encodeURIComponent(req.requestId)}`, { headers: auth, signal });
         if (!res.ok) return { state: "unknown", destTxHash: null };
-        return toOrderStatus((await res.json()) as { requests?: unknown });
+        return toOrderStatus((await readBoundedJson(res, MAX_ANSWER_BYTES)) as { requests?: unknown });
       } catch {
         return { state: "unknown", destTxHash: null };
       }

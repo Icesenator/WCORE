@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@wcore/core";
 import type { PrismaClient } from "@wcore/db";
 import { canonicalChainKey } from "@wcore/shared";
 import { safeFetch } from "../lib/safe-http.js";
@@ -70,7 +71,7 @@ async function tryGetLogs(
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok) continue;
-      const data = await res.json() as { result?: GmLog[]; error?: { message?: string } };
+      const data = await readBoundedJson(res, 32 * 1024 * 1024) as { result?: GmLog[]; error?: { message?: string } };
       return data; // return even if it has an error (caller inspects)
     } catch { /* try next RPC */ }
   }

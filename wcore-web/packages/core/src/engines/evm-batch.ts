@@ -3,7 +3,6 @@ import { EvmRpc, RpcDispatcher, multicall, type MulticallCall, type MulticallRes
 import { getLogScanEndpoints, getRpcEndpoints, getVerifiedEvmRpcEndpoints } from "../rpc/endpoints.js";
 import {
   decodeUint256,
-  decodeUint256FirstWord,
   discoverTokensByTransferLogs,
   discoverTokensForWallet,
   discoverTokensFromExplorer,
@@ -410,10 +409,14 @@ export async function getEvmWalletsAssets(
     }
   }
   if (opts.customTokens?.length) {
+    // The map is keyed by contract AND balance function: a contract it holds must not be counted again.
+    const known = new Set([...activeTokenMap.values()].filter((t) => t.balanceSelector || (t.symbol && t.name)).map((t) => t.contract.toLowerCase()));
     for (const c of opts.customTokens) {
       const contract = c.toLowerCase();
       if (excludedContracts.has(contract)) continue;
-      const existing = activeTokenMap.get(contract);
+      if (known.has(contract)) continue; // already read
+      const variant = tokenVariantKey({ contract });
+      const existing = activeTokenMap.get(variant);
       if (!existing || !existing.symbol || !existing.name) {
         const meta = await getErc20Metadata({
           contract,
@@ -425,9 +428,9 @@ export async function getEvmWalletsAssets(
           tokenDecimals: chain.RPC?.TOKEN_DECIMALS,
         });
         if (meta.token) {
-          activeTokenMap.set(contract, meta.token);
+          activeTokenMap.set(variant, meta.token);
         } else if (!existing) {
-          activeTokenMap.set(contract, { contract, symbol: "", name: "", decimals: 18 });
+          activeTokenMap.set(variant, { contract, symbol: "", name: "", decimals: 18 });
         }
       }
     }
@@ -530,7 +533,7 @@ export async function getEvmWalletsAssets(
         let readByMulticall = false;
         if (result?.success && result.returnData && isAbiWord(result.returnData)) {
           try {
-            raw = token.balanceSelector ? decodeUint256FirstWord(result.returnData) : decodeUint256(result.returnData);
+            raw = decodeUint256(result.returnData);
             readByMulticall = true;
           } catch { /* decode failed ÔÇö fall through */ }
         }

@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@wcore/core";
 import type { PrismaClient } from "@wcore/db";
 import { canonicalChainKey, getFactory } from "@wcore/shared";
 import { safeFetch } from "../lib/safe-http.js";
@@ -82,7 +83,7 @@ export function createGmHelpers(deps: GmHelpersDeps) {
           signal: AbortSignal.timeout(8000),
         });
         if (!res.ok) continue;
-        return await res.json() as T;
+        return await readBoundedJson(res, 32 * 1024 * 1024) as T;
       } catch { /* try next */ }
     }
     return null;

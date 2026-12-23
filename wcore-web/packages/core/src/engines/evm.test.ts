@@ -1719,6 +1719,62 @@ test("getEvmWalletsAssets: custom tokens added to results even when discovery is
   assert.equal(customToken!.valueEur, 42);
 });
 
+for (const found of [{}, { balanceSelector: "0x70a08231" }]) test(`getEvmWalletsAssets: a custom token the wallet search already found is counted once ${JSON.stringify(found)}`, async () => {
+  // No cached tokens, but customTokens are provided ÔåÆ they go into activeTokenMap
+  // Discovery mock returns empty, but custom token should still appear in results
+  const CUSTOM = "0x9999999999999999999999999999999999999999";
+  const store = new Map<string, unknown>();
+  const cache = makeCacheStore(store);
+
+  const dispatcher = mockDispatcherWithAttempts([
+    { endpoint: "https://rpc-1.example", ok: true },
+    { endpoint: "https://rpc-2.example", ok: true },
+  ]);
+  const rpc = {
+    async blockNumber(): Promise<number> { return 20_000_000; },
+    async getBalance(): Promise<bigint> { return 0n; },
+    async getLogs(): Promise<any[]> { return []; },
+    // Multicall3 returns 0 balance for the custom token ÔåÆ falls through to ethCall
+    async call(): Promise<string> { return "0x"; },
+    // Per-token ethCall returns 1 token balance for the custom contract
+    async ethCall(_endpoint: string, to: string, data = ""): Promise<string> {
+      if (to.toLowerCase() === CUSTOM.toLowerCase()) {
+        if (data.startsWith("0x95d89b41")) return encodeAbiString("MOCK");
+        if (data.startsWith("0x06fdde03")) return encodeAbiString("Mock Token");
+        if (data.startsWith("0x313ce567")) return "0x" + 18n.toString(16).padStart(64, "0");
+        return "0x" + 1_000_000_000_000_000_000n.toString(16).padStart(64, "0");
+      }
+      return "0x";
+    },
+    async batch(): Promise<any[]> { return []; },
+  };
+
+  const sources: PricingSourceSet = {
+    defillama: { getTokenPriceUsd: async () => 42, getNativePriceUsd: async () => null },
+    dexscreener: { getTokenPriceUsd: async () => null },
+    geckoterminal: { getTokenPriceUsd: async () => null },
+    coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null },
+    jupiter: { getTokenPriceUsd: async () => null },
+    onchainV3: { getTokenPriceUsd: async () => null },
+  };
+
+  const result = await getEvmWalletsAssets([WALLET_A], "base", {
+    cache,
+    dispatcher: dispatcher as never,
+    rpc: rpc as never,
+    customTokens: [CUSTOM],
+    tokenDiscovery: { discoverTokensForWallet: async () => [{ contract: CUSTOM, symbol: "MOCK", name: "Mock Token", decimals: 18, ...found }] } as never,
+    sources,
+    sharedPriceCache: new MemoryPricingCache(), // fresh cache ÔÇö isolate from other tests
+    fxRate: 1,
+  });
+
+  assert.equal(result.wallets.length, 1);
+  const wallet = result.wallets[0]!;
+  assert.equal(wallet.assets.tokens.filter((t) => t.contract.toLowerCase() === CUSTOM).length, 1);
+  assert.equal(wallet.assets.totalValueEur, 42);
+});
+
 test("normalizeBalanceSelectorExtraArgs upgrades cached address args to ABI words", () => {
   assert.deepEqual(
     normalizeBalanceSelectorExtraArgs(["0x87eee96d50fb761ad85b1c982d28a042169d61b1"]),

@@ -94,3 +94,8 @@ test("decodeStringResult keeps control characters out of a token's name", () => 
   const word = (n: number) => n.toString(16).padStart(64, "0");
   assert.equal(decodeStringResult("0x" + word(32) + word(text.length / 2) + text.padEnd(64, "0")), "USDC");
 });
+
+test("a balance is the first word of the answer, whatever follows it", () => {
+  assert.equal(decodeUint256("0x" + "0".repeat(63) + "7" + "f".repeat(640)), 7n);
+  assert.equal(decodeUint256("0x"), 0n);
+});

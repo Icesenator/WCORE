@@ -130,11 +130,14 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
       return batch.prices.then((prices) => prices[id]);
     };
   };
+  // A coin without a price is not asked again for a minute; when a provider did not answer, nothing is known and the next request asks.
+  const noPrice = new Map<string, { until: number; answer: { price: null; unanswered: boolean } }>();
   const llamaPrice = batchPrices(async (ids) => {
     const res = await fetch(`https://coins.llama.fi/prices/current/${ids}?searchWidth=4h`, { signal: AbortSignal.timeout(5000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json() as { coins?: Record<string, { price: number }> };
-    return Object.fromEntries(Object.entries(data.coins ?? {}).map(([id, coin]) => [id, coin.price]));
+    const data = await res.json() as { coins?: Record<string, { price: number; confidence?: number }> };
+    // Same rule as the scan's own reader: an uncertain price is no price.
+    return Object.fromEntries(Object.entries(data.coins ?? {}).filter(([, coin]) => (coin.confidence ?? 1) >= 0.6).map(([id, coin]) => [id, coin.price]));
   });
   const geckoPrice = batchPrices(async (ids) => {
     const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd&include_last_updated_at=true`, { signal: AbortSignal.timeout(5000) });
@@ -184,22 +187,27 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
       if (llamaId) {
         try {
           const price = await llamaPrice(llamaId);
-          if (price) return persist(price, "defillama");
+          // The GM tip is worth $0.05 at this price: one that falls to a fifth in a day needs the second source to say so.
+          if (price && price > 0 && Number.isFinite(price) && !(cached?.price && price * 5 < cached.price)) return persist(price, "defillama");
         } catch (e) { unanswered = true; console.error("native price defillama error:", (e as Error).message); }
       }
       if (geckoId) {
         try {
           const price = await geckoPrice(geckoId);
-          if (price) return persist(price, "coingecko");
+          if (price && price > 0 && Number.isFinite(price)) return persist(price, "coingecko");
         } catch (e) { unanswered = true; console.error("native price coingecko error:", (e as Error).message); }
       }
       return { price: null, unanswered };
     };
     let lastPriceMaxAge = LAST_PRICE_TTL_MS;
     if (cfg) {
-      let pending = nativePriceInFlight.get(chainKey);
+      const known = noPrice.get(chainKey);
+      let pending = known && known.until > Date.now() ? Promise.resolve<RefreshedPrice>(known.answer) : nativePriceInFlight.get(chainKey);
       if (!pending) {
-        pending = refresh().finally(() => nativePriceInFlight.delete(chainKey));
+        pending = refresh().then((answer) => {
+          if (cfg && answer.price === null && !answer.unanswered) noPrice.set(chainKey, { until: Date.now() + 60_000, answer });
+          return answer;
+        }).finally(() => nativePriceInFlight.delete(chainKey));
         nativePriceInFlight.set(chainKey, pending);
       }
       const fresh = await pending;

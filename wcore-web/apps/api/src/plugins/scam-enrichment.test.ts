@@ -2,7 +2,8 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { Prisma } from "@wcore/db";
-import { createScamEnrichmentLoader, isScamEnrichmentEnabled } from "./scam-enrichment.js";
+import { createServer } from "node:http";
+import { createRpcBytecodeFetcher, createScamEnrichmentLoader, isScamEnrichmentEnabled } from "./scam-enrichment.js";
 
 type Row = { chainId: number; address: string; verdict: string; source: string; payload: unknown; updatedAt: Date };
 
@@ -444,4 +445,15 @@ test("GT outage cannot cache a clean miss for 24h on a supported chain", async (
       assert.equal(upserts.length, 0);
     } finally { globalThis.fetch = original; }
   }
+});
+
+test("bytecode is never asked of an internal address", async () => {
+  let asked = 0;
+  const server = createServer((_req, res) => { asked++; res.end(JSON.stringify({ result: "0x6001" })); });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  try {
+    assert.equal(await createRpcBytecodeFetcher(() => [`http://127.0.0.1:${port}`])(1, ADDR), null);
+    assert.equal(asked, 0);
+  } finally { server.close(); }
 });

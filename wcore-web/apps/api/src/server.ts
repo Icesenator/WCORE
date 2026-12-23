@@ -5,7 +5,7 @@ import cookie from "@fastify/cookie";
 import compress from "@fastify/compress";
 import { pathToFileURL } from "node:url";
 import { PrismaClient } from "@wcore/db";
-import { CORE_VERSION, chainList, isChainDisabled, createCacheStore, isAtomicCacheStore, MemoryCacheStore, CircuitBreaker, loadChainlist, metrics, sendAlert, warmDynamicRpcEndpoints } from "@wcore/core";
+import { CORE_VERSION, readBoundedText, chainList, isChainDisabled, createCacheStore, isAtomicCacheStore, MemoryCacheStore, CircuitBreaker, loadChainlist, metrics, sendAlert, warmDynamicRpcEndpoints } from "@wcore/core";
 import { BUILD_INFO_PATH, GM_FACTORIES, resolveBuildIdentity } from "@wcore/shared";
 import { readFileSync } from "node:fs";
 
@@ -88,11 +88,14 @@ const app = Fastify({
 
 // Audit of 11/11, A9: routes validate with Schema.parse(), which throws on bad input. Fastify
 // answered those with a 500 that also echoed the schema's error details. A validation error is
-// the caller's mistake: 400, with no detail. Every other error goes on to Fastify's own handler,
-// unchanged. Set before any route is registered, since a route keeps the handler it was built with.
-app.setErrorHandler((error, _req, reply) => {
+// the caller's mistake: 400, with no detail. An error of ours (500 and above) goes to the logs, and
+// only its status to the caller. Every other error goes on to Fastify's own handler, unchanged. Set before any route is registered, since a route keeps the handler it was built with.
+app.setErrorHandler((error, req, reply) => {
   if (isValidationError(error)) return reply.code(400).send({ error: "invalid_request" });
-  throw error;
+  const status = (error as { statusCode?: number }).statusCode ?? 500;
+  if (status < 500) throw error;
+  req.log.error({ err: error }, "request failed");
+  return reply.code(status).send({ error: "internal_error" });
 });
 
 const trustProxyWarning = trustProxyStartupWarning(apiConfig.server.trustProxy, apiConfig.runtime.isProduction);
@@ -385,7 +388,7 @@ const sentinelDeps: SentinelDeps = {
   intervalMs: 6 * 3600 * 1000,
   fetchText: async (url: string) => {
     const res = await safeFetch(url, { signal: AbortSignal.timeout(10_000), headers: { "user-agent": "wcore-chain-sentinel/1" } });
-    const text = (await res.text()).slice(0, 2_000_000);
+    const text = await readBoundedText(res, 2_000_000, { truncate: true });
     return { status: res.status, text };
   },
 };

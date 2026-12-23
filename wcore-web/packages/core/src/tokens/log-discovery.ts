@@ -96,7 +96,7 @@ export async function discoverTokensByTransferLogs(params: TransferLogDiscoveryP
   // Pagination bornée : jamais un segment plus large que ce que le nœud accepte.
   const chunkSize = paginate ? Math.min(params.maxBlockRange!, baseChunkSize) : baseChunkSize;
   // If block range is numeric and large, chunk it to avoid RPC rejection.
-  const shouldChunk = paginate || (numeric && toNum - fromNum > chunkSize);
+  const shouldChunk = paginate || (numeric && toNum - fromNum >= chunkSize);
   // Segments inclusifs et contigus : l'ancienne boucle `chunkFrom < toNum` sautait toBlock
   // quand l'écart était un multiple exact de la taille de segment.
   const plan = shouldChunk ? planLogChunks(fromNum, toNum, chunkSize) : [];

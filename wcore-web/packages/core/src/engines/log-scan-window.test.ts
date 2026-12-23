@@ -34,3 +34,12 @@ test("Elysium (Kinetiq) declares a floor that covers more than a day of blocks",
   assert.ok(floor >= 176_000, `floor ${floor}`);
   assert.equal(chain.RPC?.MAX_LOG_RANGE, undefined, "the RPC served the whole chain in one eth_getLogs call: no cap");
 });
+
+test("fast chains paginated since 2026-12-23 declare a floor that covers the time between two Ledger scans", () => {
+  // Seconds per block measured that day; scans run up to 140 minutes apart.
+  for (const [key, seconds] of [["SHIDO_NETWORK", 0.92], ["UNICHAIN", 1], ["LIGHTLINK", 0.5]] as const) {
+    const chain = getChain(key);
+    assert.ok(chain, key);
+    assert.ok(effectiveLogScanWindow(chain, 5_000) * seconds >= 140 * 60, key);
+  }
+});

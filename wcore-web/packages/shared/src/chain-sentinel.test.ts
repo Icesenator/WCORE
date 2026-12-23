@@ -210,34 +210,22 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(b.code).toBe("RECOVERY_WINDOW_OPEN");
     expect(b.severity).toBe("P0");
   });
-  it("Zilliqa : sortie des contrats avant le 17/12, gel au hard fork du 18/12, reclamation sur Ethereum seulement prevue", () => {
+  it("Zilliqa : gelee au hard fork du 18/12 a 19:40:52 UTC, reclamation sur Ethereum seulement prevue", () => {
     const r = get("zilliqa_evm");
     expect(r.chainId).toBe(32769);
+    expect(r.status).toBe("RETIRED");
     expect(r.recoveryAfterShutdown).toBe("PLANNED");
-    // Page de migration relue le 09/12 : deux echeances, toutes deux liees a des dates « expected » (bloc 42 940 800).
-    expect(r.deadlines.map((d) => d.kind)).toEqual(["WITHDRAW_LAST", "NETWORK_SHUTDOWN"]);
-    expect(r.deadlines.every((d) => d.approximate === true)).toBe(true);
-    const now = Date.parse("2026-12-09T06:00:00Z");
-    const a = evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: now - H })], now)!;
-    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
-    expect(a.deadlineKind).toBe("WITHDRAW_LAST");
-    expect(a.deadlineApproximate).toBe(true);
-    expect(a.actionByMs).toBe(Date.parse("2026-12-17T23:59:59Z"));
-    expect(a.officialSourceUrls).toEqual(["https://www.zilliqa.com/migration.html"]);
-    // La fenetre de sortie inclut le 17/12 : toute la journee reste une « action requise », jamais une recuperation.
-    const lastDay = Date.parse("2026-12-17T20:00:00Z");
-    expect(evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: lastDay - H })], lastDay)!.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
-    // Bornes exactes (le moteur tient l'instant de l'echeance pour passe) : 23:59:58Z le 17/12 encore « action requise »,
-    // gel prudent retenu a 00:00Z le 18/12.
-    const lastSecond = Date.parse("2026-12-17T23:59:58Z");
-    expect(evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: lastSecond - H })], lastSecond)!.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
-    const freeze = Date.parse("2026-12-18T00:00:00Z");
-    expect(evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: freeze - H })], freeze)!.code).toBe("RECOVERY_PLANNED");
-    // Apres le gel, la reclamation n'est qu'annoncee (vers le 4 janvier 2027) : jamais presentee comme ouverte.
-    const after = Date.parse("2026-12-19T00:00:00Z");
-    const b = evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: after - H })], after)!;
+    const freeze = Date.parse("2026-12-18T19:40:52Z");
+    expect(r.deadlines.map((d) => [d.kind, Date.parse(d.at), d.approximate === true])).toEqual([["WITHDRAW_LAST", freeze, false], ["NETWORK_SHUTDOWN", freeze, false]]);
+    // Une fois le reseau gele, la note ne demande plus aucun geste sur Zilliqa et renvoie les contrats a une demande au cas par cas.
+    expect(r.recoveryNote).not.toMatch(/au plus tard le 17\/12/);
+    expect(r.recoveryNote).toMatch(/4 janvier 2027/);
+    expect(r.recoveryNoteEn).toMatch(/case by case/);
+    const at = (t: number) => evaluateChain(r, [native({ asset: "ZIL", balanceObservedAt: t - H })], t)!;
+    expect(at(freeze - 1000).code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    const b = at(freeze);
     expect(b.code).toBe("RECOVERY_PLANNED");
-    expect(b.deadlineKind).toBe("NETWORK_SHUTDOWN");
+    expect(b.officialSourceUrls).toEqual(["https://www.zilliqa.com/migration.html"]);
   });
   it("Neon EVM : dernier retrait avant le 31/12/2026, aucune date d arret du reseau publiee", () => {
     const r = get("neon");
@@ -314,12 +302,13 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(r.deadlines.map((d) => d.kind)).toEqual(["BRIDGE_WITHDRAW_LAST", "NETWORK_SHUTDOWN"]);
     expect(r.deadlines.every((d) => d.approximate === true && d.at === "2026-07-31T00:00:00Z")).toBe(true);
     expect(r.recoveryAfterShutdown).toBe("UNKNOWN");
-    expect(Object.values(r.sources).map((s) => s.url)).toEqual(["https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network"]);
+    // La page d'aide d'origine a ete remplacee (09/12/2026) : le formulaire pour les fonds restes est sur le site officiel.
+    expect(Object.values(r.sources).map((s) => s.url)).toEqual(["https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network", "https://zero.network/"]);
     expect(Object.values(r.sources).every((s) => s.official === true && !!s.publisherEn)).toBe(true);
     expect(r.recoveryNoteEn).toBeTruthy();
     const a = evaluateChain(r, pos("ETH"), NOW)!;
     expect(a.severity).toBe("P0");
-    expect(a.officialSourceUrls).toEqual(["https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network"]);
+    expect(a.officialSourceUrls).toContain("https://zero.network/");
   });
   it("Dogechain, Step Network, ShimmerEVM, HYCHAIN : RETIRED, recuperation UNKNOWN, une source officielle relue chacune", () => {
     const expected: Record<string, { chainId: number; kinds: string[]; url: string }> = {

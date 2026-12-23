@@ -36,6 +36,7 @@ const READ_20261125 = "2026-11-25T05:50:00Z";
 const READ_20261220 = "2026-12-20T13:45:00Z"; // Abstract : hub relu en mode limite
 const READ_20261223 = "2026-12-23T03:50:00Z"; // BOB et Stride
 const READ_GRAVITY = "2026-12-23T05:45:00Z"; // portail de reclamation ouvert
+const READ_ZILLIQA = "2026-12-23T06:45:00Z"; // reseau gele, reclamation pas encore ouverte
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
   // Sophon : guide de retrait retire le 08/12/2026, l'arret du reseau est effectif (fiche RETIRED, RPC et explorateur sans DNS) :
@@ -132,6 +133,32 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
       blog: { url: "https://lisk.com/blog/posts/lisk-chain-has-closed", publisher: "Lisk (blog officiel)", publisherEn: "Lisk (official blog)", official: true, retrievedAt: READ_20261125 },
     },
     verifiedAt: READ_20261125,
+  },
+
+  zilliqa_evm: {
+    appliesWhen: "PLANNED",
+    links: [
+      { sourceId: "migration", labelFr: "Page officielle de la migration (zilliqa.com)", labelEn: "Official migration page (zilliqa.com)" },
+    ],
+    opensAt: { at: "2027-01-04T00:00:00Z", approximate: true, sourceIds: ["migration"] },
+    steps: [
+      { fr: "D'ici là, rien à faire : le portail de réclamation n'est pas ouvert, et la page demande d'ignorer tout lien ou message qui propose déjà de réclamer.", en: "Until then, nothing to do: the claim portal is not open, and the page asks to ignore any link or message already offering a claim.", sourceIds: ["migration"] },
+      { fr: "À l'ouverture, avec un portefeuille EVM (MetaMask, Rabby, Ledger) : se connecter au portail indiqué par la page officielle et signer la réclamation. Les ZIL n'arriveraient pas d'eux-mêmes.", en: "Once open, with an EVM wallet (MetaMask, Rabby, Ledger): connect to the portal given on the official page and sign the claim. The ZIL would not arrive by themselves.", sourceIds: ["migration"] },
+      { fr: "Avec un ancien portefeuille Zilliqa (Zillet, Bearby, Ledger) : prouver la propriété avec la nouvelle version de l'application ZKP officielle, sur son propre appareil ; elle doit paraître à l'ouverture.", en: "With a legacy Zilliqa wallet (Zillet, Bearby, Ledger): prove ownership with the new version of the official ZKP app, on your own device; it is due when claims open.", sourceIds: ["migration"] },
+    ],
+    eligibility: [
+      { fr: "Repris un pour un : ZIL d'un portefeuille ordinaire, ZIL en staking et retraits en attente. Pour des ZIL sur une plateforme d'échange, c'est elle qui réclame.", en: "Recorded one to one: ZIL in a regular wallet, staked ZIL and pending withdrawals. For ZIL on an exchange, the exchange claims.", sourceIds: ["migration"] },
+      { fr: "Non repris : les ZIL laissés dans un contrat (Safe, PlunderSwap, WZIL). La récupération se ferait au cas par cas, à demander par les canaux officiels après l'ouverture.", en: "Not recorded: ZIL left in a contract (Safe, PlunderSwap, WZIL). It could only be recovered case by case, on request through the official channels after claims open.", sourceIds: ["migration"] },
+    ],
+    feesAndRisks: [
+      { fr: "À partir de 1 000 ZIL, le portail paierait les frais Ethereum pendant une première période ; en dessous, ou après, il faudrait un peu d'ETH.", en: "From 1,000 ZIL, the portal would pay the Ethereum fees for an initial period; below that, or later, a little ETH would be needed.", sourceIds: ["migration"] },
+      { fr: "Aucune date limite n'est annoncée ; l'ouverture peut bouger de quelques jours.", en: "No deadline is announced; the opening may move by a few days.", sourceIds: ["migration"] },
+      { fr: "Ne rien envoyer au contrat de réclamation, et ne saisir sa phrase secrète que dans l'application ZKP officielle, jamais sur un site (consignes de la page).", en: "Send nothing to the claim contract, and only type the seed phrase into the official ZKP app, never on a website (the page's own instructions).", sourceIds: ["migration"] },
+    ],
+    sources: {
+      migration: { url: "https://www.zilliqa.com/migration.html", publisher: "Zilliqa (page officielle de migration)", publisherEn: "Zilliqa (official migration page)", official: true, retrievedAt: READ_ZILLIQA },
+    },
+    verifiedAt: READ_ZILLIQA,
   },
 
   blast: {

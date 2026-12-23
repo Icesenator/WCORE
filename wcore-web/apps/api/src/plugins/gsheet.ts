@@ -109,6 +109,8 @@ export interface GsheetPriceRecord {
   source: string | null;
   /** Epoch ms of the observation, set only for a stale-cache price. */
   priceTs?: number;
+  /** See PricingResult.maxValueEur. */
+  maxValueEur?: number;
 }
 
 export interface GsheetPriceBatchResult {
@@ -129,6 +131,11 @@ export interface GsheetScanInput {
    * d'arnaques (decision du proprietaire du 11/11/2026, audit Codex point 8).
    */
   heldContracts: string[];
+  /**
+   * Contracts the owner filed as real holdings. Like customTokens, they keep a price that comes from a
+   * small pool; heldContracts does not, since anything sent to the wallet is shown there. No other effect.
+   */
+  filedContracts: string[];
 }
 
 export interface GsheetScanResult {
@@ -140,6 +147,8 @@ export interface GsheetScanResult {
   native: unknown;
   tokens: unknown[];
   blockedContracts?: string[];
+  /** Tokens whose price was removed as absurd (the ABSURD_PRICE errors only give their symbol). */
+  absurdPriceContracts?: string[];
   totalValueEur: number;
   errors: string[];
   degraded: boolean;
@@ -651,6 +660,8 @@ async function repairMissingGsheetScanPrices(
   const repairIds = [...new Set(missing.map((m) => m.id))].slice(0, apiConfig.integrations.gsheetScanPriceRepairLimit);
   if (repairIds.length === 0) return result;
 
+  const { holdingValue } = await import("@wcore/core");
+  const owned = new Set([...input.customTokens, ...input.filedContracts].map((contract) => contract.toLowerCase()));
   const priceResult = await batcher({ chain: input.chain, tokens: repairIds, forceRefresh: input.forceRefresh === true });
   const repairedSymbols = new Set<string>();
   const repairedTokens = tokens.map((token) => {
@@ -658,6 +669,8 @@ async function repairMissingGsheetScanPrices(
     const rec = id ? priceResult.prices[id] : undefined;
     if (!rec || typeof rec.priceEur !== "number" || !Number.isFinite(rec.priceEur) || rec.priceEur <= 0) return token;
     const balance = tokenNumberField(token, "balance") ?? 0;
+    // The scan may have left this token unpriced because its pool could never pay for it.
+    if (!owned.has(id) && holdingValue(balance, rec).priceEur == null) return token;
     repairedSymbols.add(tokenStringField(token, "symbol"));
     return {
       ...(token as Record<string, unknown>),
@@ -822,6 +835,7 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     }
   }
   const extraErrors: string[] = [];
+  const absurdPriceContracts: string[] = [];
   // Auto-blocking enrichment (spec: scam-detector auto-blocking §4): preload
   // cached/fetched GoPlus verdicts for unknown EVM contracts. Fail-graceful.
   let enrichments: Map<string, ScamEnrichment> | null = null;
@@ -956,6 +970,7 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     if (!isAbsurdGsheetPrice(token, listedContracts)) return token;
     const symbol = tokenStringField(token, "symbol") || "TOKEN";
     extraErrors.push(`${symbol} price: ABSURD_PRICE`);
+    absurdPriceContracts.push(gsheetTokenId(token).toLowerCase());
     return { ...(token as Record<string, unknown>), priceEur: null, valueEur: null };
   });
   const nativeValue = tokenNumberField(result.native, "valueEur") ?? 0;
@@ -989,6 +1004,7 @@ async function sanitizeGsheetScanResult(result: GsheetScanResult, fallbackChain:
     chain: String(result.chain || fallbackChain).toUpperCase(),
     tokens: sanitizedTokens,
     blockedContracts: Array.from(blockedContracts),
+    absurdPriceContracts,
     errors,
     degraded: hasDegradingErrors(errors),
     cacheStats: Object.keys(cacheStats).length > 0 ? cacheStats : result.cacheStats,
@@ -1073,8 +1089,22 @@ function normalizeGsheetPriceRequest(body: unknown): { ok: true; chain: string; 
   return { ok: true, chain, tokens: [...seen] };
 }
 
+function readContractList(value: unknown, name: string): { list: string[] } | { error: string } {
+  if (value === undefined) return { list: [] };
+  if (!Array.isArray(value)) return { error: `invalid_${name}` };
+  const list = new Map<string, string>();
+  for (const raw of value) {
+    const contract = String(raw || "").trim();
+    if (!contract) continue;
+    if (contract.length > 256) return { error: `invalid_${name}` };
+    if (!list.has(contract.toLowerCase())) list.set(contract.toLowerCase(), contract);
+    if (list.size > 300) return { error: `too_many_${name}` };
+  }
+  return { list: [...list.values()] };
+}
+
 function normalizeGsheetScanRequest(body: unknown): { ok: true; input: GsheetScanInput } | { ok: false; error: string } {
-  const b = body as { address?: unknown; chain?: unknown; forceRefresh?: unknown; strictTokens?: unknown; customTokens?: unknown; heldContracts?: unknown } | undefined;
+  const b = body as { address?: unknown; chain?: unknown; forceRefresh?: unknown; strictTokens?: unknown; customTokens?: unknown; heldContracts?: unknown; filedContracts?: unknown } | undefined;
   const address = String(b?.address || "").trim();
   if (!address) return { ok: false, error: "missing_address" };
   const chain = String(b?.chain || "").trim().toUpperCase();
@@ -1097,19 +1127,10 @@ function normalizeGsheetScanRequest(body: unknown): { ok: true; input: GsheetSca
     }
   }
 
-  const heldContracts: string[] = [];
-  if (b?.heldContracts !== undefined) {
-    if (!Array.isArray(b.heldContracts)) return { ok: false, error: "invalid_held_contracts" };
-    const seen = new Set<string>();
-    for (const raw of b.heldContracts) {
-      const token = String(raw || "").trim();
-      if (!token) continue;
-      if (token.length > 256) return { ok: false, error: "invalid_held_contracts" };
-      const key = token.toLowerCase();
-      if (!seen.has(key)) { seen.add(key); heldContracts.push(token); }
-      if (heldContracts.length > 300) return { ok: false, error: "too_many_held_contracts" };
-    }
-  }
+  const held = readContractList(b?.heldContracts, "held_contracts");
+  if ("error" in held) return { ok: false, error: held.error };
+  const filed = readContractList(b?.filedContracts, "filed_contracts");
+  if ("error" in filed) return { ok: false, error: filed.error };
 
   return {
     ok: true,
@@ -1119,7 +1140,8 @@ function normalizeGsheetScanRequest(body: unknown): { ok: true; input: GsheetSca
       forceRefresh: b?.forceRefresh === true,
       strictTokens: b?.strictTokens === true,
       customTokens,
-      heldContracts,
+      heldContracts: held.list,
+      filedContracts: filed.list,
     },
   };
 }
@@ -1138,6 +1160,7 @@ async function defaultPriceBatcher(input: GsheetPriceBatchInput, cache?: CacheSt
         key: `${String(chain.key).toLowerCase()}:${token}`,
         chain,
         contract: token,
+        vouched: core.isListedToken(chain.key, token),
       },
       fxRate,
       cache: priceCache,
@@ -1151,6 +1174,7 @@ async function defaultPriceBatcher(input: GsheetPriceBatchInput, cache?: CacheSt
       priceUsd: priced.priceUsd,
       source: priced.source,
       ...(priced.stale && priced.priceTs != null ? { priceTs: priced.priceTs } : {}),
+      ...(priced.maxValueEur == null ? {} : { maxValueEur: priced.maxValueEur }),
     };
   });
   return { fxRate, prices };

@@ -456,6 +456,7 @@ describe("gsheetPlugin", () => {
       native: { symbol: "ETH", balance: 0.01, priceEur: 2100, valueEur: 21 },
       tokens: [{ symbol: "USDC", name: "USD Coin", contract: "0x0000000000000000000000000000000000000001", balance: 10, decimals: 6, priceEur: 0.86, valueEur: 8.6 }],
       blockedContracts: [],
+      absurdPriceContracts: [],
       totalValueEur: 29.6,
       errors: [],
       degraded: false,
@@ -1029,6 +1030,7 @@ describe("gsheetPlugin", () => {
     assert.equal(body.tokens[1].priceEur, 0.000073);
     assert.equal(body.totalValueEur, 13.96);
     assert.deepEqual(body.errors, ["CYBER price: ABSURD_PRICE"]);
+    assert.deepEqual(body.absurdPriceContracts, ["0x14778860e937f509e651192a90589de711fb88a9"], "the contract, since a symbol can be shared");
     assert.equal(body.degraded, true);
     await app.close();
   });
@@ -1216,6 +1218,36 @@ describe("gsheetPlugin", () => {
     assert.equal(body.tokens[0].priceEur, 0.00002);
     assert.equal(body.tokens[0].valueEur, 0.39);
     assert.equal(body.totalValueEur, 21.39);
+    await app.close();
+  });
+
+  test("price repair gives no value a pool could not pay, except to the tokens the sheet's owner filed", async () => {
+    const contract = "0xed9bba84974a06e3886fa6228b27de43c93b4147";
+    const app = Fastify();
+    await app.register(gsheetPlugin, {
+      token: "secret",
+      scanRunner: async (input) => ({
+        ok: true, chain: input.chain, chainName: "Base", vm: "EVM", timestamp: "2026-12-23T14:00:00.000Z",
+        native: { symbol: "ETH", balance: 0.01, priceEur: 2100, valueEur: 21 },
+        tokens: [{ symbol: "TELL", name: "tell you straight", contract, balance: 19500, decimals: 18, priceEur: null, valueEur: null }],
+        totalValueEur: 21, errors: [], degraded: false, fxRate: 0.86, scanMs: 123,
+      }),
+      priceBatcher: async () => ({ fxRate: 0.86, prices: { [contract]: { priceEur: 2, priceUsd: 2.3, source: "dex", maxValueEur: 430 } } }),
+    });
+    const read = async (fields: Record<string, unknown>) => {
+      const res = await app.inject({
+        method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+        payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "base", ...fields },
+      });
+      const body = JSON.parse(res.body);
+      return res.statusCode === 200 ? [body.tokens[0]?.priceEur, body.totalValueEur] : [res.statusCode, body.error];
+    };
+    const upper = contract.toUpperCase().replace("0X", "0x");
+    assert.deepEqual(await read({ heldContracts: [contract] }), [null, 21], "shown already does not mean owned");
+    assert.deepEqual(await read({ filedContracts: [upper] }), [2, 39021]);
+    assert.deepEqual(await read({ customTokens: [upper] }), [2, 39021]);
+    assert.deepEqual(await read({ filedContracts: "nope" }), [400, "invalid_filed_contracts"]);
+    assert.deepEqual(await read({ filedContracts: Array.from({ length: 301 }, (_, i) => `0x${i}`) }), [400, "too_many_filed_contracts"]);
     await app.close();
   });
 

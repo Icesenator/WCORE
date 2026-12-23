@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@wcore/core";
 import { firstAccepted, signalWithTimeout } from "../lib/first-accepted.js";
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@wcore/db";
@@ -292,7 +293,7 @@ export async function registerGmContractsRoutes(
             body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [userAddress, "latest"] }),
             signal: AbortSignal.timeout(3000),
           });
-          const data = await res.json() as { result?: string };
+          const data = await readBoundedJson(res, 64 * 1024) as { result?: string };
           const balanceWei = BigInt(data.result ?? "0x0");
           if (balanceWei === 0n) return;
 

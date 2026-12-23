@@ -168,8 +168,17 @@ export function serializePollResult(
   };
 }
 
+/** Part of the workers one owner may hold: the others always find one free. */
+export const MAX_RUNNING_PER_OWNER = 6;
+
+// The owner with the fewest scans running goes first, then the oldest request.
 export const CLAIM_SCAN_JOB_SQL = `
-WITH candidate AS (
+WITH busy AS (
+  SELECT "ownerPrincipal" AS owner, COUNT(*) AS running
+  FROM "scan_jobs"
+  WHERE "status" = 'running' AND "leaseExpiresAt" >= NOW()
+  GROUP BY "ownerPrincipal"
+), candidate AS (
   SELECT "id"
   FROM "scan_jobs"
   WHERE "expiresAt" > NOW()
@@ -177,7 +186,8 @@ WITH candidate AS (
       ("status" = 'queued' AND "availableAt" <= NOW())
       OR ("status" = 'running' AND "leaseExpiresAt" < NOW())
     )
-  ORDER BY "availableAt" ASC, "createdAt" ASC
+    AND COALESCE((SELECT running FROM busy WHERE owner = "ownerPrincipal"), 0) < ${MAX_RUNNING_PER_OWNER}
+  ORDER BY COALESCE((SELECT running FROM busy WHERE owner = "ownerPrincipal"), 0) ASC, "availableAt" ASC, "createdAt" ASC
   FOR UPDATE SKIP LOCKED
   LIMIT 1
 )
@@ -192,6 +202,16 @@ SET "status" = 'running',
 FROM candidate
 WHERE job."id" = candidate."id"
 RETURNING job.*`;
+
+/** Makes room with the finished scans of the caller first, then with the oldest ones. */
+export const EVICT_SCAN_JOBS_SQL = `
+DELETE FROM "scan_jobs"
+WHERE "id" IN (
+  SELECT "id" FROM "scan_jobs"
+  WHERE "status" IN ('done', 'error')
+  ORDER BY ("ownerPrincipal" = $2) DESC, "finishedAt" ASC NULLS FIRST
+  LIMIT $1
+)`;
 
 export const HEARTBEAT_SCAN_JOB_SQL = `
 UPDATE "scan_jobs"
@@ -279,14 +299,7 @@ export class PostgresScanJobQueue implements ScanJobQueue {
       const total = await tx.scanJob.count();
       const rowsToDelete = Math.max(0, total - maxJobs + 1);
       if (rowsToDelete > 0) {
-        await tx.$executeRawUnsafe(`
-          DELETE FROM "scan_jobs"
-          WHERE "id" IN (
-            SELECT "id" FROM "scan_jobs"
-            WHERE "status" IN ('done', 'error')
-            ORDER BY "createdAt" ASC
-            LIMIT $1
-          )`, rowsToDelete);
+        await tx.$executeRawUnsafe(EVICT_SCAN_JOBS_SQL, rowsToDelete, input.principal);
       }
 
       const activeCount = await tx.scanJob.count({ where: { status: { in: ["queued", "running"] } } });

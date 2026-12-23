@@ -2,7 +2,7 @@ import { EvmRpc, RpcDispatcher } from "../rpc/index.js";
 import { rpcHealth } from "../rpc/rpc-health.js";
 import { resolveBalance, type BalanceDecision, type BalanceVote } from "../balances/index.js";
 import type { CacheStore } from "../cache/index.js";
-import { decodeUint256, decodeUint256FirstWord, encodeBalanceOf, encodeCustomBalanceCall } from "../tokens/index.js";
+import { decodeUint256, encodeBalanceOf, encodeCustomBalanceCall } from "../tokens/index.js";
 import { cacheVote, liveVote, failedLiveVote, cacheEntry, type BalanceCacheEntry } from "./evm-types.js";
 
 // Per-chain block number cache — avoids N × eth_blockNumber calls when
@@ -219,7 +219,7 @@ export async function readErc20Balance(
   (value) => value.toLowerCase());
 
   const votes: BalanceVote[] = [];
-  const decode = customSelector ? decodeUint256FirstWord : decodeUint256;
+  const decode = decodeUint256;
   for (const a of res.attempts) {
     if (a.ok && a.value && !isAbiWord(a.value)) {
       // "0x" or a truncated word decodes to 0n but proves nothing: never a live vote.

@@ -562,7 +562,7 @@ describe("shared scan result cache and partial scans", () => {
     }
   });
 
-  test("single scan: custom tokens are answered only by an entry that looked them up", async () => {
+  test("single scan: custom tokens are answered only by an entry that looked up the same ones", async () => {
     engineCalls.length = 0;
     const scan = (extra: Record<string, unknown> = {}) => app.inject({ method: "POST", url: "/api/scan", payload: { address: ADDR_A, chains: [ENGINE_CHAIN], ...extra } });
     try {
@@ -575,7 +575,7 @@ describe("shared scan result cache and partial scans", () => {
       await scan({ customTokens: [TOKEN_B] });
       assert.equal(engineCalls.length, 2, "now covered: answered from the cache");
       const plain = await scan();
-      assert.equal(engineCalls.length, 2, "a plain scan accepts the richer entry");
+      assert.equal(engineCalls.length, 3, "a plain scan never shows a token someone else added");
       assert.equal(plain.body.includes("scannedCustomTokens"), false, "the bookkeeping field never reaches the response");
     } finally {
       await sharedCache.delete(scanCacheKey(ADDR_A, ENGINE_CHAIN));

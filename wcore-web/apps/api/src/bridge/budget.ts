@@ -1,22 +1,28 @@
 /** Sliding-window counter, in memory: one API instance, quotas reset on restart. */
 export interface Budget {
   tryTake(key?: string): boolean;
+  size(): number;
 }
 
-const MAX_IDLE_KEYS = 10_000;
+const MAX_KEYS = 50_000;
 
 export function createBudget(limit: number, windowMs: number, now: () => number = Date.now): Budget {
   const taken = new Map<string, number[]>();
+  let sweptAt = now();
   return {
+    size: () => taken.size,
     tryTake(key = "") {
       const t = now();
+      if (t - sweptAt >= windowMs) {
+        sweptAt = t;
+        for (const [k, v] of taken) if (t - (v.at(-1) ?? -Infinity) >= windowMs) taken.delete(k);
+      }
       const recent = (taken.get(key) ?? []).filter((at) => t - at < windowMs);
       const ok = recent.length < limit;
       if (ok) recent.push(t);
+      taken.delete(key); // back at the end: the key left longest without a call goes first
       taken.set(key, recent);
-      if (taken.size > MAX_IDLE_KEYS) {
-        for (const [k, v] of taken) if (t - (v.at(-1) ?? -Infinity) >= windowMs) taken.delete(k);
-      }
+      if (taken.size > MAX_KEYS) taken.delete(taken.keys().next().value!);
       return ok;
     },
   };

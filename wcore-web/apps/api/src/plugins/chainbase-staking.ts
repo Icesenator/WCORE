@@ -4,7 +4,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { getRpcEndpoints } from "@wcore/core";
+import { getRpcEndpoints, readBoundedJson } from "@wcore/core";
+import { safeFetch } from "../lib/safe-http.js";
 
 const STAKING_PROXY = "0x0297E997b56017164110f75F71ecd58dA823085B";
 const AIRDROP_PROXY = "0x3F2061547174d206613Bc70869A454c25F84A0dF";
@@ -178,14 +179,14 @@ async function rpcCall(to: string, data: string): Promise<string> {
   let lastError: unknown = new Error("no BASE RPC endpoint configured");
   for (const endpoint of getChainbaseRpcEndpoints()) {
     try {
-      const r = await fetch(endpoint, {
+      const r = await safeFetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
         signal: AbortSignal.timeout(CHAINBASE_RPC_TIMEOUT_MS),
       });
       if (!r.ok) throw new Error(`HTTP_${r.status}`);
-      const j = (await r.json()) as { error?: { message: string }; result?: string };
+      const j = (await readBoundedJson(r, 2 * 1024 * 1024)) as { error?: { message: string }; result?: string };
       if (j.error) throw new Error(j.error.message);
       if (!j.result || j.result === "0x") throw new Error("empty result");
       return j.result;

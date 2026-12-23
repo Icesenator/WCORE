@@ -3,7 +3,9 @@
 // logs flagged decisions (scam_scan_logs). Fail-graceful by design: any error
 // here must never degrade a scan (spec §2.5).
 import { Prisma, type PrismaClient } from "@wcore/db";
+import { readBoundedJson } from "@wcore/core";
 import type { ScamEnrichment, GoPlusSignal } from "@wcore/shared";
+import { safeFetch } from "../lib/safe-http.js";
 
 export type { GoPlusSignal };
 
@@ -84,6 +86,11 @@ function isDue(answeredAt: number | undefined, opinion: unknown, now: number): b
   return answeredAt === undefined || now - answeredAt >= (opinion ? VERDICT_TTL_MS : MISS_TTL_MS);
 }
 
+/** GoPlus knows some tokens without having tried to sell them: their bytecode is read too, and they are asked again the next day. */
+function tested(v: GoPlusSignal | undefined): boolean {
+  return Boolean(v?.available) && v!.isHoneypot !== undefined;
+}
+
 export function goPlusWeight(v: GoPlusSignal): number {
   let score = 0;
   if (v.isHoneypot) score += 2;
@@ -112,9 +119,9 @@ export function createRpcBytecodeFetcher(
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 4_000);
       try {
-        const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal: ctrl.signal });
+        const res = await safeFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal: ctrl.signal });
         if (!res.ok) return null;
-        const hex = String((await res.json() as { result?: unknown }).result ?? "");
+        const hex = String((await readBoundedJson(res, 2 * 1024 * 1024) as { result?: unknown }).result ?? "");
         if (!/^0x[0-9a-fA-F]+$/.test(hex) || hex.length <= 2) return null;
         const bytes = Buffer.from(hex.slice(2), "hex");
         return bytes.toString("latin1");
@@ -216,13 +223,13 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
         if (row?.source === "admin") out.set(a, {});
         else memory.set(a, readMemory(row));
       }
-      const dueGoPlus = [...memory].filter(([, m]) => isDue(m.goPlusAt, m.goPlus, now)).map(([a]) => a);
+      const dueGoPlus = [...memory].filter(([, m]) => isDue(m.goPlusAt, tested(m.goPlus), now)).map(([a]) => a);
       const dueGt = gtSupported ? [...memory].filter(([, m]) => isDue(m.gtAt, m.gt, now)).map(([a]) => a) : [];
 
       const askGoPlus = async () => {
         const verdicts = await fetchGoPlusVerdicts(chainId, inVainLast(inVain.goPlus, chainId, dueGoPlus));
         noteInVain(inVain.goPlus, chainId, verdicts.failed);
-        const noOpinion = dueGoPlus.filter((a) => !verdicts.get(a)?.available);
+        const noOpinion = dueGoPlus.filter((a) => !tested(verdicts.get(a)));
         // First the tokens GoPlus answered for: this reading settles them.
         const bytecodes = await readBytecodes(chainId, [
           ...noOpinion.filter((a) => verdicts.answered.has(a)),
@@ -240,7 +247,7 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
       for (const [address, before] of memory) {
         const verdict = verdicts.get(address);
         const bytecode = bytecodes.get(address);
-        const goPlus = verdict?.available ? verdict : bytecode ?? undefined;
+        const goPlus = tested(verdict) ? verdict : bytecode ?? (verdict?.available ? verdict : undefined);
         const goPlusSettled = Boolean(goPlus) || (verdicts.answered.has(address) && bytecode === null);
         const gt = gtVerdicts.get(address);
         const gtSettled = Boolean(gt?.available || gt?.unknown);
@@ -255,7 +262,7 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
         // Stored ONLY once GoPlus answered for this token (or its bytecode told): an
         // outage or a spent quota must not open a scam-detection blind spot.
         if (after.goPlusAt === undefined || !(goPlusSettled || gtSettled)) continue;
-        const fromBytecode = goPlusSettled ? !verdict?.available : known.get(address)?.source === "bytecode";
+        const fromBytecode = goPlusSettled ? after.goPlus !== verdict : known.get(address)?.source === "bytecode";
         toStore.push({ address, row: {
           verdict: after.goPlus ? classifyGoPlus(after.goPlus) : "clean",
           source: after.goPlus

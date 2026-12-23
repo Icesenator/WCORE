@@ -158,12 +158,16 @@ describe("calcCleanChainValue", () => {
     weight: 0,
   });
 
+  // The total of a chain is always the sum of its rows.
+  const native = { contract: "native", symbol: "ETH", name: "Ether", decimals: 18, balance: 0, priceEur: 3000, priceSource: "pricing-cascade", valueEur: 0, flags: [] } as any;
+
   it("returns total when no scam tokens", () => {
     const chain = makeChainScan({ totals: { valueEur: 1000, tokenCount: 2, pricedCount: 2 } });
     assert.equal(calcCleanChainValue(chain, mockDetectScam as any), 1000);
   });
   it("subtracts scam token value", () => {
     const chain = makeChainScan({
+      native,
       totals: { valueEur: 1000, tokenCount: 2, pricedCount: 2 },
       tokens: [
         { contract: "0x1", symbol: "USDC", name: "USD Coin", decimals: 6, balance: 100, priceEur: 1, priceSource: "pricing-cascade", valueEur: 100, flags: [] },
@@ -185,7 +189,7 @@ describe("calcCleanChainValue", () => {
     assert.equal(calcCleanChainValue(other, alwaysSuspicious as any), 0);
   });
   it("never returns negative", () => {
-    const chain = makeChainScan({ totals: { valueEur: 100, tokenCount: 1, pricedCount: 1 }, tokens: [{ contract: "0x1", symbol: "SCAM", name: "Scam", decimals: 18, balance: 1000, priceEur: 1, priceSource: "pricing-cascade", valueEur: 1000, flags: [] }] as any[] });
+    const chain = makeChainScan({ native, totals: { valueEur: 1000, tokenCount: 1, pricedCount: 1 }, tokens: [{ contract: "0x1", symbol: "SCAM", name: "Scam", decimals: 18, balance: 1000, priceEur: 1, priceSource: "pricing-cascade", valueEur: 1000, flags: [] }] as any[] });
     assert.equal(calcCleanChainValue(chain, mockDetectScam as any), 0);
   });
   it("preserves a legitimate net DeFi debt", () => {
@@ -194,6 +198,11 @@ describe("calcCleanChainValue", () => {
       tokens: [{ contract: "0x1", symbol: "Comp WETH Borrow", name: "Compound V3 Borrowed [Flex]", decimals: 18, balance: -0.1, priceEur: 1000, priceSource: "pricing-cascade", valueEur: -100, flags: ["DEFI"] }] as any[],
     });
     assert.equal(calcCleanChainValue(chain, mockDetectScam as any), -100);
+  });
+  it("keeps the real holdings whatever a scam claims to be worth", () => {
+    const token = (symbol: string, valueEur: number) => ({ contract: "0x1", symbol, name: symbol, decimals: 18, balance: 1, priceEur: valueEur, priceSource: "pricing-cascade", valueEur, flags: [] });
+    const chain = makeChainScan({ native, totals: { valueEur: 1e24 + 250, tokenCount: 2, pricedCount: 2 }, tokens: [token("USDC", 250), token("SCAM", 1e24)] as any[] });
+    assert.equal(calcCleanChainValue(chain, mockDetectScam as any), 250);
   });
   it("handles detectScam throwing gracefully", () => {
     const throwingDetectScam = () => { throw new Error("boom"); };
@@ -288,18 +297,20 @@ describe("scanResultCacheFor", () => {
     assert.deepEqual(await store.get("full"), { tokens: 12 }, "the existing entry is left untouched");
   });
 
-  it("answers a plain scan from any entry, without its bookkeeping field", async () => {
+  it("answers a plain scan only from a plain entry, without its bookkeeping field", async () => {
     const store = new TestCache();
     const custom = scanResultCacheFor(store as never, false, [TOKEN]);
     await custom.set("k", { tokens: 3 }, 60_000);
     assert.deepEqual(await store.get("k"), { tokens: 3, scannedCustomTokens: [TOKEN] }, "the entry records what was looked up");
     const plain = scanResultCacheFor(store as never, false, []);
-    assert.deepEqual(await plain.mget(["k", "missing"]), [{ tokens: 3 }, undefined]);
+    assert.deepEqual(await plain.mget(["k", "missing"]), [undefined, undefined], "a token someone else added never enters a plain scan");
+    await plain.set("k", { tokens: 2 }, 60_000);
+    assert.deepEqual(await plain.mget(["k"]), [{ tokens: 2 }]);
     // Strict without a token list filters nothing: it is a plain scan.
-    assert.deepEqual(await scanResultCacheFor(store as never, true, []).mget(["k"]), [{ tokens: 3 }]);
+    assert.deepEqual(await scanResultCacheFor(store as never, true, []).mget(["k"]), [{ tokens: 2 }]);
   });
 
-  it("answers a custom token scan only from an entry that looked up every requested token", async () => {
+  it("answers a custom token scan only from an entry that looked up the same tokens", async () => {
     const store = new TestCache();
     const OTHER = "0x00000000000000000000000000000000000000bb";
     await scanResultCacheFor(store as never, false, []).set("plain", { tokens: 2 }, 60_000);
@@ -307,7 +318,7 @@ describe("scanResultCacheFor", () => {
     await store.set("legacy", { tokens: 9 }, 60_000); // written before this field existed
 
     const wantsOne = scanResultCacheFor(store as never, false, [TOKEN]);
-    assert.deepEqual(await wantsOne.mget(["plain", "both", "legacy"]), [undefined, { tokens: 4 }, undefined]);
+    assert.deepEqual(await wantsOne.mget(["plain", "both", "legacy"]), [undefined, undefined, undefined]);
     const wantsBoth = scanResultCacheFor(store as never, false, [OTHER, TOKEN]);
     assert.deepEqual(await wantsBoth.mget(["both"]), [{ tokens: 4 }], "order and case do not matter");
     const wantsMore = scanResultCacheFor(store as never, false, [TOKEN, "0x00000000000000000000000000000000000000cc"]);

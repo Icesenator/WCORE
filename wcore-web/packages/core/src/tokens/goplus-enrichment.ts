@@ -15,12 +15,15 @@ export interface GoPlusVerdict {
 
 const UNAVAILABLE = (): GoPlusVerdict => ({ available: false });
 
-function bool(v: unknown): boolean {
+/** GoPlus leaves out what it did not test: absent is not « no ». */
+function bool(v: unknown): boolean | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
   return v === "1" || v === 1 || v === true;
 }
+/** Announced as a fraction of the supply (1 = all of it). */
 function pct(v: unknown): number | undefined {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
+  const n = v === undefined || v === null || v === "" ? NaN : Number(v);
+  return Number.isFinite(n) ? n * 100 : undefined;
 }
 
 type RawEntry = Record<string, unknown>;

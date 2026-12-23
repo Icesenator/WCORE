@@ -202,10 +202,9 @@ const SCANNED_CUSTOM_TOKENS = "scannedCustomTokens";
  * - a strict token scan (strictTokens with a token list) returns only part of the wallet on
  *   purpose. Its result neither enters the cache, where every later scan of the address
  *   would read a truncated wallet, nor is answered from it;
- * - a scan with custom tokens is answered from the cache only by an entry written by a scan
- *   that looked up every one of those tokens. Each entry records that list, which is removed
- *   again on the way out;
- * - a plain scan accepts any entry: one written with custom tokens only holds more rows.
+ * - every other scan is answered only by an entry written by a scan with the same custom
+ *   tokens: anyone may scan any address with a token of their own, whose name, balance and
+ *   price they choose. Each entry records that list, which is removed again on the way out.
  */
 export function scanResultCacheFor(cache: CacheStore, strictTokens: boolean, customTokens: readonly string[]): ScanResultCache {
   const requested = [...new Set(customTokens.map((token) => token.trim().toLowerCase()).filter(Boolean))].sort();
@@ -216,8 +215,8 @@ export function scanResultCacheFor(cache: CacheStore, strictTokens: boolean, cus
       return entries.map((entry) => {
         if (!entry || typeof entry !== "object") return entry;
         const { [SCANNED_CUSTOM_TOKENS]: covered, ...result } = entry as Record<string, unknown>;
-        const scanned = new Set(Array.isArray(covered) ? covered.map(String) : []);
-        return requested.every((token) => scanned.has(token)) ? (result as T) : undefined;
+        const scanned = Array.isArray(covered) ? covered.map(String) : [];
+        return scanned.join() === requested.join() ? (result as T) : undefined;
       });
     },
     async set<T>(key: string, value: T, ttlMs?: number): Promise<void> {
@@ -355,21 +354,27 @@ function hasMajorPriceableTokenWithoutPrice(assets: WalletAssets): boolean {
 
 // Calculate clean chain value by subtracting scam token values from the total.
 export function calcCleanChainValue(c: ChainScan, detectScam: typeof import("@wcore/core").detectScam): number {
-  let val = c.totals.valueEur;
+  const total = c.totals.valueEur;
   let hasLegitimateDebt = false;
   // Zone ATLAS : soldes lus par adresse sur l'API ATLAS (actifs ZRO, USDT, XAUT), aucun airdrop de jeton parasite ; l'anti-arnaque (jeton inconnu
   // au-delà de 100 000 unités) retirerait à tort le ZRO natif du total.
-  if (isAtlasChainKey(c.chainKey)) return Math.max(Math.round(val * 100) / 100, 0);
+  if (isAtlasChainKey(c.chainKey)) return Math.max(Math.round(total * 100) / 100, 0);
+  // The kept values are added up: taken away from a sum that holds it, an absurd value would leave nothing of the rest.
+  let kept = 0;
+  let removed = false;
   try {
     for (const t of c.tokens) {
+      const value = t.valueEur ?? 0;
       if (t.flags.includes("DEFI")) {
-        if ((t.valueEur ?? 0) < 0) hasLegitimateDebt = true;
-        continue;
-      }
-      if (detectScam(t.symbol, t.name, t.balance, t.priceEur, t.contract).isSuspicious) val -= (t.valueEur ?? 0);
+        if (value < 0) hasLegitimateDebt = true;
+        kept += value;
+      } else if (detectScam(t.symbol, t.name, t.balance, t.priceEur, t.contract).isSuspicious) removed = true;
+      else kept += value;
     }
-    if (c.native && detectScam(c.native.symbol, c.native.name, c.native.balance, c.native.priceEur, c.native.contract).isSuspicious) val -= (c.native.valueEur ?? 0);
-  } catch { /* individual token error should not break the total */ }
+    if (c.native && detectScam(c.native.symbol, c.native.name, c.native.balance, c.native.priceEur, c.native.contract).isSuspicious) removed = true;
+    else kept += c.native?.valueEur ?? 0;
+  } catch { removed = false; /* individual token error should not break the total */ }
+  let val = removed ? kept : total;
   if (val < 0 && !hasLegitimateDebt) val = 0;
   return Math.round(val * 100) / 100;
 }

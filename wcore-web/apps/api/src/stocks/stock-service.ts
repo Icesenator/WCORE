@@ -1,4 +1,4 @@
-import { getEurUsdRate, mapWithConcurrencyLimit, type CacheStore } from "@wcore/core";
+import { getEurUsdRate, mapWithConcurrencyLimit, readBoundedText, type CacheStore } from "@wcore/core";
 import { cacheKey } from "@wcore/shared";
 import { resolveRelayBaseUrl, resolveRelayToken } from "../config.js";
 import { resolveVerifiedMarketCapUsd } from "./verified-shares.js";
@@ -210,7 +210,7 @@ export class CanonicalStockService {
       signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) throw new StockServiceUnavailableError(`CompaniesMarketCap HTTP ${response.status}`);
-    const sourceRows = parseTopMarketCapCsv(await response.text(), limit);
+    const sourceRows = parseTopMarketCapCsv(await readBoundedText(response, 10 * 1024 * 1024), limit);
     if (sourceRows.length < Math.min(DEFAULT_SNAPSHOT_LIMIT, limit)) {
       throw new StockServiceUnavailableError(`CompaniesMarketCap returned ${sourceRows.length} valid rows, expected at least ${Math.min(DEFAULT_SNAPSHOT_LIMIT, limit)}`);
     }

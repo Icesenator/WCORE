@@ -7,7 +7,7 @@ const SAMPLE = {
   result: {
     "0xaaa0000000000000000000000000000000000001": {
       is_honeypot: "1", can_take_back_ownership: "0", is_blacklisted: "1",
-      slippage_modifiable: "0", owner_percent: "62", is_open_source: "0", is_in_dex: "1",
+      slippage_modifiable: "0", owner_percent: "0.62", is_open_source: "0", is_in_dex: "1",
     },
   },
 };
@@ -131,4 +131,12 @@ test("fetchGoPlusVerdicts times out (AbortController)", async () => {
     const m = await fetchGoPlusVerdicts(1, ["0xabc0000000000000000000000000000000000001"], { timeoutMs: 50 });
     assert.equal(m.get("0xabc0000000000000000000000000000000000001")?.available, false);
   } finally { restore(); }
+});
+
+test("GoPlus announces the owner's share as a fraction, and says nothing of a token it did not test", () => {
+  const verdicts = parseGoPlusResponse({ result: { "0xa": { owner_percent: "0.62", is_honeypot: "0" }, "0xb": { owner_percent: "" } } });
+  assert.equal(verdicts.get("0xa")!.ownerPercent, 62);
+  assert.equal(verdicts.get("0xa")!.isHoneypot, false);
+  assert.equal(verdicts.get("0xb")!.isHoneypot, undefined);
+  assert.equal(verdicts.get("0xb")!.ownerPercent, undefined);
 });

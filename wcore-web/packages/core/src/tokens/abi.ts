@@ -22,15 +22,9 @@ export function encodeCustomBalanceCall(address: string, selector: string, extra
   return `${selector.toLowerCase()}${normalized.replace(/^0x/, "").padStart(64, "0")}${extra}`;
 }
 
+/** The first 32-byte word of the answer: a contract may send more, and a longer number would be worth nothing. */
 export function decodeUint256(hex: string): bigint {
   const clean = String(hex || "0x0").trim();
-  return BigInt(clean === "0x" ? "0x0" : clean);
-}
-
-export function decodeUint256FirstWord(hex: string): bigint {
-  const clean = String(hex || "0x0").trim();
-  // For responses longer than 32 bytes (e.g. struct returns), extract only the
-  // first 32-byte word (66 hex chars including "0x" prefix).
   const MAX_HEX_LEN = 66; // "0x" + 64 hex chars = 32 bytes
   if (clean.startsWith("0x") && clean.length > MAX_HEX_LEN) {
     return BigInt(clean.slice(0, MAX_HEX_LEN));

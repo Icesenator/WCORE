@@ -1,7 +1,7 @@
 // Run: node --import tsx --test packages/core/src/rpc/client.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readBoundedJson } from "./bounded-json.js";
+import { readBoundedJson, readBoundedText } from "./bounded-json.js";
 import { RpcClient } from "./client.js";
 
 /** A body sent piece by piece; `read` counts what was really pulled. */
@@ -34,4 +34,10 @@ test("a node's answer is read on the node itself: no redirect is followed", asyn
   }) as unknown as typeof fetch);
   assert.equal(await client.call("https://rpc.example", "eth_chainId"), "0x1");
   assert.equal(redirect, "error");
+});
+
+test("a text answer is read up to a limit, or refused past it", async () => {
+  assert.equal(await readBoundedText(new Response("abcdef"), 6), "abcdef");
+  assert.equal(await readBoundedText(new Response("abcdef"), 4, { truncate: true }), "abcd");
+  await assert.rejects(readBoundedText(new Response("abcdef"), 4), /larger than 4 bytes/);
 });

@@ -1,7 +1,8 @@
 import { handleNotify, type NotifyDeps } from "./gsheet-notify.js";
 import { handleTradeAck, handleTradeAckTake, type AckDeps } from "./gsheet-trade-ack.js";
 import type { FastifyInstance } from "fastify";
-import { getDeFiPositionMetadata, mapWithConcurrencyLimit, withLiquiditySuffix, type CacheStore, type WalletAssets } from "@wcore/core";
+import { safeFetch } from "../lib/safe-http.js";
+import { getDeFiPositionMetadata, mapWithConcurrencyLimit, readBoundedJson, withLiquiditySuffix, type CacheStore, type WalletAssets } from "@wcore/core";
 import type { ScamEnrichment } from "@wcore/shared";
 import { safeEq } from "../admin-auth.js";
 import { apiConfig } from "../config.js";
@@ -329,6 +330,8 @@ export async function precomputeWCTStakeLockStatus(
   const cached = wctStakeStatusCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return;
   wctStakeStatusCache.delete(cacheKey);
+  // Anyone may scan any address: the oldest answers leave first, they are worth a minute only.
+  if (wctStakeStatusCache.size >= 5_000) wctStakeStatusCache.delete(wctStakeStatusCache.keys().next().value!);
   try {
     const endpoints = await getOptimismRpcEndpoints();
     if (endpoints.length === 0) {
@@ -337,14 +340,14 @@ export async function precomputeWCTStakeLockStatus(
     }
     const rpc: RpcLike = {
       ethCall: async (endpoint, to, data) => {
-        const r = await fetch(endpoint, {
+        const r = await safeFetch(endpoint, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to, data }, "latest"] }),
           signal: AbortSignal.timeout(3000),
         });
         if (!r.ok) throw new Error(`HTTP_${r.status}`);
-        const j = (await r.json()) as { error?: { message: string }; result?: string };
+        const j = (await readBoundedJson(r, 2 * 1024 * 1024)) as { error?: { message: string }; result?: string };
         if (j.error) throw new Error(j.error.message);
         return j.result || "0x";
       },

@@ -316,3 +316,29 @@ test("/api/price/native falls back to the last known price when CoinGecko answer
   });
   await app.close();
 });
+
+test("/api/price/native remembers for a minute that a coin has no price", async () => {
+  const { app } = await priceApp();
+  await withFetch(async (url) => new Response(JSON.stringify(url.includes("llama") ? { coins: {} } : {})), async (calls) => {
+    assert.equal((await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" })).json().price, null);
+    const asked = calls.length;
+    assert.equal((await app.inject({ method: "GET", url: "/api/price/native?chain=SWAN" })).json().price, null);
+    assert.equal(calls.length, asked);
+  });
+  await app.close();
+});
+
+test("/api/price/native wants a second source for a price that collapses, and ignores an uncertain one", async () => {
+  for (const coin of [{ price: 3 }, { price: 2900, confidence: 0.3 }, { price: -1 }]) {
+    const { app, cache } = await priceApp();
+    cache.store.set("native_price:v2:ethereum", { price: 3000, source: "defillama", at: Date.now() - 120_000 });
+    await withFetch(async (url) => {
+      if (!url.includes("llama")) return upstreamOk(url);
+      const ids = decodeURIComponent(new URL(url).pathname.replace("/prices/current/", "")).split(",");
+      return new Response(JSON.stringify({ coins: Object.fromEntries(ids.map((id) => [id, coin])) }));
+    }, async () => {
+      assert.deepEqual((await app.inject({ method: "GET", url: "/api/price/native?chain=ETHEREUM" })).json(), { price: 3000, source: "coingecko" });
+    });
+    await app.close();
+  }
+});

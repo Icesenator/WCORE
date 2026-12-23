@@ -7,6 +7,8 @@ import {
   HEARTBEAT_SCAN_JOB_SQL,
   PUBLISH_SCAN_JOB_PROGRESS_SQL,
   RELEASE_SCAN_JOB_SQL,
+  EVICT_SCAN_JOBS_SQL,
+  MAX_RUNNING_PER_OWNER,
   MAX_SCAN_JOB_ATTEMPTS,
   PostgresScanJobQueue,
   fencedLeaseWhere,
@@ -175,6 +177,38 @@ test("the queue bounds one address across accounts, stores text PostgreSQL refus
     assert.equal(tiredRuns, 0);
   } finally {
     await queue.stop();
+    await prisma.scanJob.deleteMany({ where: { id: { startsWith: prefix } } });
+    await prisma.$disconnect();
+  }
+});
+
+test("one owner cannot hold every worker, nor push out the results of the others", { skip: !databaseUrl }, async () => {
+  const prisma = new PrismaClient();
+  const prefix = `queue-fair-${randomUUID()}`;
+  const row = (id: string, owner: string, extra: object = {}) => ({
+    id: `${prefix}-${id}`, ownerPrincipal: `${prefix}-${owner}`, address: "0x1", request: request as never, progress: progress as never,
+    expiresAt: new Date(Date.now() + 600_000), availableAt: new Date(0), ...extra,
+  });
+  try {
+    await prisma.scanJob.createMany({ data: [
+      ...Array.from({ length: MAX_RUNNING_PER_OWNER + 2 }, (_, i) => row(`a${i}`, "a", { createdAt: new Date(i) })),
+      row("b", "b", { createdAt: new Date(1000) }),
+    ] });
+    const claimed: string[] = [];
+    for (let i = 0; i < MAX_RUNNING_PER_OWNER + 3; i++) {
+      const [job] = await prisma.$queryRawUnsafe<Array<{ id: string }>>(CLAIM_SCAN_JOB_SQL, `${prefix}-lease-${i}`, 60_000);
+      if (job?.id.startsWith(prefix)) claimed.push(job.id.slice(prefix.length + 1));
+    }
+    assert.deepEqual(claimed.slice(0, 2), ["a0", "b"], "an owner with nothing running goes first");
+    assert.equal(claimed.filter((id) => id.startsWith("a")).length, MAX_RUNNING_PER_OWNER);
+
+    await prisma.scanJob.deleteMany({ where: { id: { startsWith: prefix } } });
+    const finished = (id: string, owner: string, at: number) => row(id, owner, { status: "done", createdAt: new Date(at), finishedAt: new Date(at) });
+    await prisma.scanJob.createMany({ data: [finished("other", "other", 1000), finished("mine1", "me", 2000), finished("mine2", "me", 3000)] });
+    await prisma.$executeRawUnsafe(EVICT_SCAN_JOBS_SQL, 1, `${prefix}-me`);
+    const left = await prisma.scanJob.findMany({ where: { id: { startsWith: prefix } }, select: { id: true }, orderBy: { id: "asc" } });
+    assert.deepEqual(left.map(({ id }) => id.slice(prefix.length + 1)), ["mine2", "other"]);
+  } finally {
     await prisma.scanJob.deleteMany({ where: { id: { startsWith: prefix } } });
     await prisma.$disconnect();
   }

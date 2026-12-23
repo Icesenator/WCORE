@@ -113,6 +113,7 @@ test("an expired link is refused for good, even after its stored acknowledgement
 
 test("the tap URL query never reaches the logs", () => {
   assert.equal(maskAckUrl("/api/trade-ack?c=crypto&o=AY1-1794470000000&e=1&t=" + "a".repeat(32)), "[masked]");
+  assert.equal(maskAckUrl("/api/public/scans/" + "a".repeat(32)), "[masked]", "the link alone opens the scan");
   assert.equal(maskAckUrl("/api/health"), "/api/health");
   assert.equal(maskAckUrl("/api/search?q=1"), "/api/search?q=1");
   assert.equal(maskAckUrl("http://localhost/api/search?q=1"), "http://localhost/api/search?q=1");

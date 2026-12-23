@@ -5,6 +5,7 @@ import {
   diffAlerts, pendingNotifications, monitorHealthAlert, toPublicAlert, officialSourceCoverage, exposuresFromScans,
   type ChainLifecycleRecord, type ExposureInput,
 } from "./chain-sentinel";
+import { recoveryGuideFor } from "./chain-sentinel-guides";
 
 const H = 3600000, D = 24 * H;
 const NOW = Date.parse("2026-11-07T12:00:00Z");
@@ -140,6 +141,43 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(at("2027-02-25T00:00:00Z").severity).toBe("P1");
     expect(at("2027-03-15T00:00:00Z").severity).toBe("P0");
     expect(at("2027-03-21T00:00:00Z").code).toBe("RECOVERY_PLANNED");
+  });
+  it("Eclipse : dernier retrait d'ETH le 15/02/2027, arret le 31/03 ; rien ne se recupere ensuite", () => {
+    const r = get("eclipse");
+    expect(r.chainId).toBe("EAQLJCV2mh23BsK2P9oYpV5CHVLDNHTx"); // reseau SVM, sans numero EVM : reference CAIP-2
+    expect(r.status).toBe("WINDING_DOWN");
+    expect(r.deadlines.map((d) => [d.kind, d.at])).toEqual([
+      ["BRIDGE_WITHDRAW_LAST", "2027-02-15T12:00:00Z"], ["CLAIM_END", "2027-02-28T12:00:00Z"], ["NETWORK_SHUTDOWN", "2027-03-31T12:00:00Z"],
+    ]);
+    const at = (iso: string, asset = "ETH") => evaluateChain(r, pos(asset), Date.parse(iso))!;
+    const a = at("2026-12-23T08:00:00Z");
+    expect([a.code, a.severity, a.deadlineKind, a.deadlineApproximate]).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P2", "BRIDGE_WITHDRAW_LAST", false]);
+    expect(a.actionByMs).toBe(Date.parse("2027-02-15T12:00:00Z"));
+    expect(a.officialSourceUrls).toEqual(["https://docs.eclipse.xyz/eclipse-mainnet-winddown-notice"]);
+    const next = (iso: string, asset = "ETH") => { const x = at(iso, asset); return [x.code, x.severity, x.deadlineKind, x.actionByMs === null ? null : new Date(x.actionByMs).toISOString().slice(0, 10)]; };
+    const ACT = "ACTION_REQUIRED_BEFORE_DEADLINE", LOST = "FUNDS_STRANDED_AFTER_SHUTDOWN";
+    expect(next("2027-01-20T00:00:00Z")).toEqual([ACT, "P1", "BRIDGE_WITHDRAW_LAST", "2027-02-15"]);
+    expect(next("2027-02-15T11:59:59Z")).toEqual([ACT, "P0", "BRIDGE_WITHDRAW_LAST", "2027-02-15"]);
+    // Bridge officiel ferme aux nouveaux retraits : les retraits en attente se reclament encore, et d'autres routes existent jusqu'a
+    // l'arret. Jamais « fonds bloques » avant celui-ci.
+    expect(next("2027-02-15T12:00:00Z")).toEqual([ACT, "P1", "CLAIM_END", "2027-02-28"]);
+    expect(next("2027-02-28T11:59:59Z")).toEqual([ACT, "P0", "CLAIM_END", "2027-02-28"]);
+    expect(next("2027-02-28T12:00:00Z")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    expect(next("2027-03-31T11:59:59Z")).toEqual([ACT, "P0", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    expect(next("2027-03-31T12:00:00Z")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    // Un autre jeton ne passe pas par ce bridge : seul l'arret du reseau compte pour lui.
+    expect(next("2026-12-23T08:00:00Z", "USDC")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    expect(next("2027-02-20T00:00:00Z", "USDC")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    expect(next("2027-03-31T12:00:00Z", "USDC")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-03-31"]);
+    const g = recoveryGuideFor(r)!;
+    expect(g.links.map((l) => g.sources[l.sourceId]!.url)).toContain("https://docs.eclipse.xyz/eclipse-mainnet-winddown-notice");
+  });
+  it("sortie fermee : fonds bloques, sauf si la source cite d'autres routes encore ouvertes", () => {
+    const base = get("eclipse");
+    const after = Date.parse("2027-02-15T12:00:00Z");
+    const only = { ...base, deadlines: base.deadlines.map((d) => (d.kind === "BRIDGE_WITHDRAW_LAST" ? { ...d, otherExits: undefined } : d)) };
+    expect(evaluateChain(only, pos("ETH"), after)!.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(evaluateChain(base, pos("ETH"), after)!.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
   });
   it("Fantom : arret du 30/06/2026 reporte sans nouvelle date => P1 action requise, sans echeance inventee", () => {
     const r = get("fantom");

@@ -1,3 +1,4 @@
+import { getKnownTokensForChain } from "@wcore/core";
 import type { FastifyInstance } from "fastify";
 import {
   checkPrepared,
@@ -10,6 +11,7 @@ import {
 } from "@wcore/shared";
 
 import { createBudget, PROVIDER_LIMITS } from "../bridge/budget.js";
+import { rankBridgeTokens } from "../bridge/tokens.js";
 import { createCoverage, type RegistryChain } from "../bridge/coverage.js";
 import type { BridgeFeeConfig } from "../bridge/fees.js";
 import type { ProviderAdapter } from "../bridge/types.js";
@@ -77,7 +79,10 @@ export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps)
     if (!tokenBudgets[adapter.id].tryTake()) return null;
     let tokens: BridgeToken[] | null = null;
     try {
-      tokens = await adapter.listTokens(chainId, AbortSignal.timeout(deps.timeoutMs ?? 10_000));
+      const listed = await adapter.listTokens(chainId, AbortSignal.timeout(deps.timeoutMs ?? 10_000));
+      const key = deps.chains().find((c) => c.chainId === chainId)?.key;
+      const known = key ? await getKnownTokensForChain(key) : [];
+      tokens = rankBridgeTokens(listed, new Set(known.map((t) => t.contract.toLowerCase())));
     } catch {
       // The error is dropped on purpose: it may carry request headers.
     }

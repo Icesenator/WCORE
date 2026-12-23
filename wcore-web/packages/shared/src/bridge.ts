@@ -6,7 +6,8 @@ export interface BridgeFee { label: string; amountUsd: number | null; included: 
 export interface BridgeRoute { provider: BridgeProviderId; routeId: string; tool: string; toAmountRaw: string; toAmountMinRaw: string; fees: BridgeFee[]; gasUsd: number | null; etaSec: number | null }
 export interface BridgeProviderResult { provider: BridgeProviderId; status: BridgeProviderStatus; routes: BridgeRoute[] }
 export interface BridgeQuoteRequest { fromChainId: number; toChainId: number; fromToken: string; toToken: string; amountRaw: string }
-export interface BridgeToken { address: string; symbol: string; decimals: number; native: boolean }
+/** `verified`: the native coin, or a contract of WCORE's own token registry. A ticker proves nothing. */
+export interface BridgeToken { address: string; symbol: string; decimals: number; native: boolean; verified?: boolean }
 export interface OfficialBridge { url: string; source: string; verifiedAt: string }
 export interface BridgeChain { key: string; chainId: number; name: string; lifi: boolean; relaySlug: string | null; gaszip: boolean; officialBridge: OfficialBridge | null }
 export interface BridgeChainsResponse { chains: BridgeChain[]; stale: BridgeProviderId[] }

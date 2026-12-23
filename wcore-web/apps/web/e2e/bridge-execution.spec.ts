@@ -94,8 +94,8 @@ const chains = [
 ];
 const tokensOf = (chainId: number) => ({
   tokens: [
-    { address: NATIVE, symbol: "ETH", decimals: 18, native: true },
-    { address: chainId === 8453 ? USDC_BASE : USDC_ARB, symbol: "USDC", decimals: 6, native: false },
+    { address: NATIVE, symbol: "ETH", decimals: 18, native: true, verified: true },
+    { address: chainId === 8453 ? USDC_BASE : USDC_ARB, symbol: "USDC", decimals: 6, native: false, verified: true },
   ],
 });
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { BridgeProviderResult, BridgeQuoteRequest } from "@wcore/shared";
-import { formatReceived, minutesLabel, noKnownRoute, quoteKey, statusMessage, visibleResults } from "../lib/bridge";
+import { formatReceived, minutesLabel, noKnownRoute, quoteKey, sameTicker, statusMessage, tokenLabel, visibleResults } from "../lib/bridge";
 
 const usdc = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const other = "0x4200000000000000000000000000000000000006";
@@ -46,4 +46,15 @@ test("no known route is only claimed when the provider lists are up to date", ()
   assert.equal(noKnownRoute(1, [], []), false);
   const route = { provider: "lifi", routeId: "r", tool: "t", toAmountRaw: "1", toAmountMinRaw: "1", fees: [], gasUsd: null, etaSec: null } as const;
   assert.equal(noKnownRoute(0, [], [{ provider: "lifi", status: "ok", routes: [{ ...route, fees: [] }] }]), false);
+});
+
+test("a token WCORE does not know shows its contract, and is never picked by its ticker", () => {
+  const t = (symbol: string, digit: string, verified?: boolean) => ({ address: `0x${digit.repeat(40)}`, symbol, decimals: 6, native: digit === "0", ...(verified === undefined ? {} : { verified }) });
+  assert.equal(tokenLabel(t("ETH", "0", true)), "ETH (native)");
+  assert.equal(tokenLabel(t("USDC", "1", true)), "USDC");
+  assert.equal(tokenLabel(t("USDC", "2", false)), "USDC · 0x2222…2222");
+  assert.equal(tokenLabel(t("USDC", "2")), "USDC · 0x2222…2222");
+  const usdc = t("USDC", "9", true);
+  assert.equal(sameTicker([t("ETH", "0", true), t("USDC", "2", false), t("USDC", "1", true)], usdc)?.address, `0x${"1".repeat(40)}`);
+  assert.equal(sameTicker([t("ETH", "0", true), t("USDC", "2", false)], usdc), undefined);
 });

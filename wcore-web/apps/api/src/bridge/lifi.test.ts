@@ -1,3 +1,4 @@
+import { rankBridgeTokens } from "./tokens.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -69,12 +70,21 @@ test("lifi lists EVM chains", async () => {
   await assert.rejects(createLifiAdapter({ fetch: reply(500, {}), apiKey: undefined }).listChains(signal()));
 });
 
-test("lifi lists tokens with the native one and the main stables first", async () => {
+const at = (digit: string) => `0x${digit.repeat(40)}`;
+
+test("lifi lists the readable token rows only", async () => {
   const t = (symbol: string, address: string, decimals = 18) => ({ symbol, address, decimals });
-  const f = reply(200, { tokens: { "8453": [t("AAA", "0x1"), t("DAI", "0x2"), t("USDC", "0x3", 6), t("ETH", ZERO), t("USDT", "0x4", 6), { symbol: "BAD", address: "0x5" }] } });
-  const tokens = await createLifiAdapter({ fetch: f, apiKey: undefined }).listTokens(8453, signal());
-  assert.deepEqual(tokens.map((x) => x.symbol), ["ETH", "USDC", "USDT", "DAI", "AAA"]);
-  assert.deepEqual(tokens[0], { address: ZERO, symbol: "ETH", decimals: 18, native: true });
+  const rows = [t("AAA", at("1")), t("ETH", ZERO), { symbol: "BAD", address: at("5") }, t("SHORT", "0x1"), t("HUGE", at("6"), 5000), t("L".repeat(200), at("7"))];
+  const tokens = await createLifiAdapter({ fetch: reply(200, { tokens: { "8453": rows } }), apiKey: undefined }).listTokens(8453, signal());
+  assert.deepEqual(tokens, [{ address: at("1"), symbol: "AAA", decimals: 18, native: false }, { address: ZERO, symbol: "ETH", decimals: 18, native: true }]);
+});
+
+test("a ticker alone never puts a token ahead of the contract WCORE knows", () => {
+  const t = (symbol: string, address: string) => ({ symbol, address, decimals: 6, native: address === ZERO });
+  const list = rankBridgeTokens([t("AAA", at("1")), t("USDC", at("2")), t("USDC", at("3")), t("DAI", at("4")), t("ETH", ZERO)], new Set([at("3")]));
+  assert.deepEqual(list.map((x) => [x.symbol, x.address, x.verified]), [
+    ["ETH", ZERO, true], ["USDC", at("3"), true], ["USDC", at("2"), false], ["DAI", at("4"), false], ["AAA", at("1"), false],
+  ]);
 });
 
 // ---- Lot 2: executable quotes and status ------------------------------------------------------------------

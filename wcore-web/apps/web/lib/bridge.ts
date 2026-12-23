@@ -1,4 +1,4 @@
-import type { BridgeProviderId, BridgeProviderResult, BridgeProviderStatus, BridgeQuoteRequest, BridgeStatusState } from "@wcore/shared";
+import type { BridgeProviderId, BridgeProviderResult, BridgeProviderStatus, BridgeQuoteRequest, BridgeStatusState, BridgeToken } from "@wcore/shared";
 import { formatUnits } from "viem";
 
 /** Pure helpers of the /bridge page. */
@@ -79,3 +79,13 @@ export function statusQuery(entry: { provider: BridgeProviderId; txHash: string;
   else params.set("txHash", entry.txHash);
   return params.toString();
 }
+
+/** A ticker can be copied: a token outside WCORE's registry always shows its contract. */
+export function tokenLabel(t: BridgeToken): string {
+  if (t.native) return `${t.symbol} (native)`;
+  return t.verified ? t.symbol : `${t.symbol} · ${shortAddress(t.address)}`;
+}
+
+/** The same token on the other chain, picked for the visitor: only among the contracts WCORE knows. */
+export const sameTicker = (tokens: readonly BridgeToken[], token: BridgeToken | undefined): BridgeToken | undefined =>
+  tokens.find((t) => t.verified && t.symbol === token?.symbol);

@@ -19,6 +19,12 @@ describe("guides de recuperation", () => {
     for (const key of ["abstract", "neon", "cronos_zkevm", "lisk", "blast", "gravity", "bob", "stride"]) expect(RECOVERY_GUIDES[key], key).toBeDefined();
   });
 
+  it("Gravity Alpha : le guide mene au portail officiel et dit ce qu'il ne couvre pas", () => {
+    const g = RECOVERY_GUIDES.gravity!;
+    expect(g.links.map((l) => g.sources[l.sourceId]!.url)).toContain("https://app.galxe.com/sunset");
+    expect(g.eligibility!.some((i) => /USDT, USDC/.test(i.fr) && /not covered/.test(i.en))).toBe(true);
+  });
+
   it("une fiche dont l'etat de recuperation a change ne recoit pas le guide perime", () => {
     const lisk = VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "lisk")!;
     expect(recoveryGuideFor({ ...lisk, recoveryAfterShutdown: "AVAILABLE" })).toBeNull();

@@ -35,6 +35,7 @@ export interface RecoveryGuide {
 const READ_20261125 = "2026-11-25T05:50:00Z";
 const READ_20261220 = "2026-12-20T13:45:00Z"; // Abstract : hub relu en mode limite
 const READ_20261223 = "2026-12-23T03:50:00Z"; // BOB et Stride
+const READ_GRAVITY = "2026-12-23T05:45:00Z"; // portail de reclamation ouvert
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
   // Sophon : guide de retrait retire le 08/12/2026, l'arret du reseau est effectif (fiche RETIRED, RPC et explorateur sans DNS) :
@@ -159,18 +160,31 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
   },
 
   gravity: {
-    appliesWhen: "UNKNOWN",
+    appliesWhen: "AVAILABLE",
     links: [
-      { sourceId: "galxe", labelFr: "Aide officielle Galxe (dates et consignes)", labelEn: "Official Galxe help (dates and instructions)" },
+      { sourceId: "portal", labelFr: "Portail officiel de réclamation (app.galxe.com/sunset)", labelEn: "Official claim portal (app.galxe.com/sunset)" },
+      { sourceId: "claim", labelFr: "Aide officielle Galxe : réclamer ses actifs", labelEn: "Official Galxe help: claiming your assets" },
     ],
     steps: [
-      { fr: "Gravity Alpha s'est arrêté le 1er novembre 2026 : selon l'aide officielle, les actifs restés dessus « can no longer be transferred ».", en: "Gravity Alpha stopped on 1 November 2026: according to the official help page, assets left on it “can no longer be transferred”.", sourceIds: ["galxe"] },
-      { fr: "Aucune procédure de récupération n'est publiée ; la page renvoie vers le support Galxe pour toute question.", en: "No recovery procedure is published; the page points to Galxe Support for any question.", sourceIds: ["galxe"] },
+      { fr: "Ouvrir app.galxe.com/sunset, choisir dans son portefeuille l'adresse qui détenait les fonds sur Gravity Alpha, puis se connecter à Galxe avec elle.", en: "Open app.galxe.com/sunset, select in your wallet the address that held the funds on Gravity Alpha, then log in to Galxe with it.", sourceIds: ["portal", "claim"] },
+      { fr: "Réclamer le G et le WG restés sur Gravity Alpha, le G qui y était mis en staking et les fonds Smart Savings : tout se réclame sur Ethereum, sans délai d'attente.", en: "Claim the G and WG left on Gravity Alpha, the G staked there and Smart Savings funds: everything is claimed on Ethereum, with no waiting period.", sourceIds: ["claim"] },
+      { fr: "Recommencer pour chaque adresse concernée : chacune se réclame séparément.", en: "Repeat for each address concerned: each one is claimed separately.", sourceIds: ["portal"] },
+    ],
+    eligibility: [
+      { fr: "Le G mis en staking sur Ethereum ou BNB Chain se retire sur la chaîne où il a été mis, après 7 jours d'attente.", en: "G staked on Ethereum or BNB Chain is withdrawn on the network where it was staked, after a 7-day waiting period.", sourceIds: ["claim"] },
+      { fr: "Les autres jetons restés dans un portefeuille sur Gravity Alpha (USDT, USDC, ETH…) ne sont pas couverts : Galxe dit ne pas pouvoir assurer qu'ils seront récupérables.", en: "Other tokens left in a wallet on Gravity Alpha (USDT, USDC, ETH…) are not covered: Galxe says it cannot promise they will be recoverable.", sourceIds: ["claim", "galxe"] },
+    ],
+    feesAndRisks: [
+      { fr: "Les frais de réseau sont à payer : prévoir de l'ETH sur Ethereum, ou du BNB pour du G mis en staking sur BNB Chain.", en: "You pay the network fees: have some ETH on Ethereum, or BNB for G staked on BNB Chain.", sourceIds: ["claim"] },
+      { fr: "Aucune date limite n'est publiée à ce jour ; Galxe l'annoncera dans son aide et sur son compte X officiel, @Galxe.", en: "No deadline has been published to date; Galxe will announce it in its help center and on its official X account, @Galxe.", sourceIds: ["galxe"] },
+      { fr: "C'est la seule page officielle de réclamation : ignorer les messages privés et les liens qui proposent d'aider à récupérer des fonds, et ne jamais donner sa phrase secrète.", en: "It is the only official claim page: ignore direct messages and links that offer to help you recover funds, and never give your seed phrase.", sourceIds: ["claim"] },
     ],
     sources: {
-      galxe: { url: "https://help.galxe.com/en/articles/16010489-gravity-l1-mainnet-is-now-live", publisher: "Galxe Help Center", official: true, retrievedAt: READ_20261125 },
+      portal: { url: "https://app.galxe.com/sunset", publisher: "Galxe (portail officiel de réclamation)", publisherEn: "Galxe (official claim portal)", official: true, retrievedAt: READ_GRAVITY },
+      claim: { url: "https://help.galxe.com/en/articles/18361711-galxe-is-integrating-into-gravity-what-you-need-to-know", publisher: "Galxe Help Center", official: true, retrievedAt: READ_GRAVITY },
+      galxe: { url: "https://help.galxe.com/en/articles/16010489-gravity-l1-mainnet-is-now-live", publisher: "Galxe Help Center", official: true, retrievedAt: READ_GRAVITY },
     },
-    verifiedAt: READ_20261125,
+    verifiedAt: READ_GRAVITY,
   },
 
   forma: {

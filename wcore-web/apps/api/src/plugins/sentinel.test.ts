@@ -111,12 +111,12 @@ describe("routes", () => {
     assert.equal(guide("zklinknova"), null);
   });
 
-  test("GET /api/sentinel/alerts : 401 sans session ; avec session, P0 Gravity a fonds bloques + notification en attente", async () => {
+  test("GET /api/sentinel/alerts : 401 sans session ; avec session, P0 Gravity a reclamer + notification en attente", async () => {
     const { app } = await build({ exposures: [gravityPositive] });
     assert.equal((await app.inject({ method: "GET", url: "/api/sentinel/alerts" })).statusCode, 401);
     const res = await app.inject({ method: "GET", url: "/api/sentinel/alerts", headers: { "x-user": "u1" } });
     const body = res.json() as { alerts: { id: string; code: string; severity: string; acknowledged: boolean }[]; pendingNotificationIds: string[] };
-    const g = body.alerts.find((a) => a.code === "FUNDS_STRANDED_AFTER_SHUTDOWN")!;
+    const g = body.alerts.find((a) => a.code === "RECOVERY_WINDOW_OPEN")!;
     assert.equal(g.severity, "P0");
     assert.ok(body.pendingNotificationIds.includes(g.id));
   });
@@ -124,7 +124,7 @@ describe("routes", () => {
   test("accuse de reception : la notification quitte la file en attente, l alerte reste visible", async () => {
     const { app } = await build({ exposures: [gravityPositive] });
     const first = (await app.inject({ method: "GET", url: "/api/sentinel/alerts", headers: { "x-user": "u1" } })).json() as { alerts: { id: string; code: string }[] };
-    const id = first.alerts.find((a) => a.code === "FUNDS_STRANDED_AFTER_SHUTDOWN")!.id;
+    const id = first.alerts.find((a) => a.code === "RECOVERY_WINDOW_OPEN")!.id;
     const ack = await app.inject({ method: "POST", url: `/api/sentinel/alerts/${encodeURIComponent(id)}/ack`, headers: { "x-user": "u1" } });
     assert.equal(ack.statusCode, 200);
     const after = (await app.inject({ method: "GET", url: "/api/sentinel/alerts", headers: { "x-user": "u1" } })).json() as { alerts: { id: string; acknowledged: boolean }[]; pendingNotificationIds: string[] };

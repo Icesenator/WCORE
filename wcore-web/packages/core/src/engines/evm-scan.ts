@@ -281,6 +281,7 @@ export async function getEvmWalletAssets(
   const discoveryStart = Date.now();
   const { chunkSize, maxBlocks } = resolveLogPagination(key);
   let logCoverage: LogCoverage | undefined;
+  let skippedBlocks = 0;
   const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number }> = (async () => {
     let discoveredTokens: DiscoveredToken[];
     let usedIncremental = false;
@@ -293,7 +294,7 @@ export async function getEvmWalletAssets(
 
       // Search the unseen delta, no more and no less, when a valid cursor exists.
       if (cachedLastBlock != null && hasCachedDiscovery && currentBlock > cachedLastBlock) {
-        logRange.fromBlock = resumeFromCursor(key, cachedLastBlock, currentBlock, maxBlocks);
+        ({ fromBlock: logRange.fromBlock, skippedBlocks } = resumeFromCursor(cachedLastBlock, currentBlock, maxBlocks));
         usedIncremental = true;
       }
 
@@ -313,6 +314,7 @@ export async function getEvmWalletAssets(
             toBlock: logRange.toBlock,
             maxBlockRange: chunkSize,
             maxChunksPerDirection: Math.ceil(maxBlocks / chunkSize),
+            skipped: { chainKey: key, blocks: skippedBlocks },
           });
           logCoverage = logs.coverage;
           return logs;

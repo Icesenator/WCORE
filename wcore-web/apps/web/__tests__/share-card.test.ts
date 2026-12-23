@@ -46,7 +46,8 @@ describe("portfolio outputs with real API failure shapes", () => {
     });
   }
 
-  for (const message of ["[BAL_CACHE] hit", "decimals_unknown for ibc/ABC", "explorer API No tokens found"]) {
+  for (const message of ["[BAL_CACHE] hit", "decimals_unknown for ibc/ABC", "explorer API No tokens found",
+    "[logs] SKIPPED 26851 blocks since the last reading: too old to be searched"]) {
     test(`a benign '${message}' error on an empty chain stays usable`, () => {
       const state = portfolioOutputAvailability({ scanComplete: true, chains: [apiFailed("BASE", message)] });
       assert.equal(state.failedChains, 0);

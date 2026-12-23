@@ -289,11 +289,11 @@ test("négatif : le curseur ne recule jamais", () => {
 });
 
 test("reprise : juste après le curseur, même plus vieux que la fenêtre, jamais plus loin que la profondeur ni avant le bloc 0", () => {
-  assert.equal(resumeFromCursor("X", BASE, BASE + 100, 40_000), hex(BASE + 1));
-  assert.equal(resumeFromCursor("X", BASE, BASE + 39_999, 40_000), hex(BASE + 1));
-  assert.equal(resumeFromCursor("X", BASE, BASE + 40_000, 40_000), hex(BASE + 1));
-  assert.equal(resumeFromCursor("X", BASE, BASE + 40_001, 40_000), hex(BASE + 2));
-  assert.equal(resumeFromCursor("X", 5, 100, 40_000), hex(6));
+  assert.deepEqual(resumeFromCursor(BASE, BASE + 100, 40_000), { fromBlock: hex(BASE + 1), skippedBlocks: 0 });
+  assert.deepEqual(resumeFromCursor(BASE, BASE + 40_000, 40_000), { fromBlock: hex(BASE + 1), skippedBlocks: 0 });
+  assert.deepEqual(resumeFromCursor(BASE, BASE + 40_001, 40_000), { fromBlock: hex(BASE + 2), skippedBlocks: 1 });
+  assert.deepEqual(resumeFromCursor(BASE, BASE + 52_000, 40_000), { fromBlock: hex(BASE + 12_001), skippedBlocks: 12_000 });
+  assert.deepEqual(resumeFromCursor(5, 100, 40_000), { fromBlock: hex(6), skippedBlocks: 0 });
 });
 
 // ── Configuration ───────────────────────────────────────────────────────────

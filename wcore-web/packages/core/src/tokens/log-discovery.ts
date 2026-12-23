@@ -3,6 +3,7 @@ import { TRANSFER_EVENT_TOPIC } from "./abi.js";
 import {
   LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION,
   formatPartialCoverageError,
+  formatSkippedBlocks,
   planLogChunks,
   type LogCoverage,
 } from "./log-pagination.js";
@@ -25,6 +26,8 @@ export interface TransferLogDiscoveryParams {
   maxChunksPerDirection?: number;
   /** Segments en vol par direction ; défaut LOG_CHUNK_CONCURRENCY. */
   chunkConcurrency?: number;
+  /** Blocs non lus depuis la dernière lecture, trop anciens pour `fromBlock` (resumeFromCursor). */
+  skipped?: { chainKey: string; blocks: number };
 }
 
 export interface TransferLogDiscoveryResult {
@@ -77,6 +80,10 @@ export async function discoverTokensByTransferLogs(params: TransferLogDiscoveryP
   const toBlock = params.toBlock ?? "latest";
   const found = new Set<string>();
   const errors: string[] = [];
+  if (params.skipped?.blocks) {
+    errors.push(formatSkippedBlocks(params.skipped.blocks));
+    console.log(`${params.skipped.chainKey}: ${errors[0]}`);
+  }
 
   const fromNum = parseInt(String(fromBlock), 16);
   const toNum = parseInt(String(toBlock), 16);

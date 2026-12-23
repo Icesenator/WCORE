@@ -205,9 +205,9 @@ export async function getEvmWalletsAssets(
       const hasCachedDiscovery = Array.isArray(cachedTokens);
 
       // Search the unseen delta, no more and no less, when a valid cursor exists
-      const fromBlock = cachedBlock != null && hasCachedDiscovery && currentBlock > cachedBlock
-        ? resumeFromCursor(key, cachedBlock, currentBlock, maxBlocks)
-        : logRange.fromBlock;
+      const { fromBlock, skippedBlocks } = cachedBlock != null && hasCachedDiscovery && currentBlock > cachedBlock
+        ? resumeFromCursor(cachedBlock, currentBlock, maxBlocks)
+        : { fromBlock: logRange.fromBlock, skippedBlocks: 0 };
       let logCoverage: LogCoverage | undefined;
 
       // Fire-and-forget: write discovery cache + cursor in background.
@@ -243,6 +243,7 @@ export async function getEvmWalletsAssets(
                   toBlock: logRange.toBlock,
                   maxBlockRange: chunkSize,
                   maxChunksPerDirection: Math.ceil(maxBlocks / chunkSize),
+                  skipped: { chainKey: key, blocks: skippedBlocks },
                 });
                 logCoverage = logs.coverage;
                 return logs;

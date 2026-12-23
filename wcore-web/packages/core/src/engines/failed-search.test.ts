@@ -15,6 +15,7 @@ import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
 import { EvmRpc } from "../rpc/index.js";
 
 const OWNER = "0x00000000000000000000000000000000000000a1";
+const OTHER = "0x00000000000000000000000000000000000000a2";
 const TOKEN = "0x1111111111111111111111111111111111111111";
 // No explorer, no known token: the logs are the only search. The nodes of CAPPED bound it (RPC.MAX_LOG_RANGE).
 const CHAIN = "SONIC";
@@ -23,11 +24,12 @@ const MAX_RANGE = Number(getChain(CAPPED)!.RPC!.MAX_LOG_RANGE);
 const HEAD = 60_000_000;
 const hex = (n: number) => `0x${n.toString(16)}`;
 
-interface Net { head: number; refusesLogs?: boolean; refusedBlock?: number; transferBlock?: number; chain?: string; maxRange?: number }
+interface Net { head: number; refusesLogs?: boolean; refusedWallet?: string; refusedBlock?: number; transferBlock?: number; chain?: string; maxRange?: number }
 
 /** Every node of the chain answers the same way, and knows one transfer of TOKEN to the wallet. */
-function network({ head, refusesLogs = false, refusedBlock = -1, transferBlock = 0, chain = CHAIN, maxRange = chain === CAPPED ? MAX_RANGE : Infinity }: Net) {
+function network({ head, refusesLogs = false, refusedWallet, refusedBlock = -1, transferBlock = 0, chain = CHAIN, maxRange = chain === CAPPED ? MAX_RANGE : Infinity }: Net) {
   const read = new Set<string>();
+  const oldest = new Map<string, number>();
   const fetchImpl = (async (_url: string, init: { body: string }) => {
     const reply = (req: { id: number; method: string; params: unknown[] }) => {
       const p = req.params[0] as Record<string, string>;
@@ -39,6 +41,9 @@ function network({ head, refusesLogs = false, refusedBlock = -1, transferBlock =
       if (req.method === "eth_call") { read.add(String(p.to).toLowerCase()); return fail("execution reverted"); }
       if (req.method !== "eth_getLogs" || refusesLogs) return fail("limit exceeded");
       const [from, to] = [parseInt(p.fromBlock!, 16), parseInt(p.toBlock!, 16)];
+      const wallet = `0x${(p.topics as unknown as Array<string | null>).slice(1).find(Boolean)!.slice(-40)}`;
+      oldest.set(wallet, Math.min(oldest.get(wallet) ?? Infinity, from));
+      if (wallet === refusedWallet) return fail("limit exceeded");
       if (to - from + 1 > maxRange) return fail("block range too large");
       if (refusedBlock >= from && refusedBlock <= to) return fail("limit exceeded");
       const inside = transferBlock >= from && transferBlock <= to;
@@ -47,7 +52,7 @@ function network({ head, refusesLogs = false, refusedBlock = -1, transferBlock =
     const body = JSON.parse(init.body);
     return new Response(JSON.stringify(Array.isArray(body) ? body.map(reply) : reply(body)), { status: 200 });
   }) as unknown as typeof fetch;
-  return { chain, rpc: new EvmRpc(fetchImpl), findsToken: () => read.has(TOKEN) };
+  return { chain, rpc: new EvmRpc(fetchImpl), findsToken: () => read.has(TOKEN), oldestBlockAsked: (wallet: string) => oldest.get(wallet) };
 }
 
 const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => 1 };
@@ -140,7 +145,7 @@ for (const [name, read] of ENGINES) {
     assert.ok(next.findsToken(), "the next reading starts again where the search stopped");
   });
 
-  test(`${name}: a gap too deep to be searched keeps the most recent blocks, and the server log counts the others`, async (t) => {
+  test(`${name}: a gap too deep to be searched keeps the most recent blocks, and the reading counts the others`, async (t) => {
     const cache = new MemoryCacheStore();
     await read(network({ head: HEAD, chain: CAPPED }), cache, true);
 
@@ -148,10 +153,34 @@ for (const [name, read] of ENGINES) {
     t.mock.method(console, "log", (line: unknown) => { lines.push(String(line)); });
     const head = HEAD + 100 * MAX_RANGE;
     const next = network({ head, chain: CAPPED, transferBlock: head - 50 });
-    await read(next, cache, true);
+    const errors = await read(next, cache, true);
     assert.ok(next.findsToken(), "the token received in the last blocks is found");
     // The cursor was 100 blocks behind HEAD, and one reading goes back 40 pieces.
-    assert.deepEqual(lines.filter((line) => line.startsWith("[logs]")),
-      [`[logs] ${CAPPED}: ${60 * MAX_RANGE + 100} blocks since the last reading are too old to be searched`]);
+    const skipped = `[logs] SKIPPED ${60 * MAX_RANGE + 100} blocks since the last reading: too old to be searched`;
+    assert.deepEqual(errors.filter((e) => e.startsWith("[logs]")), [skipped], "said by the reading itself");
+    assert.deepEqual(lines.filter((line) => line.includes("[logs]")), [`${CAPPED}: ${skipped}`], "and counted per chain in the server log");
+
+    const later = await read(network({ head: head + 1_000, chain: CAPPED }), cache, true);
+    assert.deepEqual(later.filter((e) => e.startsWith("[logs]")), [], "the next reading has nothing left to skip");
   });
 }
+
+test("batch: a wallet whose search is refused neither moves its own cursor nor holds back the others", async () => {
+  const cache = new MemoryCacheStore();
+  const readAll = async (wallets: string[], net: ReturnType<typeof network>) =>
+    (await getEvmWalletsAssets(wallets, net.chain, options(net, cache, true))).wallets.map((w) => w.assets.errors);
+  await readAll([OWNER], network({ head: HEAD, chain: CAPPED }));
+  await readAll([OTHER], network({ head: HEAD + 3 * MAX_RANGE, chain: CAPPED }));
+  // A cursor stays 100 blocks behind the head it was written at.
+  const [owner, other] = [HEAD - 99, HEAD + 3 * MAX_RANGE - 99];
+
+  const head = HEAD + 5 * MAX_RANGE;
+  const first = network({ head, chain: CAPPED, refusedWallet: OWNER });
+  const errors = await readAll([OWNER, OTHER], first);
+  assert.deepEqual(errors.map(refused), [true, false], "only the refused wallet is incomplete");
+  assert.deepEqual([OWNER, OTHER].map(first.oldestBlockAsked), [owner, other], "each wallet starts from its own cursor");
+
+  const next = network({ head: head + 1_000, chain: CAPPED });
+  assert.deepEqual((await readAll([OWNER, OTHER], next)).map(refused), [false, false]);
+  assert.deepEqual([OWNER, OTHER].map(next.oldestBlockAsked), [owner, head - 99], "the refused blocks are asked again, the others are not");
+});

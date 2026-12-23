@@ -54,12 +54,11 @@ export function resolveLogPagination(chainKey: string): { chunkSize: number; max
 /**
  * Premier bloc à parcourir quand une lecture précédente a laissé un curseur : le suivant, même plus vieux que la
  * fenêtre habituelle, sinon personne ne lirait les blocs entre les deux. Au-delà de `maxBlocks`, les plus anciens
- * sont abandonnés : le journal du serveur les compte, sans adresse.
+ * sont abandonnés : `skippedBlocks` les compte.
  */
-export function resumeFromCursor(chainKey: string, cursor: number, currentBlock: number, maxBlocks: number): string {
-  const oldest = Math.max(0, currentBlock - maxBlocks + 1);
-  if (cursor + 1 < oldest) console.log(`[logs] ${chainKey}: ${oldest - cursor - 1} blocks since the last reading are too old to be searched`);
-  return `0x${Math.max(cursor + 1, oldest).toString(16)}`;
+export function resumeFromCursor(cursor: number, currentBlock: number, maxBlocks: number): { fromBlock: string; skippedBlocks: number } {
+  const from = Math.max(cursor + 1, currentBlock - maxBlocks + 1);
+  return { fromBlock: `0x${from.toString(16)}`, skippedBlocks: from - cursor - 1 };
 }
 
 /**
@@ -80,6 +79,11 @@ export function nextDiscoveryCursor(params: {
   if (target <= 0) return undefined;
   if (cachedLastBlock != null && target <= cachedLastBlock) return undefined;
   return target;
+}
+
+/** Dit par la lecture, sans la dégrader (API : liste bénigne) : la suivante ne pourra pas faire mieux. */
+export function formatSkippedBlocks(blocks: number): string {
+  return `[logs] SKIPPED ${blocks} blocks since the last reading: too old to be searched`;
 }
 
 export function formatPartialCoverageError(c: LogCoverage): string {

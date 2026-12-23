@@ -569,6 +569,10 @@ describe("gsheetPlugin", () => {
     assert.equal(hasDegradingErrors(["[PRICE_REPAIR_FAILED] price_batch_failed"]), true);
     assert.equal(hasDegradingErrors(["[PRICE_REPAIR_FAILED] X price: NO_PRICE"]), true, "checked before the benign list");
     assert.equal(hasDegradingErrors(["AAA price: NO_PRICE"]), false, "a lone price gap stays benign");
+    // Blocks too old to be searched are said, but the next reading cannot do better: a chain whose nodes accept few
+    // blocks (Monad) would stay degraded for good, and the sheet would keep its old rows. A refused search can still end.
+    assert.equal(hasDegradingErrors(["[logs] SKIPPED 26851 blocks since the last reading: too old to be searched"]), false);
+    assert.equal(hasDegradingErrors(["[logs] PARTIAL coverage none of 0x1-0x2; pending 0x1-0x2; chunks 0/2"]), true);
   });
 
   test("a wallet re-read as empty from the short cache is not degraded, unless something else failed", async () => {

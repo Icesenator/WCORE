@@ -67,6 +67,8 @@ export interface AtlasScanOptions {
   fetchImpl?: typeof fetch;
   intraScanCache?: IntraScanCache;
   signal?: AbortSignal;
+  /** See DispatchOptions.onChainAnswered. */
+  onChainAnswered?: () => void;
   /** Contrats demandés par l'appelant : ATLAS n'a pas de contrats, chacun reste « unknown ». */
   customTokens?: string[];
   /** Mode strict (seuls les contrats demandés) : aucun jeton ATLAS n'en est un, la liste reste vide. */
@@ -89,6 +91,7 @@ export async function getAtlasWalletAssets(
 
   const discoveryStart = Date.now();
   const rows = await fetchAtlasBalances(opts.fetchImpl ?? fetch, atlasAccountRpcUrl(chain), address, opts.signal);
+  opts.onChainAnswered?.();
   const totals = sumByAsset(rows);
   const discoveryMs = Date.now() - discoveryStart;
 

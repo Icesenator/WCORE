@@ -29,6 +29,8 @@ export interface DispatchOptions {
   forceRefresh?: boolean;
   fxRate?: number;
   signal?: AbortSignal;
+  /** Called once the chain itself has answered this scan, whatever happens next (circuit breaker accounting). */
+  onChainAnswered?: () => void;
 }
 
 export async function getWalletAssets(

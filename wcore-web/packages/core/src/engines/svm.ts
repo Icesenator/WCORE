@@ -1,3 +1,4 @@
+import { MAX_TOKEN_DECIMALS } from "../tokens/abi.js";
 import { getChain } from "../chains/index.js";
 import { cacheKey } from "@wcore/shared";
 import type { ChainConfig } from "../types.js";
@@ -171,6 +172,8 @@ export async function getSvmWalletAssets(
     customTokens?: string[];
     /** Cancels the scan's outbound work; the caller's timeout stopped here before. */
     signal?: AbortSignal;
+    /** See DispatchOptions.onChainAnswered. */
+    onChainAnswered?: () => void;
   } = {},
 ): Promise<SvmWalletAssets> {
   const key = normalizeChainKey(chainKey);
@@ -229,6 +232,7 @@ export async function getSvmWalletAssets(
 
   const nativeStart = Date.now();
   const nativeRead = await readSvmNativeBalance(rpc, endpoints, address, errors);
+  if (nativeRead.answered) opts.onChainAnswered?.();
   let nativeBalance = nativeRead.balance;
 
   // Fallback to cached native balance when RPC consensus fails
@@ -413,12 +417,12 @@ async function readSvmNativeBalance(
   endpoints: string[],
   address: string,
   errors: string[],
-): Promise<{ balance: bigint; consensusFailed: boolean }> {
+): Promise<{ balance: bigint; consensusFailed: boolean; answered: boolean }> {
   // v4.15.42: Multi-RPC consensus for SVM native balance
   // Prevents stale-RPC zero balances from overwriting correct cached values
   if (!endpoints || endpoints.length === 0) {
     errors.push("native balance: no RPC endpoints");
-    return { balance: 0n, consensusFailed: true };
+    return { balance: 0n, consensusFailed: true, answered: false };
   }
 
   const results = await Promise.allSettled(
@@ -437,7 +441,7 @@ async function readSvmNativeBalance(
       .filter((r): r is PromiseRejectedResult => r.status === "rejected")
       .map(r => r.reason instanceof Error ? r.reason.message : String(r.reason));
     errors.push(`native balance failed on all ${endpoints.length} RPCs: ${failures.join("; ").slice(0, 200)}`);
-    return { balance: 0n, consensusFailed: true };
+    return { balance: 0n, consensusFailed: true, answered: false };
   }
 
   const consensus = reachConsensus(
@@ -451,7 +455,7 @@ async function readSvmNativeBalance(
   // balance. Only accept consensus zero when ALL successes agree on zero.
   if (consensus.consensus && consensus.value !== null) {
     if (consensus.value > 0n || successes.every(s => s.value === 0n)) {
-      return { balance: consensus.value, consensusFailed: false };
+      return { balance: consensus.value, consensusFailed: false, answered: true };
     }
     // Consensus is zero but some RPCs report non-zero. Don't discard the
     // positive responses — use the max as a best guess (degraded).
@@ -464,10 +468,10 @@ async function readSvmNativeBalance(
   const maxBalance = successes.reduce((max, s) => s.value > max ? s.value : max, 0n);
   if (maxBalance > 0n) {
     errors.push(`[DEGRADED] native balance: no strict consensus (${consensus.votes}/${consensus.total} agree) using max reported balance`);
-    return { balance: maxBalance, consensusFailed: true };
+    return { balance: maxBalance, consensusFailed: true, answered: true };
   }
   errors.push(`native balance: no consensus (${consensus.votes}/${consensus.total} agree) and all RPCs report zero`);
-  return { balance: 0n, consensusFailed: true };
+  return { balance: 0n, consensusFailed: true, answered: true };
 }
 
 interface SvmTokenAccount {
@@ -821,6 +825,7 @@ function rawAmountToNumber(raw: string | number | bigint, decimals: number): num
   const value = rawAmountToBigInt(raw);
   const safeDecimals = Math.max(0, Math.trunc(decimals));
   if (safeDecimals === 0) return Number(value.toString());
+  if (!(safeDecimals <= MAX_TOKEN_DECIMALS)) return 0;
   const divisor = 10n ** BigInt(safeDecimals);
   const whole = value / divisor;
   const fraction = value % divisor;

@@ -7,7 +7,7 @@ import { metrics } from "@wcore/core";
 import { AnyAddress, isAtlasBalanceChain } from "@wcore/shared";
 import type { ChainScan, ScanResult } from "@wcore/shared";
 import { ScanJobParamsSchema, ScanRequestBodySchema, BatchScanRequestBodySchema } from "../schemas.js";
-import { getScanResultCacheKey, scanResultCacheFor, getEngineCacheForScan, hasCachedValue, isRetriableNonEvmResult, shouldCacheAssets, calcCleanChainValue, runWithTimeout, chainCircuitOutcome, applyChainCircuitOutcome } from "./scan-utils.js";
+import { getScanResultCacheKey, scanResultCacheFor, getEngineCacheForScan, hasCachedValue, isRetriableNonEvmResult, shouldCacheAssets, calcCleanChainValue, runWithTimeout, chainCircuitOutcome, applyChainCircuitOutcome, trackChainAnswers } from "./scan-utils.js";
 import { getPostgresScanJobQueue, jobPrincipal, type ScanJobProgress, type ScanJobQueue } from "./scan-job.js";
 import { SCAN_POLL_TOKEN_HEADER, scanPollToken, verifyScanPollToken } from "./scan-poll-token.js";
 import { classifyScanError, consumeScanBudget, hasDegradingErrors, isUnreachableScan, scanRequestCost } from "../server-helpers.js";
@@ -162,6 +162,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const getWalletAssets = deps.engine?.getWalletAssets ?? coreGetWalletAssets;
     const pricingCache = new RedisPricingCache(sharedCache);
     const intraScanPriceCache = new Map() as IntraScanCache;
+    const answers = trackChainAnswers(getChain);
 
     const rawChains: WalletAssets[] = [];
     for (const chain of openCircuits) {
@@ -203,7 +204,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
       try {
         const engineCache = getEngineCacheForScan(forceRefresh, getChain(chain)?.vm, sharedCache);
         const handle = runWithTimeout<WalletAssets>((signal) => {
-          const p = getWalletAssets(parsedAddress.data, chain, { cache: engineCache, sharedPriceCache: pricingCache, logBlockRange, customTokens, strictTokens, intraScanCache: intraScanPriceCache, forceRefresh, fxRate, signal });
+          const p = getWalletAssets(parsedAddress.data, chain, { onChainAnswered: answers.onChainAnswered(chain), cache: engineCache, sharedPriceCache: pricingCache, logBlockRange, customTokens, strictTokens, intraScanCache: intraScanPriceCache, forceRefresh, fxRate, signal });
           chainPromise = p;
           return p;
         }, CHAIN_TIMEOUT_MS);
@@ -258,7 +259,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     });
 
     for (const c of rawChains) {
-      applyChainCircuitOutcome(getCircuitBreaker(c.chain), c);
+      applyChainCircuitOutcome(getCircuitBreaker(c.chain), c, answers.atFault(c.chain, [parsedAddress.data]));
     }
 
     const chains: ChainScan[] = rawChains.map((chain) => buildChainScan(chain.chain, chain, fxRate));
@@ -368,6 +369,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const getWalletAssets = deps.engine?.getWalletAssets ?? coreGetWalletAssets;
     const pricingCache = new RedisPricingCache(sharedCache);
     const intraScanPriceCache = new Map<string, Promise<any>>();
+    const answers = trackChainAnswers(getChain);
 
     // Group chains by VM type for batching. Previously used require() which
     // throws "require is not defined" under ESM ��� evmChains stayed empty and
@@ -439,7 +441,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
       let chainPromise: Promise<{ wallets: Array<{ address: string; assets: WalletAssets }> }> | undefined;
       try {
         const handle = runWithTimeout<{ wallets: Array<{ address: string; assets: WalletAssets }> }>((signal) => {
-          const p = getEvmWalletsAssets(uncachedAddrs, chain, { cache: engineCache, sharedPriceCache: pricingCache, logBlockRange, customTokens, strictTokens, intraScanCache: intraScanPriceCache, forceRefresh, fxRate, signal });
+          const p = getEvmWalletsAssets(uncachedAddrs, chain, { onChainAnswered: answers.onChainAnswered(chain), cache: engineCache, sharedPriceCache: pricingCache, logBlockRange, customTokens, strictTokens, intraScanCache: intraScanPriceCache, forceRefresh, fxRate, signal });
           chainPromise = p;
           return p;
         }, BATCH_CHAIN_TIMEOUT_MS);
@@ -467,11 +469,11 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
             }).catch(() => {});
           }
           metrics.recordChainTimeout(chain);
-          getCircuitBreaker(chain).onFailure();
+          if (answers.atFault(chain, uncachedAddrs)) getCircuitBreaker(chain).onFailure();
           return { chain, wallets: uncachedAddrs.map(addr => ({ address: addr, assets: { chain, chainName: chain, native: { symbol: "NATIVE", balance: 0, priceEur: null, valueEur: null }, tokens: [], errors: [timeoutMsg], totalValueEur: 0, scanMs: 0 } })) };
         }
         metrics.recordOtherError(chain, msg);
-        getCircuitBreaker(chain).onFailure();
+        if (answers.atFault(chain, uncachedAddrs)) getCircuitBreaker(chain).onFailure();
         return { chain, wallets: uncachedAddrs.map(addr => ({ address: addr, assets: { chain, chainName: chain, native: { symbol: "NATIVE", balance: 0, priceEur: null, valueEur: null }, tokens: [], errors: [msg], totalValueEur: 0, scanMs: 0 } })) };
       }
     })));
@@ -633,6 +635,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const progress = structuredClone(job.progress);
     const pricingCache = new RedisPricingCache(sharedCache);
     const asyncIntraScanCache = new Map<string, Promise<any>>();
+    const answers = trackChainAnswers(getChain);
     let publishQueue = Promise.resolve(true);
 
     const publishLatest = () => {
@@ -669,7 +672,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
       try {
         const engineCache = getEngineCacheForScan(forceRefresh, getChain(chain)?.vm, sharedCache);
         const handle = runWithTimeout<WalletAssets>((chainSignal) => {
-          const p = getWalletAssets(job.address, chain, { cache: engineCache, sharedPriceCache: pricingCache, logBlockRange, customTokens, strictTokens, intraScanCache: asyncIntraScanCache, forceRefresh, fxRate, signal: chainSignal });
+          const p = getWalletAssets(job.address, chain, { onChainAnswered: answers.onChainAnswered(chain), cache: engineCache, sharedPriceCache: pricingCache, logBlockRange, customTokens, strictTokens, intraScanCache: asyncIntraScanCache, forceRefresh, fxRate, signal: chainSignal });
           chainPromise = p;
           return p;
         }, CHAIN_TIMEOUT_MS, signal);
@@ -696,7 +699,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
           resultCache.set(scanCacheKey, { ...assets, ts: Date.now() }, SCAN_RESULT_CACHE_TTL_MS).catch(() => {});
         }
         const outcome = chainCircuitOutcome({ errors: scanErrors, totalValueEur: assets.totalValueEur, tokens });
-        applyChainCircuitOutcome(getCircuitBreaker(chain), { errors: scanErrors, totalValueEur: assets.totalValueEur, tokens });
+        applyChainCircuitOutcome(getCircuitBreaker(chain), { errors: scanErrors, totalValueEur: assets.totalValueEur, tokens }, answers.atFault(chain, [job.address]));
         if (outcome === "failure") console.log(`[scan] ${chain}: failed (errors: ${scanErrors.slice(0, 2).join("; ")})`);
       } catch (error) {
         if (signal.aborted) return;
@@ -723,7 +726,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
         }
         recompute();
         await publishLatest();
-        if (!signal.aborted) getCircuitBreaker(chain).onFailure();
+        if (!signal.aborted && answers.atFault(chain, [job.address])) getCircuitBreaker(chain).onFailure();
         console.log(`[scan] ${chain}: exception - ${message}`);
       }
     })));

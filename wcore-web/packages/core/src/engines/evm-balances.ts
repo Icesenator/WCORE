@@ -89,6 +89,11 @@ export async function getRecentLogRange(
   };
 }
 
+/** True when a node of the chain gave this balance during this reading, even if they did not all agree. */
+export function answeredLive(decision: BalanceDecision): boolean {
+  return decision.votes.some((vote) => vote.source !== "cache" && !vote.error);
+}
+
 export async function readNativeBalance(
   dispatcher: RpcDispatcher,
   rpc: EvmRpc,

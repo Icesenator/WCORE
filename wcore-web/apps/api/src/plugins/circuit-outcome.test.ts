@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { chainCircuitOutcome, applyChainCircuitOutcome } from "./scan-utils.js";
+import { getChain } from "@wcore/core";
+import { addressFitsChain, chainCircuitOutcome, applyChainCircuitOutcome } from "./scan-utils.js";
 
 function countingBreaker() {
   const calls = { failures: 0, successes: 0 };
@@ -91,4 +92,30 @@ test("the synchronous scan route leaves breaker accounting to the aggregation lo
     /applyChainCircuitOutcome\(/.test(handler),
     "the synchronous route must account for every result through the shared helper",
   );
+});
+
+test("a chain that answered, or an address that cannot exist on it, is never a chain failure", () => {
+  const failed = { errors: ["[DEGRADED] TKN balance unavailable: no_votes"], totalValueEur: 0, tokens: [] };
+  const { calls, breaker } = countingBreaker();
+  applyChainCircuitOutcome(breaker, failed, false);
+  assert.deepEqual(calls, { failures: 0, successes: 0 });
+  applyChainCircuitOutcome(breaker, failed, true);
+  assert.deepEqual(calls, { failures: 1, successes: 0 });
+});
+
+test("addressFitsChain: the family, then the prefix and the checksum", () => {
+  const evm = "0x1111111111111111111111111111111111111111";
+  const svm = "AxU68jEGjXMj3YGRPSPVXg4qpYmUWhoBUfsbuhrFyDe4";
+  const cosmos = "cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqnrql8a";
+  const ton = "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c";
+  const fits = (address: string, chain: string) => addressFitsChain(address, getChain(chain));
+  for (const [address, chain] of [[evm, "BASE"], [evm, "ZERO_ATLAS"], [svm, "SOLANA"], [svm, "FOGO"], [cosmos, "COSMOS_HUB"], ["inj1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqe2hm49", "INJECTIVE"], [ton, "TON"]] as const) {
+    assert.equal(fits(address, chain), true, `${chain} ${address}`);
+    for (const other of [evm, svm, cosmos, ton]) if (other !== address) assert.equal(fits(other, chain), false, `${chain} ${other}`);
+  }
+  for (const chain of ["OSMOSIS", "INJECTIVE", "TERRA"]) assert.equal(fits(cosmos, chain), false, chain);
+  assert.equal(fits(cosmos.slice(0, -1) + "q", "COSMOS_HUB"), false, "somme de controle");
+  assert.equal(fits(ton.slice(0, -1) + "d", "TON"), false, "somme de controle");
+  assert.equal(fits("1".repeat(33), "SOLANA"), false, "33 octets");
+  assert.equal(addressFitsChain(evm, undefined), true, "chaine inconnue : rien a en dire");
 });

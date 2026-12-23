@@ -63,7 +63,7 @@ function walletIdentity(address: string): string {
 }
 
 export function scanQuestKeys(wallets: readonly ScannedWallet[]): string[] {
-  // validateChains met les cles en majuscules sans dedoublonner, et getChain ne connait aucun alias :
+  // validateChains met les cles en majuscules, et getChain ne connait aucun alias :
   // la cle en majuscules suffit a identifier une chaine.
   const chainsByWallet = new Map<string, Set<string>>();
   for (const w of wallets) {

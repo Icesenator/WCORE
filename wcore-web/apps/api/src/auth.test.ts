@@ -255,6 +255,22 @@ describe("auth nonce/login flow", () => {
     assert.equal(replay.error, "invalid_or_expired_nonce", "a nonce is single use");
   });
 
+  test("sign-in accepts the message the server issued, character for character", async () => {
+    const url = `/api/auth/nonce?address=${TEST_ACCOUNT.address}&chainId=1`;
+    for (const alter of [
+      (m: string) => m.replace("Sign in to WCORE.", "Sign in to WCORE"),
+      (m: string) => m.replace("sign in with your Ethereum account:", "sign this message"),
+      (m: string) => `${m}\n`,
+    ]) {
+      const { message } = JSON.parse((await app.inject({ method: "GET", url })).payload) as { message: string };
+      const altered = alter(message);
+      assert.notEqual(altered, message);
+      const signature = await TEST_ACCOUNT.signMessage({ message: altered });
+      const res = await app.inject({ method: "POST", url: "/api/auth/login", payload: { message: altered, signature, address: TEST_ACCOUNT.address } });
+      assert.equal((JSON.parse(res.payload) as { error?: string }).error, "invalid_or_expired_nonce");
+    }
+  });
+
   test("two simultaneous sign-ins with the same nonce: only one succeeds", async () => {
     const url = `/api/auth/nonce?address=${TEST_ACCOUNT.address}&chainId=1`;
     const { message } = JSON.parse((await app.inject({ method: "GET", url })).payload) as { message: string };

@@ -40,6 +40,12 @@ describe("validateChains", () => {
     if (result.ok) assert.deepEqual(result.chains, ["BASE", "ETHEREUM"]);
   });
 
+  test("keeps a repeated chain once", () => {
+    const result = validateChains(["base", "BASE", " Base ", "ethereum"]);
+    assert.equal(result.ok, true);
+    if (result.ok) assert.deepEqual(result.chains, ["BASE", "ETHEREUM"]);
+  });
+
   test("rejects invalid chain name", () => {
     const result = validateChains(["invalid_chain"]);
     assert.equal(result.ok, false);

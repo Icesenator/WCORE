@@ -1,12 +1,60 @@
 ﻿// Shared scan utilities extracted from scan.ts for reuse across endpoints.
-import type { CacheStore, WalletAssets } from "@wcore/core";
+import type { CacheStore, ChainConfig, WalletAssets } from "@wcore/core";
 import { linkAbortSignal } from "@wcore/core";
-import { cacheKey, isAtlasChainKey, type ChainScan } from "@wcore/shared";
+import { EvmAddress, SvmAddress, cacheKey, isAtlasChainKey, type ChainScan } from "@wcore/shared";
 import { hasDegradingErrors } from "../server-helpers.js";
 
 export interface TimeoutHandle<T> {
   promise: Promise<T>;
   cancel: () => void;
+}
+
+/** Which chains answered during one request, and which failures may be blamed on a chain. */
+export function trackChainAnswers(chainOf: (key: string) => ChainConfig | undefined) {
+  const answered = new Set<string>();
+  return {
+    onChainAnswered: (chain: string) => () => { answered.add(chain.toUpperCase()); },
+    atFault: (chain: string, addresses: readonly string[]): boolean =>
+      !answered.has(chain.toUpperCase()) && addresses.some((address) => addressFitsChain(address, chainOf(chain))),
+  };
+}
+
+const BECH32_CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+
+function isBech32(address: string, prefix: string): boolean {
+  if (!address.startsWith(`${prefix}1`)) return false;
+  const data = [...address.slice(prefix.length + 1)].map((char) => BECH32_CHARSET.indexOf(char));
+  if (data.includes(-1)) return false;
+  const codes = [...prefix].map((char) => char.charCodeAt(0));
+  let checksum = 1;
+  for (const value of [...codes.map((code) => code >> 5), 0, ...codes.map((code) => code & 31), ...data]) {
+    const top = checksum >>> 25;
+    checksum = ((checksum & 0x1ffffff) << 5) ^ value;
+    [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3].forEach((term, bit) => { if ((top >> bit) & 1) checksum ^= term; });
+  }
+  return checksum === 1;
+}
+
+function isTonAddress(address: string): boolean {
+  const bytes = Buffer.from(address, "base64url");
+  if (address.length !== 48 || bytes.length !== 36) return false;
+  let crc = 0;
+  for (const byte of bytes.subarray(0, 34)) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit++) crc = ((crc << 1) ^ (crc & 0x8000 ? 0x1021 : 0)) & 0xffff;
+  }
+  return crc === bytes.readUInt16BE(34);
+}
+
+/** False when this address cannot exist on this chain: a node refusing it says nothing about the chain's health. */
+export function addressFitsChain(address: string, chain: ChainConfig | undefined): boolean {
+  switch (chain?.vm) {
+    case "EVM": return EvmAddress.safeParse(address).success;
+    case "SVM": return SvmAddress.safeParse(address).success;
+    case "COSMOS": return isBech32(address, String(chain.CHAIN?.BECH32_PREFIX ?? ""));
+    case "TON": return isTonAddress(address);
+    default: return true;
+  }
 }
 
 /** The search for new tokens fell short (explorer, or transfer logs refused by the nodes). */
@@ -37,13 +85,17 @@ export function chainCircuitOutcome(assets: {
   return chainAnswered ? "degraded" : "failure";
 }
 
-/** Applies {@link chainCircuitOutcome} to a breaker. */
+/**
+ * Applies {@link chainCircuitOutcome} to a breaker. The breaker is shared by every visitor, so a failure only
+ * counts when `chainAtFault`: the chain did not answer, about an address that can exist on it.
+ */
 export function applyChainCircuitOutcome(
   breaker: { onFailure: () => void; onSuccess: () => void },
   assets: Parameters<typeof chainCircuitOutcome>[0],
+  chainAtFault = true,
 ): void {
   const outcome = chainCircuitOutcome(assets);
-  if (outcome === "failure") breaker.onFailure();
+  if (outcome === "failure" && chainAtFault) breaker.onFailure();
   else if (outcome === "success") breaker.onSuccess();
 }
 

@@ -259,3 +259,16 @@ it("keeps the precision of a unit price, for the native coin and for a jetton", 
   assert.equal(result.tokens[0]?.priceEur, 0.9987);
   assert.equal(result.tokens[0]?.valueEur, 998.7);
 });
+
+it("a jetton with absurd decimals is worth nothing, and the wallet is still read", async () => {
+  const jetton = { address: "0:" + "a".repeat(64), symbol: "ODD", name: "Odd", decimals: 400_000 };
+  const { fetch } = makeFetch({ balance: "2000000000" }, { balances: [{ balance: "1", jetton }] });
+  const start = performance.now();
+  const read = await getTonWalletAssets("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c", "TON", {
+    fetchImpl: fetch, fxRate: 1, sharedPriceCache: new MemoryPricingCache(),
+    sources: Object.fromEntries(["defillama", "dexscreener", "geckoterminal", "coingecko", "jupiter", "onchainV3"].map((s) => [s, { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null }])) as never,
+  });
+  assert.ok(performance.now() - start < 1_000);
+  assert.equal(read.native.balance, 2);
+  assert.equal(read.tokens[0]?.balance, 0);
+});

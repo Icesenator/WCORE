@@ -41,7 +41,7 @@ import {
   type EvmWalletToken,
   type EvmWalletAssets,
 } from "./evm-types.js";
-import { getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
+import { answeredLive, getRecentLogRange, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
@@ -93,6 +93,8 @@ export async function getEvmWalletsAssets(
     intraScanCache?: IntraScanCache;
     forceRefresh?: boolean;
     signal?: AbortSignal;
+    /** See DispatchOptions.onChainAnswered. */
+    onChainAnswered?: () => void;
   } = {},
 ): Promise<EvmWalletsAssetsResult> {
   const key = normalizeChainKey(chainKey);
@@ -475,6 +477,8 @@ export async function getEvmWalletsAssets(
     }
   }
 
+  if (balanceResults.some((r) => r?.success && isAbiWord(r.returnData))) opts.onChainAnswered?.();
+
   // Retry multicall misses once
   const missIndices: number[] = [];
   for (let i = 0; i < balanceResults.length; i++) {
@@ -606,6 +610,8 @@ export async function getEvmWalletsAssets(
         const decision = disableNative
           ? { raw: 0n, source: "none" as BalanceSource, confidence: 0, degraded: false, reason: "disabled", votes: [] }
           : await readNativeBalance(dispatcher, rpc, effectiveEndpoints, addr, key, opts.cache);
+        // Without a native balance to read, the head block is the proof.
+        if (disableNative ? currentBlock > 0 : answeredLive(decision)) opts.onChainAnswered?.();
         return { address: addr, decision };
       } catch {
         return { address: addr, decision: { raw: 0n, source: "none" as BalanceSource, confidence: 0, degraded: true, reason: "error", votes: [] } };

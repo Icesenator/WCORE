@@ -70,3 +70,21 @@ test("registry custom balance extra args are valid ABI words", () => {
     }
   }
 });
+
+test("a name or symbol keeps its first 256 bytes, however long the contract's answer is", () => {
+  const word = (n: number) => n.toString(16).padStart(64, "0");
+  const answer = (hex: string) => "0x" + word(32) + word(hex.length / 2) + hex.padEnd(Math.ceil(hex.length / 64) * 64, "0");
+  assert.equal(decodeStringResult(answer("41".repeat(300))), "A".repeat(256));
+  assert.equal(decodeStringResult(answer("41".repeat(40) + "00".repeat(5))), "A".repeat(40));
+  const start = performance.now();
+  assert.equal(decodeStringResult(answer("00".repeat(400_000) + "78")), null);
+  assert.ok(performance.now() - start < 1_000);
+});
+
+test("formatUnits: beyond 255 decimals a balance is worth nothing, and is not computed", () => {
+  const start = performance.now();
+  assert.equal(formatUnits(1n, 400_000), 0);
+  assert.ok(performance.now() - start < 1_000);
+  assert.equal(formatUnits(5n * 10n ** 254n, 255), 0.5);
+  assert.equal(formatUnits(1n, Number.NaN), 0);
+});

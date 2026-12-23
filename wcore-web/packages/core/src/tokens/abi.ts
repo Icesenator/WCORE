@@ -38,9 +38,13 @@ export function decodeUint256FirstWord(hex: string): bigint {
   return BigInt(clean === "0x" ? "0x0" : clean);
 }
 
+/** An ERC-20 answers a uint8. Other standards and explorers may announce anything: past this, or unreadable, a balance is worth nothing. */
+export const MAX_TOKEN_DECIMALS = 255;
+
 export function formatUnits(value: bigint, decimals: number): number {
   if (value === 0n) return 0;
   const safeDecimals = Math.max(0, Math.trunc(decimals));
+  if (!(safeDecimals <= MAX_TOKEN_DECIMALS)) return 0;
   const divisor = 10n ** BigInt(safeDecimals);
   const whole = value / divisor;
   const fraction = value % divisor;
@@ -60,6 +64,9 @@ export function encodeErc20Decimals(): string {
   return DECIMALS_SELECTOR;
 }
 
+/** Longest name or symbol kept, in bytes: the contract chooses the length of its answer. */
+const MAX_STRING_BYTES = 256;
+
 export function decodeStringResult(hex: string): string | null {
   const clean = String(hex || "").replace(/^0x/i, "");
   if (!clean || clean.length < 64) return null;
@@ -71,7 +78,7 @@ export function decodeStringResult(hex: string): string | null {
     const length = Number.parseInt(clean.slice(lengthWordStart, lengthWordStart + 64), 16);
     if (!Number.isFinite(length) || length < 0 || lengthWordStart + 64 + length * 2 > clean.length) return null;
     const dataStart = lengthWordStart + 64;
-    return hexToUtf8(clean.slice(dataStart, dataStart + length * 2));
+    return hexToUtf8(clean.slice(dataStart, dataStart + Math.min(length, MAX_STRING_BYTES) * 2));
   }
 
   return hexToUtf8(firstWord.replace(/(?:00)+$/u, ""));

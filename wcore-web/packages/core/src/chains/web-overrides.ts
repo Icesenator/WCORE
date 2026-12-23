@@ -57,7 +57,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     LOG_ENDPOINTS?: string[]; LOG_CHUNK_BLOCKS?: number; MIN_LOG_SCAN_BLOCKS?: number; MAX_LOG_SCAN_BLOCKS?: number;
   };
   CHAIN?: {
-    NAME?: string; NATIVE_SYMBOL?: string; NATIVE_NAME?: string; NATIVE_LLAMA_ID?: string; NATIVE_GECKO_ID?: string;
+    NAME?: string; NATIVE_SYMBOL?: string; NATIVE_NAME?: string; NATIVE_LLAMA_ID?: string; NATIVE_GECKO_ID?: string; BECH32_PREFIX?: string;
     LLAMA_CHAIN_SLUG?: string; GT_NETWORK?: string; DEX_SLUG?: string;
   };
   FLAGS?: { EXCLUDE_CONTRACTS?: string[] };
@@ -133,7 +133,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   IMMUTABLE: { CHAIN: { LLAMA_CHAIN_SLUG: "imx" } },
   INJECTIVE: { API: { REST_URLS: [
     "https://sentry.lcd.injective.network", "https://injective-rest.publicnode.com", "https://rest.lavenderfive.com/injective",
-  ] } },
+  ] }, CHAIN: { BECH32_PREFIX: "inj" } },
   IOTA_EVM: { RPC: { LOG_CHUNK_BLOCKS: 1_000 }, CHAIN: { LLAMA_CHAIN_SLUG: "iotaevm" } },
   KATANA: { RPC: { LOG_CHUNK_BLOCKS: 20_000 } },
   KAVA: { API: { REST_URLS: [

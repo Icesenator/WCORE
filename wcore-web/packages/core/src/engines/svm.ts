@@ -583,7 +583,9 @@ async function checkMintsElsewhere(
   const absent = new Set<string>();
   const held = new Set<string>();
   const usable = new Set(endpoints);
-  let pending = mints.slice(0, MAX_MINT_CHECKS);
+  // Too many for one scan: start anywhere, so that later scans reach the others.
+  const first = mints.length > MAX_MINT_CHECKS ? Math.floor(Math.random() * mints.length) : 0;
+  let pending = [...mints.slice(first), ...mints.slice(0, first)].slice(0, MAX_MINT_CHECKS);
   for (let round = 0; round < MINT_CHECK_ROUNDS; round++) {
     for (const endpoint of endpoints) {
       const asked = pending;

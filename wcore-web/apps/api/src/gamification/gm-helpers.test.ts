@@ -343,3 +343,14 @@ test("a lagging priority RPC answering isContract false for a backup-listed cont
   await fetchOnChainContracts("cronos", USER);
   assert.ok(calls.some((c) => c.method === "eth_getLogs"), "an unconfirmed backup entry is never a definitive none");
 });
+
+test("a creator already read is not asked again: only the new entries of the list are", async () => {
+  const creators: Record<string, string> = { [C1]: OTHER, [C2]: USER };
+  const { deps, calls } = fastPathDeps({ list: encodeAddresses([C1, C2]), creators });
+  const { fetchOnChainContracts } = createGmHelpers(deps);
+  const creatorReads = () => calls.filter((c) => (c.params as Array<{ data?: string }>)?.[0]?.data === "0x02d05d3f").length;
+  assert.deepEqual(await fetchOnChainContracts("cronos", USER), [C2]);
+  assert.equal(creatorReads(), 2);
+  assert.deepEqual(await fetchOnChainContracts("cronos", OTHER), [C1]);
+  assert.equal(creatorReads(), 2);
+});

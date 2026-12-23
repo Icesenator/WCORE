@@ -1,3 +1,4 @@
+import { readBoundedJson } from "@wcore/core";
 import { firstAccepted, signalWithTimeout } from "../lib/first-accepted.js";
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@wcore/db";
@@ -142,7 +143,7 @@ export async function registerGmOnchainRoutes(
           signal,
         });
         if (!resp.ok) return null;
-        const data = await resp.json() as { result?: GmReceipt };
+        const data = await readBoundedJson(resp, 2 * 1024 * 1024) as { result?: GmReceipt };
         return data.result ?? null;
       } catch { return null; } finally { clear(); }
     });

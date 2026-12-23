@@ -343,7 +343,7 @@ test("a token whose bytecode there was no time to read is not stored as unknown"
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const read: string[] = [];
   const { table, scan } = scansOf([], () => "unknown", () => "unknown", {
-    bytecodeFetcher: async (_chainId: number, address: string) => { if (read.push(address) === 8) t.mock.timers.tick(10_000); return null; },
+    bytecodeFetcher: async (_chainId: number, address: string) => { if (read.push(address) === 8) t.mock.timers.tick(10_000); return ""; },
   });
   await scan(many);
   assert.deepEqual(read, many.slice(0, 8));
@@ -456,4 +456,35 @@ test("bytecode is never asked of an internal address", async () => {
     assert.equal(await createRpcBytecodeFetcher(() => [`http://127.0.0.1:${port}`])(1, ADDR), null);
     assert.equal(asked, 0);
   } finally { server.close(); }
+});
+
+test("a bytecode counts once two nodes agree on it", async () => {
+  const code = (text: string) => "0x" + Buffer.from(text, "latin1").toString("hex");
+  const answers: Record<string, unknown> = {
+    "1.1.1.1": { result: code("lie") }, "1.0.0.1": { result: code("true") }, "8.8.8.8": { result: code("true") }, "8.8.4.4": { error: { code: 1 } }, "9.9.9.9": { result: "0x" }, "149.112.112.112": { result: "0x" },
+  };
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: unknown) => Response.json(answers[new URL(String(url)).hostname])) as typeof fetch;
+  const ask = (...hosts: string[]) => createRpcBytecodeFetcher(() => hosts.map((h) => `https://${h}`))(1, ADDR);
+  try {
+    assert.equal(await ask("1.0.0.1", "8.8.8.8"), "true");
+    assert.equal(await ask("1.1.1.1", "1.0.0.1", "8.8.8.8"), "true", "the next nodes settle it");
+    assert.equal(await ask("1.1.1.1", "1.0.0.1"), null, "no agreement: not read");
+    assert.equal(await ask("1.0.0.1", "8.8.4.4"), null, "one answer of two: not read");
+    assert.equal(await ask("1.0.0.1"), "true", "a chain with a single node");
+    assert.equal(await ask("9.9.9.9", "149.112.112.112"), "", "no code there: read");
+  } finally { globalThis.fetch = real; }
+});
+
+test("a bytecode that could not be read settles nothing: the token is asked again", async () => {
+  setFlag(true);
+  const { prisma, upserts } = makePrisma([]);
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ code: 1, result: {} })) as typeof fetch;
+  try {
+    await createScamEnrichmentLoader({ prisma, bytecodeFetcher: async () => null })(1, [ADDR]);
+    assert.equal(upserts.length, 0);
+    await createScamEnrichmentLoader({ prisma, bytecodeFetcher: async () => "harmless" })(1, [ADDR]);
+    assert.equal(upserts.length, 1);
+  } finally { globalThis.fetch = real; setFlag(false); }
 });

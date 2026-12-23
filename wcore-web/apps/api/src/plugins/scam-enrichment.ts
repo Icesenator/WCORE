@@ -108,28 +108,35 @@ export function classifyGoPlus(v: GoPlusSignal): "clean" | "suspicious" | "scam"
   return "clean";
 }
 
+/**
+ * The bytecode two of the chain's nodes give alike (one, for a chain with a single node): a verdict drawn from it is
+ * kept for a month. Empty when they say there is no code there; null when it was not read.
+ */
 export function createRpcBytecodeFetcher(
   resolveEndpoints: (chainId: number) => string[],
 ): (chainId: number, address: string) => Promise<string | null> {
   return async (chainId, address) => {
-    const endpoints = resolveEndpoints(chainId).slice(0, 2);
-    if (endpoints.length === 0) return null;
+    const endpoints = resolveEndpoints(chainId).slice(0, 4);
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getCode", params: [address, "latest"] });
-    const attempts = endpoints.map(async (url) => {
+    const read = async (url: string): Promise<string | null> => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 4_000);
       try {
         const res = await safeFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal: ctrl.signal });
         if (!res.ok) return null;
         const hex = String((await readBoundedJson(res, 2 * 1024 * 1024) as { result?: unknown }).result ?? "");
-        if (!/^0x[0-9a-fA-F]+$/.test(hex) || hex.length <= 2) return null;
-        const bytes = Buffer.from(hex.slice(2), "hex");
-        return bytes.toString("latin1");
+        return /^0x[0-9a-fA-F]*$/.test(hex) ? Buffer.from(hex.slice(2), "hex").toString("latin1") : null;
       } catch { return null; }
       finally { clearTimeout(timer); }
-    });
-    const results = await Promise.all(attempts);
-    return results.find(Boolean) ?? null;
+    };
+    const needed = Math.min(2, endpoints.length);
+    const answers: string[] = [];
+    for (let i = 0; i < endpoints.length; i += 2) {
+      for (const answer of await Promise.all(endpoints.slice(i, i + 2).map(read))) if (answer !== null) answers.push(answer);
+      const agreed = answers.find((a) => answers.filter((other) => other === a).length >= needed);
+      if (agreed !== undefined) return agreed;
+    }
+    return null;
   };
 }
 
@@ -186,8 +193,10 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
     const deadline = Date.now() + BYTECODE_TIME_BUDGET_MS;
     for (let i = 0; i < toRead.length && Date.now() < deadline; i += 8) {
       await Promise.all(toRead.slice(i, i + 8).map(async (a) => {
-        const ascii = await bytecodeFetcher?.(chainId, a).catch(() => null);
-        const malicious = ascii ? classifyMaliciousBytecode(ascii) : null;
+        const ascii = bytecodeFetcher ? await bytecodeFetcher(chainId, a).catch(() => null) : "";
+        // Not read: left out, so that the token is asked again at the next scan.
+        if (typeof ascii !== "string") return;
+        const malicious = classifyMaliciousBytecode(ascii);
         if (ascii && !malicious) harmless.add(`${chainId}:${a}`);
         read.set(a, malicious);
       }));

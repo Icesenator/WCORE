@@ -40,6 +40,15 @@ export function getChainRpcs(chainKey: string): string[] | undefined {
   return endpoints.length ? endpoints : undefined;
 }
 
+/**
+ * The chain's configured nodes, without those of the public community list: for anything that proves a GM or a
+ * deployment, or names an owner. One node is believed there, so it must be one we chose.
+ */
+export function getTrustedRpcs(chainKey: string): string[] | undefined {
+  const endpoints = getRpcEndpoints(chainKey, { includeDynamic: false });
+  return endpoints.length ? endpoints : undefined;
+}
+
 async function rpcFetch(rpcs: string[], body: unknown, chainKey?: string): Promise<{ result?: unknown; error?: unknown }> {
   let lastError: string | undefined;
   for (const rpc of rpcs) {
@@ -145,10 +154,10 @@ async function readGmContractBalancesBatch(
   return out;
 }
 
-export function extractDeployedContractAddresses(logs: Array<{ topics: string[] }>, creatorAddress: string): string[] {
+export function extractDeployedContractAddresses(logs: Array<{ address?: string; topics: string[] }>, creatorAddress: string, factory: string): string[] {
   const creatorTopic = "0x000000000000000000000000" + creatorAddress.toLowerCase().slice(2);
   return logs
-    .filter((log) => log.topics[2]?.toLowerCase() === creatorTopic)
+    .filter((log) => log.address?.toLowerCase() === factory.toLowerCase() && log.topics[2]?.toLowerCase() === creatorTopic)
     .map((log) => "0x" + (log.topics[1] ?? "").slice(26))
     .filter((address) => /^0x[a-fA-F0-9]{40}$/.test(address));
 }
@@ -172,7 +181,7 @@ export async function gamificationPlugin(app: FastifyInstance, prisma: PrismaCli
     prisma,
     startOfUtcDay,
     getChainRpc,
-    getChainRpcs,
+    getChainRpcs: getTrustedRpcs,
     getChainMaxLogRange,
     rpcFetch,
     readGmContractBalances,

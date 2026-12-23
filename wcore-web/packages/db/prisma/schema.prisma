@@ -76,6 +76,16 @@ model WalletScan {
   @@map("wallet_scans")
 }
 
+/// Session tokens ended before their expiry: the id of a token, or of a whole sign-in.
+model RevokedToken {
+  id        String   @id
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("revoked_tokens")
+}
+
 model ScanJob {
   id             String    @id
   ownerPrincipal String

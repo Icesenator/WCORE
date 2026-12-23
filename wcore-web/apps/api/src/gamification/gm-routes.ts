@@ -34,7 +34,7 @@ export async function registerGmRoutes(
     rpcFetch: (rpcs: string[], body: unknown) => Promise<{ result?: unknown; error?: unknown }>;
     FACTORIES: Record<string, { address: string; chainId: number }>;
     CONTRACT_DEPLOYED_EVENT: string;
-    extractDeployedContractAddresses: (logs: Array<{ topics: string[] }>, creatorAddress: string) => string[];
+    extractDeployedContractAddresses: (logs: Array<{ address?: string; topics: string[] }>, creatorAddress: string, factory: string) => string[];
     getChainMaxLogRange?: (chainKey: string) => number | undefined;
   },
 ) {

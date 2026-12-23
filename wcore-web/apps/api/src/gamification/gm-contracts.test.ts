@@ -166,3 +166,18 @@ test("filterHistoricalContracts keeps only retired-chain rows, case-insensitivel
   assert.deepEqual(filterHistoricalContracts([{ id: "x", chainKey: "BASE", contractAddress: "0x6" }]), []);
   assert.deepEqual(filterHistoricalContracts([]), []);
 });
+
+test("only the factory's own events name a deployed contract", async () => {
+  const { extractDeployedContractAddresses } = await import("./index.js");
+  const creator = "0x" + "a1".repeat(20);
+  const topics = (contract: string) => ["0x01", "0x" + "0".repeat(24) + contract.slice(2), "0x" + "0".repeat(24) + creator.slice(2)];
+  const mine = "0x" + "c1".repeat(20);
+  const logs = [{ address: "0x" + "FA".repeat(20), topics: topics(mine) }, { address: "0x" + "ee".repeat(20), topics: topics("0x" + "c2".repeat(20)) }];
+  assert.deepEqual(extractDeployedContractAddresses(logs, creator, "0x" + "fa".repeat(20)), [mine]);
+});
+
+test("GM proofs are read on the chain's configured nodes only", async () => {
+  const { getTrustedRpcs } = await import("./index.js");
+  const { getRpcEndpoints } = await import("@wcore/core");
+  assert.deepEqual(new Set(getTrustedRpcs("BASE")), new Set(getRpcEndpoints("BASE", { includeDynamic: false })));
+});

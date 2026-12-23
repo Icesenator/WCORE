@@ -360,7 +360,7 @@ export async function consumeScanBudget(
 /** Several people share one address (home, office): it gets a few times one account's budget. */
 export const SCAN_IP_LIMIT_FACTOR = 3;
 
-/** Charges a scan's work to the caller's address, then to the account. A refusal by address leaves the account untouched. */
+/** Charges a scan's work to the account, then to its address: refused scans of one account take nothing from its neighbours. */
 export async function chargeScanWork(
   sharedCache: CacheStore,
   caller: { userId?: string; ip: string },
@@ -369,8 +369,8 @@ export async function chargeScanWork(
 ): Promise<boolean> {
   const key = (identity: string) => `rate_limit:scan_chain_checks:${identity}`;
   if (!caller.userId) return consumeScanBudget(sharedCache, key(caller.ip), cost, limits.anonymous);
-  if (!await consumeScanBudget(sharedCache, key(`accounts:${caller.ip}`), cost, limits.signedIn * SCAN_IP_LIMIT_FACTOR)) return false;
-  return consumeScanBudget(sharedCache, key(caller.userId), cost, limits.signedIn);
+  if (!await consumeScanBudget(sharedCache, key(caller.userId), cost, limits.signedIn)) return false;
+  return consumeScanBudget(sharedCache, key(`accounts:${caller.ip}`), cost, limits.signedIn * SCAN_IP_LIMIT_FACTOR);
 }
 
 /** Chains and tokens one account may add to its scan history per day: about a hundred full scans. */

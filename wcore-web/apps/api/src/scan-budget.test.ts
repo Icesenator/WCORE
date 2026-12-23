@@ -66,7 +66,10 @@ test("chargeScanWork counts the work of every account behind the same address", 
   const spend = (userId: string | undefined, ip: string) => chargeScanWork(cache, { userId, ip }, 5000, limits);
   for (let i = 0; i < SCAN_IP_LIMIT_FACTOR; i++) assert.equal(await spend(`user-${i}`, "203.0.113.7"), true);
   assert.equal(await spend("one-more", "203.0.113.7"), false);
-  assert.equal(await spend("one-more", "203.0.113.8"), true, "a refusal by address does not spend the account's budget");
+
+  assert.equal(await spend("greedy", "203.0.113.8"), true);
+  for (let i = 0; i < 10; i++) assert.equal(await spend("greedy", "203.0.113.8"), false);
+  assert.equal(await spend("neighbour", "203.0.113.8"), true, "refused scans of one account leave the address's budget to the others");
   assert.equal(await chargeScanWork(cache, { ip: "203.0.113.9" }, 1000, limits), true);
   assert.equal(await chargeScanWork(cache, { ip: "203.0.113.9" }, 1, limits), false);
 });

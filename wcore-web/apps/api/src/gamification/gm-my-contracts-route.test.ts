@@ -148,6 +148,7 @@ test("random: each creator has one chance per chain, however many contracts", as
   assert.equal(await pick([one, ...many], 0.49, "/api/gm/random?chain=base"), C1);
   assert.notEqual(await pick([one, ...many], 0.51, "/api/gm/random?chain=base"), C1);
   assert.equal(await pick([elsewhere, one, ...many], 0.49, `/api/gm/random?address=${USER}`, USER), C1, "the same from the header button, on the chains the wallet can pay on");
+  assert.equal(await pick([elsewhere], 0, `/api/gm/random?address=${USER}`, USER), C2, "no chain the wallet can pay on: a contract all the same");
   assert.equal(await pick([...many, one, elsewhere], 0.34, "/api/gm/random"), C1, "a contract on another chain is another chance");
   assert.equal(await pick([...many, one, elsewhere], 0.67, "/api/gm/random"), C2);
 });

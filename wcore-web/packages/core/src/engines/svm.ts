@@ -687,7 +687,6 @@ async function priceSvmToken(
     fxRate,
     cache,
     sources,
-    allowCoinGeckoTokenFallback: true,
     intraScanCache,
     skipCache: skipPriceCache,
     allowStaleCacheOnMiss: skipPriceCache,

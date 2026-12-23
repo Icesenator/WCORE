@@ -253,6 +253,38 @@ test("getSvmWalletAssets formats SPL raw amounts without unsafe integer rounding
   assert.equal(token.balance, 9007199254.740993);
 });
 
+test("getSvmWalletAssets never prices a mint that only borrows a coin's symbol", async () => {
+  const miss = async () => null;
+  let asked = 0;
+  const sources: PricingSourceSet = {
+    defillama: { getTokenPriceUsd: miss, getNativePriceUsd: miss },
+    dexscreener: { getTokenPriceUsd: miss },
+    geckoterminal: { getTokenPriceUsd: miss },
+    coingecko: { getNativePriceUsd: miss, getTokenPriceUsd: async () => { asked += 1; return { priceUsd: 5, source: "coingecko" }; } },
+    jupiter: { getTokenPriceUsd: miss },
+    onchainV3: { getTokenPriceUsd: miss },
+  };
+  const mint = "FakeLayer1111111111111111111111111111111111";
+  const rpc = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: () => ({
+      value: [{ pubkey: "FakeLayerAccount", account: { data: { parsed: { info: { mint, tokenAmount: { amount: "1000000", decimals: 6 } } } } } }],
+    }),
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ json: async () => ({ result: { content: { metadata: { name: "Solayer", symbol: "LAYER" } } } }) }) as Response;
+  resetSvmMetaCacheForTests();
+  try {
+    const result = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources, fxRate: 1 });
+
+    const token = result.tokens.find((t) => t.mint === mint);
+    assert.deepEqual([token?.symbol, token?.priceEur, asked], ["LAYER", null, 0]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetSvmMetaCacheForTests();
+  }
+});
+
 // ─── Cache tests ───
 
 test("getSvmWalletAssets negative cache returns [CACHED_EMPTY] on second empty scan", async () => {

@@ -240,6 +240,61 @@ test("global token alias map routes CYBER on Cyber and Base to the CyberConnect 
   }
 });
 
+test("a price once found by symbol is refused from the cache too, unless the caller vouches for the contract", async () => {
+  const nowMs = Date.now();
+  const read = async (ageMs: number, identity: { symbol?: string }, allowCoinGeckoTokenFallback?: boolean) => {
+    const cache = new MemoryPricingCache();
+    await cache.setPrice(token().key, { priceEur: 1800, ts: nowMs - ageMs, source: "coingecko", ...identity });
+    return (await priceTokenCascade({ token: token({ symbol: "ETH" }), fxRate, cache, sources: sourceSet({}), nowMs, allowCoinGeckoTokenFallback })).priceEur;
+  };
+  for (const ageMs of [10 * 60_000, 3 * 3_600_000]) {
+    for (const identity of [{}, { symbol: "ETH" }]) {
+      assert.equal(await read(ageMs, identity), null, `${ageMs} ms, ${JSON.stringify(identity)}`);
+      assert.equal(await read(ageMs, identity, true), 1800, `vouched for, ${ageMs} ms`);
+    }
+  }
+});
+
+test("a token only its symbol could price is reported once, without its contract", async () => {
+  const lines: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => { lines.push(args.join(" ")); };
+  try {
+    const chain = { ...baseChain, key: "WITNESS_CHAIN", LLAMA_ID_MAP: { WETH: "coingecko:weth" } } as unknown as ChainConfig;
+    const read = (symbol: string) => priceTokenCascade({ token: token({ symbol, chain }), fxRate, cache: new MemoryPricingCache(), sources: sourceSet({}) });
+    const first = await read("weth");
+    assert.deepEqual([first.priceEur, first.reason], [null, "NO_PRICE"]);
+    assert.ok(first.trail.some((step) => step.source === "coingecko" && step.status === "skipped" && step.reason === "symbol_only"));
+    await read("WETH");
+    await read("SOMETHING_ELSE");
+  } finally {
+    console.warn = original;
+  }
+  assert.deepEqual(lines, ["[pricing] WITNESS_CHAIN WETH: no price by contract, not priced by its symbol"]);
+});
+
+// No source lists these contracts: only their symbol gave them a price. Each one is proven, never guessed from its symbol.
+test("official contracts no source lists are priced through their own coin", async () => {
+  const predeploy = "0x4200000000000000000000000000000000000006";
+  for (const [chainKey, contract, id] of [
+    ["TON", "0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe", "tether"],
+    ["LISK", "0x05d032ac25d322df992303dca074ee7392c117b9", "tether"],
+    ["LENS", "0x88f08e304ec4f90d644cec3fb69b8ad414acf884", "usd-coin"],
+    ["GNOSIS", "0x44fa8e6f47987339850636f88629646662444217", "dai"],
+    ["ZETACHAIN", "0x5f0b1a82749cb4e2278ec87f8bf6b618dc71a8bf", "zetachain"],
+    ["DBK_CHAIN", predeploy, "ethereum"], ["METAL_L2", predeploy, "ethereum"], ["MANTA_PACIFIC", predeploy, "ethereum"],
+  ] as const) {
+    const asked: Array<string | undefined> = [];
+    const sources = sourceSet({});
+    sources.defillama.getTokenPriceUsd = async (_token, llamaId) => { asked.push(llamaId); return llamaId ? 2 : null; };
+    const result = await priceTokenCascade({
+      token: token({ key: `${chainKey.toLowerCase()}:${contract}`, contract, chain: { ...baseChain, key: chainKey } }),
+      fxRate, cache: new MemoryPricingCache(), sources,
+    });
+    assert.deepEqual([result.priceUsd, ...asked], [2, `coingecko:${id}`], chainKey);
+  }
+});
+
 // Bulk GeckoTerminal prices are written straight to the cache: on 2026-12-22 both of its endpoints gave
 // CYBER $0.23 from an untraded pool, so they agreed with each other and hid the CyberConnect price.
 test("a mapped token asks for its real price before a cached GeckoTerminal price", async () => {

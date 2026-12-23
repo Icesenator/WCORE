@@ -213,3 +213,28 @@ it("honours an injected pricing source set", async () => {
   assert.equal(used, true, "the injected source must be the one consulted");
   assert.equal(assets.native.priceEur, 3, "and its price must reach the result");
 });
+
+it("prices the official USDT by its contract, never a jetton that only borrows its symbol", async () => {
+  const official = "0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe";
+  const fake = `0:${"ab".repeat(32)}`;
+  const miss = async () => null;
+  let asked = 0;
+  const sources = {
+    defillama: { getTokenPriceUsd: async (_token: unknown, id?: string) => (id === "coingecko:tether" ? 1 : null), getNativePriceUsd: miss },
+    dexscreener: { getTokenPriceUsd: miss },
+    geckoterminal: { getTokenPriceUsd: miss },
+    coingecko: { getNativePriceUsd: miss, getTokenPriceUsd: async () => { asked += 1; return { priceUsd: 1, source: "coingecko" }; } },
+    jupiter: { getTokenPriceUsd: miss },
+    onchainV3: { getTokenPriceUsd: miss },
+  };
+  const { fetch: fetchImpl } = makeFetch({ balance: "1000000000" }, {
+    balances: [official, fake].map((address) => ({ balance: "5000000", jetton: { address, decimals: 6, symbol: "USD₮", name: "Tether USD" } })),
+  });
+
+  const result = await getTonWalletAssets("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "TON", { fetchImpl, fxRate: 1, sources: sources as never });
+
+  const valueOf = (address: string) => result.tokens.find((token) => token.jettonAddress === address)?.valueEur;
+  assert.equal(valueOf(official), 5);
+  assert.equal(valueOf(fake), null);
+  assert.equal(asked, 0);
+});

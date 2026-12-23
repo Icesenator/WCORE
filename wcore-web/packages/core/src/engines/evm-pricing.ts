@@ -105,13 +105,15 @@ export async function priceToken(
       valueEur: null,
     };
   }
+  // Only our registry vouches for a contract. Elsewhere a symbol is what its author chose to write.
+  const vetted = known.source === "registry";
   const token: PricingToken = {
     key: priceCacheKey(chain, pricingContract),
     contract: pricingContract,
     symbol: known.symbol,
     name: known.name,
     chain,
-    isStable: known.source === "registry" && getStablecoinType(known.symbol) !== null,
+    isStable: vetted && getStablecoinType(known.symbol) !== null,
     peg: getStablecoinType(known.symbol) ?? "USD",
   };
   const priced = await priceTokenCascade({
@@ -119,7 +121,7 @@ export async function priceToken(
     fxRate,
     cache,
     sources,
-    allowCoinGeckoTokenFallback: true,
+    allowCoinGeckoTokenFallback: vetted,
     skipCache: skipCache || chain.key === "GNOSIS",
     intraScanCache,
   });

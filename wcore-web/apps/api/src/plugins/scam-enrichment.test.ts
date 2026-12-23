@@ -485,6 +485,7 @@ test("silent nodes neither hold a scan past its reading time nor keep the next o
     const { hostname } = new URL(String(url));
     if (hostname.includes("gopluslabs")) return Response.json({ code: 1, result: {} });
     if (!silent.includes(hostname)) return Response.json({ result: "0x6001" });
+    init?.signal?.throwIfAborted(); // as fetch does: no event comes for a signal already aborted
     return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
   }) as typeof fetch;
   const hosts = ["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4"];

@@ -91,7 +91,7 @@ export function decodeTryAggregateResult(hex: string): MulticallResult[] {
 }
 
 /** Entries laid end to end and complete, as Solidity writes them: none can point at the data of another. */
-function isCanonicalAnswer(hex: string, count: number): boolean {
+export function isCanonicalAnswer(hex: string, count: number): boolean {
   const clean = hex.replace(/^0x/i, "");
   const word = (index: number) => parseInt(clean.slice(index * 64, (index + 1) * 64), 16);
   if (word(0) !== 32 || word(1) !== count) return false;

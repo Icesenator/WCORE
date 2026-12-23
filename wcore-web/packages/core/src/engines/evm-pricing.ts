@@ -22,6 +22,7 @@ import { roundUnitPrice } from "../pricing/rounding.js";
 import type { CacheStore } from "../cache/index.js";
 import { rpcHealth } from "../rpc/rpc-health.js";
 import { readAgreed } from "../rpc/agreed.js";
+import { decodeTryAggregateResult, encodeTryAggregate, isCanonicalAnswer, MULTICALL3_ADDRESS } from "../rpc/multicall.js";
 import type { EvmRpc } from "../rpc/index.js";
 import { formatUnits, isListedToken, prefetchTokenLogo, resolveTokenLogoCachedOrFallback } from "../tokens/index.js";
 import type { DiscoveredToken } from "../tokens/index.js";
@@ -81,22 +82,51 @@ export async function priceNative(
   };
 }
 
+/** How long a scan reads the pools at the same block. */
+const SHARED_BLOCK_MS = 10_000;
+/** Two nodes stuck at the same height would agree on an old price. */
+const MAX_BLOCK_AGE_S = 300;
+/** Multicall3's getCurrentBlockTimestamp(). */
+const BLOCK_TIMESTAMP_CALL = { target: MULTICALL3_ADDRESS, callData: "0x0f28c97d" };
+/** A public node spreads its requests over several servers, not all at the height it has just given. */
+const BLOCKS_BEHIND = 3;
+
 /** Pool reads for on-chain prices: two nodes must say the same, since the price is kept for every wallet. */
-export function onchainReader(chainKey: string, endpoints: string[], rpc: Pick<EvmRpc, "batch">, signal?: AbortSignal): OnchainV3Rpc {
+export function onchainReader(chainKey: string, endpoints: string[], rpc: Pick<EvmRpc, "call">, signal?: AbortSignal): OnchainV3Rpc {
+  // A busy pool changes with every block: nodes asked for their latest one would never say the same.
+  let shared: { ts: number; block: Promise<string | null> } | undefined;
+  const sharedBlock = async (): Promise<string | null> => {
+    const heads = (await Promise.all(endpoints.slice(0, 4).map(async (endpoint) => {
+      try {
+        return Number(await rpc.call<string>(endpoint, "eth_blockNumber", [], { timeoutMs: 2000, signal }));
+      } catch {
+        return NaN;
+      }
+    }))).filter((head) => Number.isSafeInteger(head) && head > 0).sort((a, b) => b - a);
+    // The highest one that two nodes have reached.
+    const block = heads[endpoints.length === 1 ? 0 : 1];
+    return block === undefined ? null : `0x${Math.max(0, block - BLOCKS_BEHIND).toString(16)}`;
+  };
   return {
     async batch(calls) {
-      const ethCalls = calls.map((c) => ({ method: "eth_call", params: [{ to: c.to, data: c.data }, "latest"] }));
+      if (!shared || Date.now() - shared.ts > SHARED_BLOCK_MS) shared = { ts: Date.now(), block: sharedBlock() };
+      const block = await shared.block;
+      if (block == null) return calls.map(() => null);
+      // In one call: several public nodes refuse a request that groups more than a few.
+      const data = encodeTryAggregate(false, [...calls.map((c) => ({ target: c.to, callData: c.data })), BLOCK_TIMESTAMP_CALL]);
       const { value } = await readAgreed(endpoints, async (endpoint) => {
         try {
-          const results = await rpc.batch(endpoint, ethCalls, { timeoutMs: 5000, signal });
+          const answer = await rpc.call<string>(endpoint, "eth_call", [{ to: MULTICALL3_ADDRESS, data }, block], { timeoutMs: 5000, signal });
+          if (!isCanonicalAnswer(answer, calls.length + 1)) throw new Error("unreadable grouped answer");
           rpcHealth.recordSuccess(chainKey, endpoint);
-          return results.map((r) => (r && "result" in r && typeof r.result === "string") ? r.result : null);
+          return decodeTryAggregateResult(answer).map((r) => (r.success ? r.returnData : null));
         } catch (error) {
           if (!signal?.aborted) rpcHealth.recordFailure(chainKey, endpoint);
           throw error;
         }
       });
-      return value ?? calls.map(() => null);
+      const readAt = Number(value?.at(-1) ?? 0);
+      return value && Date.now() / 1000 - readAt <= MAX_BLOCK_AGE_S ? value.slice(0, -1) : calls.map(() => null);
     },
   };
 }

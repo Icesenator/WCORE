@@ -388,6 +388,23 @@ test("getSvmWalletAssets does not take one operator's word for a token missing f
   assert.deepEqual(await read(() => { throw new Error("not asked"); }, "fogo"), [{ contract: USDC, status: "zero" }, false, false]);
 });
 
+test("getSvmWalletAssets does not always check the same missing tokens when there are too many for one scan", async (t) => {
+  const missing = Array.from({ length: 50 }, (_, i) => `${USDC.slice(0, -2)}${"ABCDEFGHJK"[Math.floor(i / 10)]}${"123456789A"[i % 10]}`);
+  const rpc = mockRpc({
+    getBalance: () => ({ value: 0 }),
+    getTokenAccountsByOwner: (_endpoint: string, params: unknown[]) => ((params[1] as { mint?: string }).mint ? { value: [] } : heldAccounts()),
+  });
+  const settled = new Set<string>();
+  for (const draw of [0, 0.4, 0.8]) {
+    t.mock.method(Math, "random", () => draw);
+    const { requestedTokens } = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources: nullSources, fxRate: 1, customTokens: missing });
+    const zero = requestedTokens!.filter((r) => r.status === "zero").map((r) => r.contract);
+    assert.equal(zero.length, 20);
+    for (const mint of zero) settled.add(mint);
+  }
+  assert.equal(settled.size, 50);
+});
+
 test("getSvmWalletAssets never says zero when one of the two token programs was not read", async () => {
   let calls = 0;
   const rpc = mockRpc({

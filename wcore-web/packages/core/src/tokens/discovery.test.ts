@@ -244,3 +244,22 @@ test("a received contract that could not be read is asked again at the next scan
   await scan([]);
   assert.deepEqual(asked, [], "given up");
 });
+
+test("a contract to ask again goes before the new ones, however many arrive", async () => {
+  const { MemoryCacheStore } = await import("../cache/memory-cache.js");
+  const store = new MemoryCacheStore();
+  const HELD = "0x" + "ab".repeat(20);
+  let up = false;
+  const scan = (contracts: string[]) => discoverTokensForWallet("0x" + "11".repeat(20), "UNLISTED", {
+    errors: [],
+    retry: { cache: store, key: "disc:y:retry" },
+    logDiscovery: async () => ({ contracts, errors: [] }),
+    metadata: async (contract) => up && contract === HELD
+      ? { token: { contract, symbol: "HELD", name: "Held", decimals: 18 }, errors: [] }
+      : { token: null, errors: ["unavailable"] },
+  });
+  await scan([HELD]);
+  up = true;
+  const crowd = Array.from({ length: 600 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "0")}`);
+  assert.deepEqual((await scan(crowd)).map((t) => t.symbol), ["HELD"]);
+});

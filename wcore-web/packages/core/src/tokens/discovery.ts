@@ -110,7 +110,7 @@ export async function discoverTokensForWallet(
   const METADATA_CONCURRENCY = 10;
   const toResolve: string[] = [];
   const tries = (await context.retry?.cache.get<Record<string, number>>(context.retry.key).catch(() => undefined)) ?? {};
-  for (const contract of [...logs.contracts, ...Object.keys(tries)]) {
+  for (const contract of [...Object.keys(tries), ...logs.contracts]) {
     if (contract === null || contract === undefined) continue;
     const key = String(contract).toLowerCase();
     if (seen.has(key)) continue;

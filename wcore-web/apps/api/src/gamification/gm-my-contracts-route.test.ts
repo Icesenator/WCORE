@@ -106,3 +106,43 @@ test("my-contracts: an unreadable balance comes back as 0 and the contract stays
   assert.equal(rows[0]?.creatorBalance, "0");
   await app.close();
 });
+
+test("random: the chains a wallet can pay on are read for the signed-in wallet, once in five minutes", async () => {
+  const app = Fastify();
+  app.addHook("onRequest", async (req) => { (req as unknown as { user: { id: string; address: string } }).user = { id: "u1", address: USER }; });
+  const row = { id: "c1", chainKey: "BASE", contractAddress: C1, creatorAddress: null };
+  await registerGmContractsRoutes(app, { gmContract: { findMany: async () => [row] }, onchainGm: { findMany: async () => [] } } as never, {
+    getChainRpcs: () => ["https://1.1.1.1"], PLATFORM_OWNER: { EVM: OWNER_EVM, SVM: "o" },
+  } as never);
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+    if (init?.body) asked.push(JSON.parse(init.body).params[0]);
+    return Response.json(init?.body ? { result: "0xde0b6b3a7640000" } : { price: 3000 });
+  }) as typeof fetch;
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await app.inject({ url: `/api/gm/random?address=${C2}` })).json().contractAddress, C1);
+  } finally { globalThis.fetch = real; }
+  assert.deepEqual(asked, [USER]);
+  await app.close();
+});
+
+test("has-deployed: one search of the chain for requests that arrive together, or within a minute", async () => {
+  let lists = 0;
+  const app = Fastify();
+  app.addHook("onRequest", async (req) => { (req as unknown as { user: { id: string; address: string } }).user = { id: "u1", address: USER }; });
+  await registerGmContractsRoutes(app, { gmContract: { count: async () => 0 } } as never, {
+    getChainRpcs: () => ["https://203.0.113.10"],
+    rpcFetch: async (_rpcs: string[], body: { method: string; params?: Array<{ data?: string }> }) => {
+      if (body.method === "eth_blockNumber") return { result: "0x10" };
+      if (body.params?.[0]?.data === "0x18d3ce96") { lists++; return { result: "0x" + "20".padStart(64, "0") + "0".repeat(64) }; }
+      return {};
+    },
+    PLATFORM_OWNER: { EVM: OWNER_EVM, SVM: "o" },
+  } as never);
+  const ask = async () => (await app.inject({ url: "/api/gm/has-deployed?chain=BASE" })).json();
+  assert.deepEqual(await Promise.all([ask(), ask(), ask()]), Array(3).fill({ hasDeployed: false, contractCount: 0 }));
+  await ask();
+  assert.equal(lists, 1);
+  await app.close();
+});

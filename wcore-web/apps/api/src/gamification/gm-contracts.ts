@@ -1,3 +1,4 @@
+import { createTtlCache } from "./ttl-cache.js";
 import { readBoundedJson } from "@wcore/core";
 import { firstAccepted, signalWithTimeout } from "../lib/first-accepted.js";
 import type { FastifyInstance } from "fastify";
@@ -159,8 +160,11 @@ export async function registerGmContractsRoutes(
   },
 ) {
   const { getChainRpcs, readGmContractBalances, readGmContractBalancesBatch, CONTRACT_DEPLOYED_EVENT, PLATFORM_OWNER } = deps;
-  const { syncCooldown, syncOnChainContracts } = createGmHelpers(deps);
-  const { fetchOnChainContracts } = createGmHelpers(deps);
+  const { syncCooldown, syncOnChainContracts, fetchOnChainContracts } = createGmHelpers(deps);
+  // One search of a chain per user and per minute, shared by the requests that arrive meanwhile.
+  const searches = createTtlCache<Promise<string[]>>(60_000);
+  // Chains a wallet can pay a GM on: up to 86 balances to read, once in five minutes.
+  const payable = createTtlCache<Promise<Set<string>>>(300_000);
 
   async function fetchDeployReceipt(chainKey: string, txHash: string): Promise<DeployReceipt | null> {
     const rpcs = getChainRpcs(chainKey);
@@ -176,7 +180,7 @@ export async function registerGmContractsRoutes(
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [txHash] }),
           signal,
         });
-        const data = await response.json() as { result?: DeployReceipt | null };
+        const data = await readBoundedJson(response, 2 * 1024 * 1024) as { result?: DeployReceipt | null };
         return data.result ?? null;
       } catch {
         return null;
@@ -273,42 +277,47 @@ export async function registerGmContractsRoutes(
     if (eligible.length === 0) return reply.code(404).send({ error: "no_contracts_available" });
 
     // Header GM (no chain filter): filter to chains where user has enough native balance for $0.05 tip
-    if (!chain && userAddress && req.user) {
-      const uniqueChains = [...new Set(eligible.map(c => c.chainKey))];
-      const chainsWithBalance = new Set<string>();
+    const payer = req.user?.address?.toLowerCase();
+    if (!chain && userAddress && payer) {
+      // Every GM chain, not only those left today: the answer is kept for the next requests.
+      const uniqueChains = [...new Set(contracts.map(c => c.chainKey))];
 
-      // Check native balance on each GM chain in parallel.
-      // RPC amplification is mitigated by the anonymous gm_read rate limit (60/min).
-      const balanceChecks = uniqueChains.map(async (chainKey) => {
-        const rpcs = deps.getChainRpcs(chainKey);
-        if (!rpcs || rpcs.length === 0) return;
-        const rpc = rpcs[0]!;
-        try {
-          // This call had no SSRF guard at all before: the endpoint comes from the
-          // chain registry, so it must clear the same checks as every other RPC.
-          const { safeFetch } = await import("../lib/safe-http.js");
-          const res = await safeFetch(rpc, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [userAddress, "latest"] }),
-            signal: AbortSignal.timeout(3000),
-          });
-          const data = await readBoundedJson(res, 64 * 1024) as { result?: string };
-          const balanceWei = BigInt(data.result ?? "0x0");
-          if (balanceWei === 0n) return;
+      // Check native balance on each GM chain in parallel, for the signed-in wallet only.
+      const readPayable = async (): Promise<Set<string>> => {
+        const chainsWithBalance = new Set<string>();
+        await Promise.all(uniqueChains.map(async (chainKey) => {
+          const rpcs = deps.getChainRpcs(chainKey);
+          if (!rpcs || rpcs.length === 0) return;
+          const rpc = rpcs[0]!;
+          try {
+            // This call had no SSRF guard at all before: the endpoint comes from the
+            // chain registry, so it must clear the same checks as every other RPC.
+            const { safeFetch } = await import("../lib/safe-http.js");
+            const res = await safeFetch(rpc, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [payer, "latest"] }),
+              signal: AbortSignal.timeout(3000),
+            });
+            const data = await readBoundedJson(res, 64 * 1024) as { result?: string };
+            const balanceWei = BigInt(data.result ?? "0x0");
+            if (balanceWei === 0n) return;
 
-          // Native price via internal API (cached 24h server-side).
-          const priceRes = await fetch(`${process.env.INTERNAL_API_URL || "http://localhost:4000"}/api/price/native?chain=${chainKey}`, { signal: AbortSignal.timeout(3000) });
-          const priceData = await priceRes.json() as { price?: number };
-          const priceUsd = priceData.price ?? 0;
-          if (priceUsd <= 0) return;
+            // Native price via internal API (cached 24h server-side).
+            const priceRes = await fetch(`${process.env.INTERNAL_API_URL || "http://localhost:4000"}/api/price/native?chain=${chainKey}`, { signal: AbortSignal.timeout(3000) });
+            const priceData = await priceRes.json() as { price?: number };
+            const priceUsd = priceData.price ?? 0;
+            if (priceUsd <= 0) return;
 
-          const balanceUsd = Number(balanceWei) / 1e18 * priceUsd;
-          if (balanceUsd >= 0.10) chainsWithBalance.add(chainKey);
-        } catch { /* chain unreachable — skip */ }
-      });
-
-      await Promise.all(balanceChecks);
+            const balanceUsd = Number(balanceWei) / 1e18 * priceUsd;
+            if (balanceUsd >= 0.10) chainsWithBalance.add(chainKey);
+          } catch { /* chain unreachable — skip */ }
+        }));
+        return chainsWithBalance;
+      };
+      let known = payable.get(payer);
+      if (!known) payable.set(payer, known = readPayable());
+      const chainsWithBalance = await known;
 
       // Filter eligible contracts to chains with sufficient balance
       const balanceEligible = eligible.filter(c => chainsWithBalance.has(c.chainKey));
@@ -339,7 +348,10 @@ export async function registerGmContractsRoutes(
     // via the old fire-and-forget flow where registration may have failed silently.
     if (count === 0 && chain && req.user.address) {
       try {
-        const onChain = await fetchOnChainContracts(chain, req.user.address.toLowerCase());
+        const key = `${req.user.id}:${chain}`;
+        let search = searches.get(key);
+        if (!search) searches.set(key, search = fetchOnChainContracts(chain, req.user.address.toLowerCase()));
+        const onChain = await search;
         for (const addr of onChain) {
           try {
             const existing = await prisma.gmContract.findFirst({

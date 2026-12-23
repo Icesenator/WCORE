@@ -9,7 +9,7 @@ export interface GmHelpersDeps {
   rpcFetch: (rpcs: string[], body: unknown) => Promise<{ result?: unknown; error?: unknown }>;
   FACTORIES: Record<string, { address: string; chainId: number }>;
   CONTRACT_DEPLOYED_EVENT: string;
-  extractDeployedContractAddresses: (logs: Array<{ topics: string[] }>, creatorAddress: string) => string[];
+  extractDeployedContractAddresses: (logs: Array<{ address?: string; topics: string[] }>, creatorAddress: string, factory: string) => string[];
   getChainMaxLogRange?: (chainKey: string) => number | undefined;
 }
 
@@ -89,6 +89,11 @@ export function createGmHelpers(deps: GmHelpersDeps) {
     return null;
   }
 
+  // Creator of the contracts a factory has confirmed. Neither ever changes, and anyone may lengthen a
+  // factory's list: each entry is read once, not at every request.
+  const creatorOf = new Map<string, string>();
+  const MAX_CREATORS = 50_000;
+
   // Fetch on-chain contracts deployed by a user via the factory.
   // Uses eth_getLogs first (fast), falls back to enumerating factory.contracts().
   async function fetchOnChainContracts(chainKey: string, userAddress: string): Promise<string[]> {
@@ -125,8 +130,11 @@ export function createGmHelpers(deps: GmHelpersDeps) {
         const primaryHeight = heights[0];
         let complete = lists[0] !== null && primaryHeight !== null
           && heights.every((h) => h === null || h <= primaryHeight! + LAG_TOLERANCE_BLOCKS);
-        for (let i = 0; i < all.length; i += CREATOR_CHECK_CONCURRENCY) {
-          const batch = all.slice(i, i + CREATOR_CHECK_CONCURRENCY);
+        const keyOf = (addr: string) => `${factory.chainId}:${addr.toLowerCase()}`;
+        found.push(...all.filter((addr) => creatorOf.get(keyOf(addr)) === me));
+        const unread = all.filter((addr) => !creatorOf.has(keyOf(addr)));
+        for (let i = 0; i < unread.length; i += CREATOR_CHECK_CONCURRENCY) {
+          const batch = unread.slice(i, i + CREATOR_CHECK_CONCURRENCY);
           // Each listed address is confirmed through the priority RPC order, exactly like
           // master's contracts(i) path: the factory must know it (isContract) and its
           // creator() must be the user. A list entry alone never registers a contract.
@@ -139,7 +147,10 @@ export function createGmHelpers(deps: GmHelpersDeps) {
             // else, or a list entry the factory does not confirm, leaves the list partial.
             if (member.result !== "0x" + "0".repeat(63) + "1") { complete = false; return; }
             if (typeof creator.result !== "string" || !/^0x0{24}[0-9a-fA-F]{40}$/.test(creator.result)) { complete = false; return; }
-            if (("0x" + creator.result.slice(26)).toLowerCase() === me) found.push(batch[j]!);
+            const by = ("0x" + creator.result.slice(26)).toLowerCase();
+            if (creatorOf.size >= MAX_CREATORS) creatorOf.delete(creatorOf.keys().next().value!);
+            creatorOf.set(keyOf(batch[j]!), by);
+            if (by === me) found.push(batch[j]!);
           });
         }
         // An unreadable creator() could be the user's own contract, so a partial list is
@@ -172,9 +183,9 @@ export function createGmHelpers(deps: GmHelpersDeps) {
               toBlock: "0x" + to.toString(16),
               topics: [CONTRACT_DEPLOYED_EVENT, null, paddedAddress],
             }],
-          }) as { result?: Array<{ topics: string[] }> };
+          }) as { result?: Array<{ address?: string; topics: string[] }> };
           if (data.result && data.result.length > 0) {
-            found.push(...extractDeployedContractAddresses(data.result, userAddress));
+            found.push(...extractDeployedContractAddresses(data.result, userAddress, factory.address));
             logsFound = true;
             break;
           }

@@ -14,7 +14,7 @@ const BACKUP_MODELS = [
   'scamVerdict', 'scamScanLog',
   'gmContract', 'onchainGm', 'userChainGm', 'notification', 'ticket',
   'systemMetricSnapshot', 'opsEvent', 'funnelEventAggregate', 'sentinelState',
-  'krakenCallState',
+  'krakenCallState', 'revokedToken',
 ];
 
 // kraken_call_state porte des BIGINT (nonce, horodatages) : JSON.stringify leverait sur un

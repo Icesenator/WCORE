@@ -61,14 +61,15 @@ declare module "fastify" {
 
 // --- Helpers ---
 
-function signAccessToken(user: { id: string; address: string }): string {
+/** `sid` names the sign-in: every token renewed from it carries the same one, and ends with it. */
+function signAccessToken(user: { id: string; address: string }, sid: string): string {
   const jti = randomBytes(16).toString("hex");
-  return jwt.sign({ sub: user.id, address: user.address, type: "access", jti }, JWT_SECRET, { expiresIn: ACCESS_TOKEN_TTL });
+  return jwt.sign({ sub: user.id, address: user.address, type: "access", jti, sid }, JWT_SECRET, { expiresIn: ACCESS_TOKEN_TTL });
 }
 
-function signRefreshToken(user: { id: string; address: string }): { token: string; jti: string } {
+function signRefreshToken(user: { id: string; address: string }, sid: string): { token: string; jti: string } {
   const jti = randomBytes(16).toString("hex");
-  const token = jwt.sign({ sub: user.id, address: user.address, type: "refresh", jti }, JWT_SECRET, { expiresIn: REFRESH_TOKEN_TTL });
+  const token = jwt.sign({ sub: user.id, address: user.address, type: "refresh", jti, sid }, JWT_SECRET, { expiresIn: REFRESH_TOKEN_TTL });
   return { token, jti };
 }
 
@@ -82,51 +83,63 @@ function clearAuthCookies(reply: FastifyReply) {
   reply.clearCookie("wcore_refresh", COOKIE_OPTS);
 }
 
-async function isTokenRevoked(cacheStore: CacheStore, jti: string): Promise<boolean> {
-  const revoked = await cacheStore.get<string>(`revoked:${jti}`);
-  return revoked === "1";
+/** Two tabs may renew with the same token at once; used again later, someone else holds it. */
+const REUSE_GRACE_MS = 60_000;
+
+const idsOf = (payload: { jti?: string; sid?: string }): string[] => [payload.jti, payload.sid].filter((id): id is string => Boolean(id));
+const revokedKey = (id: string) => `revoked:${id}`;
+
+async function isRevokedInCache(cacheStore: CacheStore, ids: string[]): Promise<boolean> {
+  return ids.length > 0 && (await cacheStore.mget<string>(ids.map(revokedKey))).includes("1");
 }
 
-async function revokeToken(cacheStore: CacheStore, jti: string): Promise<void> {
-  await cacheStore.set(`revoked:${jti}`, "1", REVOCATION_TTL_S * 1000);
+/** The database keeps the record: the cache only makes it quick to read, and may lose it. Throws when it is not recorded. */
+async function revoke(prisma: PrismaClient, cacheStore: CacheStore, ids: string[]): Promise<void> {
+  const expiresAt = new Date(Date.now() + REVOCATION_TTL_S * 1000);
+  await Promise.all(ids.map((id) => cacheStore.set(revokedKey(id), "1", REVOCATION_TTL_S * 1000)));
+  await Promise.all(ids.map((id) => prisma.revokedToken.upsert({ where: { id }, create: { id, expiresAt }, update: {} })));
 }
 
-/**
- * Atomically claim (single-use consume) a jti by revoking it. Returns true if
- * THIS call performed the revocation, false if it was already revoked. Backed
- * by Redis `SET NX` so two concurrent refreshes — or a stolen token racing the
- * legitimate one — cannot both win the rotation.
- */
-async function claimAndRevokeToken(cacheStore: CacheStore, jti: string): Promise<boolean> {
-  return cacheStore.add(`revoked:${jti}`, "1", REVOCATION_TTL_S * 1000);
+/** Single use of a refresh token: true for the one request that records it, whatever runs beside it. */
+async function claimToken(prisma: PrismaClient, cacheStore: CacheStore, jti: string): Promise<boolean> {
+  try {
+    await prisma.revokedToken.create({ data: { id: jti, expiresAt: new Date(Date.now() + REVOCATION_TTL_S * 1000) } });
+  } catch (e) {
+    if ((e as { code?: string }).code === "P2002") return false;
+    throw e;
+  }
+  await cacheStore.set(revokedKey(jti), "1", REVOCATION_TTL_S * 1000);
+  return true;
 }
 
-type JwtAuthPayload = { sub: string; address: string; type: string; jti?: string };
+type JwtAuthPayload = { sub: string; address: string; type: string; jti?: string; sid?: string };
 
 async function isUsableAccessPayload(cacheStore: CacheStore, payload: JwtAuthPayload, prisma?: PrismaClient): Promise<boolean> {
   if (payload.type !== "access") return false;
-  if (payload.jti && await isTokenRevoked(cacheStore, payload.jti)) return false;
-  // Lightweight user existence check: cache in Redis for 5 min to avoid DB query
-  // on every request. Catches deleted/banned users within 5 min of deletion.
+  const ids = idsOf(payload);
+  if (await isRevokedInCache(cacheStore, ids)) return false;
+  // The database is asked once in 5 min per token (every time when the cache is down): is the user
+  // still there, and was this session ended while the cache could not say so?
   if (prisma) {
-    const cacheKey = `user_exists:${payload.sub}`;
+    const cacheKey = `session_ok:${payload.sub}:${payload.jti ?? ""}`;
     const cached = await cacheStore.get<boolean>(cacheKey);
-    if (cached === false) return false; // known deleted
-    if (cached === true) return true; // known existing
-    const user = await prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true } });
-    const exists = !!user;
-    await cacheStore.set(cacheKey, exists, 5 * 60 * 1000).catch(() => {});
-    if (!exists) return false;
+    if (cached === false) return false;
+    if (cached === true) return true;
+    const [user, ended] = await Promise.all([
+      prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true } }),
+      ids.length ? prisma.revokedToken.findFirst({ where: { id: { in: ids } }, select: { id: true } }) : null,
+    ]);
+    const usable = !!user && !ended;
+    await cacheStore.set(cacheKey, usable, 5 * 60 * 1000).catch(() => {});
+    if (!usable) return false;
   }
   return true;
 }
 
-async function revokeJwtIfPresent(cacheStore: CacheStore, token: string | undefined): Promise<void> {
-  if (!token) return;
-  try {
-    const payload = jwt.verify(token, JWT_SECRET) as { jti?: string };
-    if (payload.jti) await revokeToken(cacheStore, payload.jti);
-  } catch { /* invalid token, nothing to revoke */ }
+/** The ids a token of ours carries; none for a missing, foreign or expired one: nothing to end. */
+function tokenIds(token: string | undefined): string[] {
+  if (!token) return [];
+  try { return idsOf(jwt.verify(token, JWT_SECRET) as JwtAuthPayload); } catch { return []; }
 }
 
 // --- Allowed SIWE domains ---
@@ -406,8 +419,9 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
         }
       }
 
-      const token = signAccessToken(user);
-      const { token: refreshToken } = signRefreshToken(user);
+      const sid = randomBytes(16).toString("hex");
+      const token = signAccessToken(user, sid);
+      const { token: refreshToken } = signRefreshToken(user, sid);
 
       // Set HttpOnly cookies
       setAuthCookies(reply, token, refreshToken);
@@ -485,28 +499,48 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     if (!refreshCookie) return reply.code(401).send({ error: "no_refresh_token" });
 
     try {
-      const payload = jwt.verify(refreshCookie, JWT_SECRET) as { sub: string; address: string; type: string; jti: string };
+      const payload = jwt.verify(refreshCookie, JWT_SECRET) as { sub: string; address: string; type: string; jti: string; sid?: string };
       if (payload.type !== "refresh") return reply.code(401).send({ error: "invalid_token_type" });
 
-      // Atomic single-use claim: revoke the presented refresh jti and proceed
-      // only if THIS request was the first to consume it. Concurrent replays
-      // (or a stolen token racing the legitimate one) lose the claim and are
-      // rejected. Replaces the previous non-atomic check-then-revoke race.
-      const claimed = await claimAndRevokeToken(cacheStore, payload.jti);
+      // One use only: a second one is refused, and once the minute two tabs may need is over it ends the
+      // whole sign-in, whose newer tokens may be in the hands of whoever kept this one.
+      let claimed: boolean;
+      let sameMinute = false;
+      const ended = payload.sid ? [payload.sid] : [];
+      try {
+        const sessionEnded = await isRevokedInCache(cacheStore, ended)
+          || (ended.length > 0 && await prisma.revokedToken.findFirst({ where: { id: { in: ended } }, select: { id: true } }) !== null);
+        // In the cache only: claimed by the version of the API before this one.
+        claimed = !sessionEnded && !(await isRevokedInCache(cacheStore, [payload.jti])) && await claimToken(prisma, cacheStore, payload.jti);
+        if (!claimed && !sessionEnded && ended.length) {
+          const first = await prisma.revokedToken.findUnique({ where: { id: payload.jti }, select: { createdAt: true } });
+          sameMinute = first !== null && Date.now() - first.createdAt.getTime() <= REUSE_GRACE_MS;
+          if (first && !sameMinute) await revoke(prisma, cacheStore, ended);
+        }
+      } catch (e) {
+        // Not a verdict on the session: the site keeps it and asks again.
+        req.log.error({ err: e }, "refresh could not be recorded");
+        return reply.code(503).send({ error: "refresh_unavailable" });
+      }
+      // Another tab has just renewed: its new cookies are this tab's too, so they stay, and the site asks again with them.
+      if (sameMinute) return reply.code(409).send({ error: "refresh_already_done" });
       if (!claimed) {
         clearAuthCookies(reply);
         return reply.code(401).send({ error: "token_revoked" });
       }
+      prisma.revokedToken.deleteMany({ where: { expiresAt: { lt: new Date() } } }).catch(() => { /* the next refresh does it */ });
 
       const user = await prisma.user.findUnique({ where: { id: payload.sub } });
       if (!user) return reply.code(401).send({ error: "user_not_found" });
 
       // Revoke the current access token, if present.
-      await revokeJwtIfPresent(cacheStore, (req as unknown as { cookies: Record<string, string> }).cookies?.["wcore_access"]);
+      const [oldAccess] = tokenIds((req as unknown as { cookies: Record<string, string> }).cookies?.["wcore_access"]);
+      if (oldAccess) await revoke(prisma, cacheStore, [oldAccess]).catch(() => { /* it ends by itself within a day */ });
 
       // Issue new tokens
-      const newAccess = signAccessToken({ id: user.id, address: user.address });
-      const { token: newRefresh } = signRefreshToken({ id: user.id, address: user.address });
+      const sid = payload.sid ?? randomBytes(16).toString("hex");
+      const newAccess = signAccessToken({ id: user.id, address: user.address }, sid);
+      const { token: newRefresh } = signRefreshToken({ id: user.id, address: user.address }, sid);
 
       setAuthCookies(reply, newAccess, newRefresh);
 
@@ -521,13 +555,12 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
 
   app.post("/api/auth/logout", async (req, reply) => {
     const cookies = (req as unknown as { cookies: Record<string, string> }).cookies;
-    const refreshCookie = cookies?.["wcore_refresh"];
-    await revokeJwtIfPresent(cacheStore, cookies?.["wcore_access"]);
-    if (refreshCookie) {
-      try {
-        const payload = jwt.verify(refreshCookie, JWT_SECRET) as { jti?: string };
-        if (payload.jti) await revokeToken(cacheStore, payload.jti);
-      } catch { /* invalid token, just clear cookies */ }
+    const ids = [...new Set([...tokenIds(cookies?.["wcore_access"]), ...tokenIds(cookies?.["wcore_refresh"])])];
+    try {
+      await revoke(prisma, cacheStore, ids);
+    } catch (e) {
+      req.log.error({ err: e }, "logout could not be recorded");
+      return reply.code(503).send({ error: "logout_failed" });
     }
     clearAuthCookies(reply);
     return { ok: true };

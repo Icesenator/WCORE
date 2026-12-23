@@ -16,6 +16,7 @@ const VERDICT_TTL_MS = 30 * 24 * 3600 * 1000; // 30d per spec §2.3
 const MISS_TTL_MS = 24 * 3600 * 1000;
 // Past it, no other batch of bytecodes is read: the tokens left are read by the next scan.
 const BYTECODE_TIME_BUDGET_MS = 2_000;
+const NEXT_NODES_AFTER_MS = 700;
 // Past it, the reading no longer waits for its verdicts to be stored: the writes left go on behind it.
 const WRITE_TIME_BUDGET_MS = 2_000;
 
@@ -108,35 +109,51 @@ export function classifyGoPlus(v: GoPlusSignal): "clean" | "suspicious" | "scam"
   return "clean";
 }
 
+type BytecodeFetcher = (chainId: number, address: string, budget?: AbortSignal) => Promise<string | null>;
+
+/**
+ * The bytecode two of the chain's nodes give alike (one, for a chain with a single node): a verdict drawn from it is
+ * kept for a month. Empty when they say there is no code there; null when it was not read.
+ */
 export function createRpcBytecodeFetcher(
   resolveEndpoints: (chainId: number) => string[],
-): (chainId: number, address: string) => Promise<string | null> {
-  return async (chainId, address) => {
-    const endpoints = resolveEndpoints(chainId).slice(0, 2);
-    if (endpoints.length === 0) return null;
+): BytecodeFetcher {
+  return async (chainId, address, budget) => {
+    const endpoints = resolveEndpoints(chainId).slice(0, 4);
+    const signal = AbortSignal.any([AbortSignal.timeout(4_000), ...(budget ? [budget] : [])]);
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getCode", params: [address, "latest"] });
-    const attempts = endpoints.map(async (url) => {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 4_000);
+    const read = async (url: string): Promise<string | null> => {
       try {
-        const res = await safeFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal: ctrl.signal });
+        const res = await safeFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body, signal });
         if (!res.ok) return null;
         const hex = String((await readBoundedJson(res, 2 * 1024 * 1024) as { result?: unknown }).result ?? "");
-        if (!/^0x[0-9a-fA-F]+$/.test(hex) || hex.length <= 2) return null;
-        const bytes = Buffer.from(hex.slice(2), "hex");
-        return bytes.toString("latin1");
+        return /^0x[0-9a-fA-F]*$/.test(hex) ? Buffer.from(hex.slice(2), "hex").toString("latin1") : null;
       } catch { return null; }
-      finally { clearTimeout(timer); }
+    };
+    const needed = Math.min(2, endpoints.length);
+    const answers: string[] = [];
+    return new Promise((resolve) => {
+      const stop = (value: string | null) => { clearTimeout(next); resolve(value); };
+      const ask = async (urls: string[]) => {
+        await Promise.all(urls.map(async (url) => {
+          const answer = await read(url);
+          if (answer !== null && answers.push(answer) && answers.filter((other) => other === answer).length >= needed) stop(answer);
+        }));
+      };
+      const first = ask(endpoints.slice(0, 2));
+      let others: Promise<void> | undefined;
+      const askOthers = () => (others ??= signal.aborted ? Promise.resolve() : ask(endpoints.slice(2)));
+      // A silent node does not use up the time of the next ones.
+      const next = setTimeout(askOthers, NEXT_NODES_AFTER_MS);
+      void first.then(() => (answers.some((a) => answers.filter((other) => other === a).length >= needed) ? undefined : askOthers())).then(() => stop(null));
     });
-    const results = await Promise.all(attempts);
-    return results.find(Boolean) ?? null;
   };
 }
 
 export interface ScamEnrichmentDeps {
   prisma: PrismaClient;
   warn?: (msg: string) => void;
-  bytecodeFetcher?: (chainId: number, address: string) => Promise<string | null>;
+  bytecodeFetcher?: BytecodeFetcher;
 }
 
 export function classifyMaliciousBytecode(ascii: string): GoPlusSignal | null {
@@ -184,10 +201,13 @@ export function createScamEnrichmentLoader(deps: ScamEnrichmentDeps): ScamEnrich
     const read = new Map<string, GoPlusSignal | null>(addresses.filter(isHarmless).map((a) => [a, null]));
     const toRead = addresses.filter((a) => !isHarmless(a));
     const deadline = Date.now() + BYTECODE_TIME_BUDGET_MS;
+    const budget = AbortSignal.timeout(BYTECODE_TIME_BUDGET_MS);
     for (let i = 0; i < toRead.length && Date.now() < deadline; i += 8) {
       await Promise.all(toRead.slice(i, i + 8).map(async (a) => {
-        const ascii = await bytecodeFetcher?.(chainId, a).catch(() => null);
-        const malicious = ascii ? classifyMaliciousBytecode(ascii) : null;
+        const ascii = bytecodeFetcher ? await bytecodeFetcher(chainId, a, budget).catch(() => null) : "";
+        // Not read: left out, so that the token is asked again at the next scan.
+        if (typeof ascii !== "string") return;
+        const malicious = classifyMaliciousBytecode(ascii);
         if (ascii && !malicious) harmless.add(`${chainId}:${a}`);
         read.set(a, malicious);
       }));

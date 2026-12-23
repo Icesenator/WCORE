@@ -1,3 +1,4 @@
+import { getFactory } from "@wcore/shared";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
@@ -60,12 +61,13 @@ describe("gamification helpers", () => {
     const contract = "0x1234567890123456789012345678901234567890";
     const creator = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
     const otherCreator = "0xffffffffffffffffffffffffffffffffffffffff";
+    const factory = "0xfafafafafafafafafafafafafafafafafafafafa";
     const pad = (address: string) => `0x${"0".repeat(24)}${address.slice(2).toLowerCase()}`;
 
     const addresses = extractDeployedContractAddresses([
-      { topics: ["0xsig", pad(contract), pad(creator)] },
-      { topics: ["0xsig", pad("0x9999999999999999999999999999999999999999"), pad(otherCreator)] },
-    ], creator);
+      { address: factory, topics: ["0xsig", pad(contract), pad(creator)] },
+      { address: factory, topics: ["0xsig", pad("0x9999999999999999999999999999999999999999"), pad(otherCreator)] },
+    ], creator, factory);
 
     assert.deepEqual(addresses, [contract]);
   });
@@ -617,8 +619,8 @@ describe("GM API regressions", () => {
       if (body.method === "eth_getLogs") {
         logLookups++;
         return jsonResponse({ result: [
-          { topics: [DEPLOYED_EVENT, topicAddress(CONTRACT_C), topicAddress(ADDR_A)] },
-          { topics: [DEPLOYED_EVENT, topicAddress(CONTRACT_D), topicAddress(ADDR_A)] },
+          { address: getFactory("BASE")!.address, topics: [DEPLOYED_EVENT, topicAddress(CONTRACT_C), topicAddress(ADDR_A)] },
+          { address: getFactory("BASE")!.address, topics: [DEPLOYED_EVENT, topicAddress(CONTRACT_D), topicAddress(ADDR_A)] },
         ] });
       }
       return jsonResponse({ result: null });

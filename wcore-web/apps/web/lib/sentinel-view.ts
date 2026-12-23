@@ -10,7 +10,7 @@ export interface SentinelDeadlineView {
   approximate?: boolean | null;
 }
 export interface SentinelChainView {
-  chainKey: string; chainId: number; name: string; status: SentinelStatus; successorChainId: number | null;
+  chainKey: string; chainId: number | string; name: string; status: SentinelStatus; successorChainId: number | null;
   recoveryAfterShutdown: "AVAILABLE" | "PLANNED" | "NOT_AVAILABLE" | "UNKNOWN"; recoveryNote: string | null;
   recoveryNoteEn?: string | null;
   lastVerifiedAt: string; deadlines: SentinelDeadlineView[];
@@ -28,7 +28,7 @@ export interface SentinelGuideView {
   opensAt: { at: string; approximate: boolean; labelFr: string | null; labelEn: string | null; sources: SentinelSourceView[] } | null; verifiedAt: string;
 }
 export interface SentinelAlertView {
-  id?: string; chainKey: string; chainId: number; code: string; severity: SentinelSeverity;
+  id?: string; chainKey: string; chainId: number | string; code: string; severity: SentinelSeverity;
   actionByMs: number | null; countdownMs: number | null; deadlineKind: string | null; deadlineApproximate?: boolean | null; conflict: boolean;
   officialSourceUrls: string[]; exposure: string; acknowledged?: boolean;
 }

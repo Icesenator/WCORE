@@ -223,6 +223,21 @@ describe("routes", () => {
     assert.equal(reg2.records.find((r) => r.chainKey === "abstract")!.deadlines[0]!.at, "2026-12-20T00:00:00Z");
   });
 
+  test("identifiant de reseau en texte (Cosmos) : fiche servie, approuvee, et une seule fois ; vide ou nombre en texte refuse", async () => {
+    const url = "https://app.stride.zone/";
+    const { app, store } = await build();
+    const served = (await app.inject({ method: "GET", url: "/api/sentinel/chains" })).json() as { chains: { chainKey: string; chainId: number | string }[] };
+    assert.equal(served.chains.find((c) => c.chainKey === "stride")?.chainId, "stride-1");
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v1" } }), now: () => NOW });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2" } }), now: () => NOW + H });
+    const pid = encodeURIComponent(((await store.get<{ id: string }[]>(SENTINEL_KEYS.proposals)) || [])[0]!.id);
+    const stride = structuredClone((await loadRegistry(store)).records.find((r) => r.chainKey === "stride")!);
+    const approve = (chainId: unknown) => app.inject({ method: "POST", url: `/api/admin/sentinel/proposals/${pid}`, headers: { "x-admin": "yes" }, payload: { decision: "APPROVED", record: { ...stride, chainId } } });
+    for (const invalid of ["", " ", "1625", null, {}, "stride 1", "<b>x</b>"]) assert.equal((await approve(invalid)).statusCode, 400, JSON.stringify(invalid));
+    assert.equal((await approve("stride-1")).statusCode, 200);
+    assert.equal((await loadRegistry(store)).records.filter((r) => r.chainId === "stride-1").length, 1);
+  });
+
   test("changement de date approuve => alerte DEADLINE_CHANGED (pas de doublon) pour l utilisateur", async () => {
     const url = "https://migrate.abs.xyz/";
     const abstractPositive: ExposureInput = { chainKey: "abstract", kind: "NATIVE", asset: "ETH", covered: true, balance: 1, balanceObservedAt: NOW - H };

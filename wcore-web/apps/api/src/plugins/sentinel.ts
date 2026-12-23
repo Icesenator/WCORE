@@ -98,6 +98,9 @@ export function withEmbeddedTranslations(records: ChainLifecycleRecord[]): Chain
   });
 }
 
+/** Nombre pour une chaine EVM, texte pour une chaine Cosmos (« stride-1 ») ; un nombre ecrit en texte est refuse. */
+const isChainId = (id: unknown): id is ChainLifecycleRecord["chainId"] => (typeof id === "string" ? /^[a-z][\w.-]{1,49}$/i.test(id) : Number.isFinite(id));
+
 /**
  * Une fiche sauvegardee sous une autre cle que la fiche embarquee de meme chainId (ex. « neon_evm »
  * pour « neon ») n'atteindrait jamais les scans, qui portent la cle canonique : l'alerte privee
@@ -438,7 +441,7 @@ export async function sentinelPlugin(app: FastifyInstance, opts: SentinelPluginO
     if (decision === "APPROVED") {
       const rec = req.body?.record;
       // Validation minimale : meme chaine, dates ISO valides, au moins une source officielle par echeance.
-      if (!rec || rec.chainKey !== p.chainKey || typeof rec.name !== "string" || !rec.name || !Number.isFinite(rec.chainId) || !(LIFECYCLE_STATUSES as readonly string[]).includes(rec.status) || !["AVAILABLE", "PLANNED", "NOT_AVAILABLE", "UNKNOWN"].includes(rec.recoveryAfterShutdown) || !Array.isArray(rec.deadlines) || rec.deadlines.length === 0 || !rec.sources || typeof rec.sources !== "object" || rec.deadlines.some((d) => !Number.isFinite(Date.parse(d.at)) || !d.sourceIds?.some((s) => rec.sources?.[s]?.official))) {
+      if (!rec || rec.chainKey !== p.chainKey || typeof rec.name !== "string" || !rec.name || !isChainId(rec.chainId) || !(LIFECYCLE_STATUSES as readonly string[]).includes(rec.status) || !["AVAILABLE", "PLANNED", "NOT_AVAILABLE", "UNKNOWN"].includes(rec.recoveryAfterShutdown) || !Array.isArray(rec.deadlines) || rec.deadlines.length === 0 || !rec.sources || typeof rec.sources !== "object" || rec.deadlines.some((d) => !Number.isFinite(Date.parse(d.at)) || !d.sourceIds?.some((s) => rec.sources?.[s]?.official))) {
         return reply.code(400).send({ error: "invalid_record" });
       }
       // Revue securite M1 (2026-11-08) : toute URL de source doit etre https et publique (anti-SSRF au stockage,

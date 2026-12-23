@@ -34,6 +34,7 @@ export interface RecoveryGuide {
 
 const READ_20261125 = "2026-11-25T05:50:00Z";
 const READ_20261220 = "2026-12-20T13:45:00Z"; // Abstract : hub relu en mode limite
+const READ_20261223 = "2026-12-23T03:50:00Z"; // BOB et Stride
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
   // Sophon : guide de retrait retire le 08/12/2026, l'arret du reseau est effectif (fiche RETIRED, RPC et explorateur sans DNS) :
@@ -188,6 +189,55 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
       "x-shutdown": { url: "https://x.com/modularium_art/status/2113385579555495982", publisher: "Forma / Modularium (compte X officiel)", publisherEn: "Forma / Modularium (official X account)", official: true, retrievedAt: READ_20261125 },
     },
     verifiedAt: READ_20261125,
+  },
+
+  bob: {
+    appliesWhen: "PLANNED",
+    links: [
+      { sourceId: "bridge", labelFr: "Bridge officiel BOB (retrait vers Ethereum)", labelEn: "Official BOB Bridge (withdrawal to Ethereum)" },
+      { sourceId: "guide", labelFr: "Guide officiel de migration", labelEn: "Official migration guide" },
+    ],
+    steps: [
+      { fr: "Fermer d'abord les positions ouvertes dans des applications (prêt, pool, BOB Earn), puis sortir les actifs.", en: "First close positions open in apps (lending, pool, BOB Earn), then move the assets out.", sourceIds: ["guide"] },
+      { fr: "Actifs venus par le bridge natif (ETH, WBTC, USDT, LBTC, DAI…) : les retirer vers Ethereum sur app.gobob.xyz/deposit avant l'arrêt du 20 mars 2027.", en: "Assets that came through the native bridge (ETH, WBTC, USDT, LBTC, DAI…): withdraw them to Ethereum at app.gobob.xyz/deposit before the halt of 20 March 2027.", sourceIds: ["guide", "bridge"] },
+      { fr: "Actifs venus autrement (CCIP dont SolvBTC, uniBTC, USDC.e et tBTC, LayerZero dont satUSD, wstETH de Lido…) : les sortir par un pont avant le 20 mars.", en: "Assets that came another way (CCIP including SolvBTC, uniBTC, USDC.e and tBTC, LayerZero including satUSD, Lido wstETH…): bridge them out before 20 March.", sourceIds: ["guide"] },
+      { fr: "Jeton BOB : rien à faire dans un portefeuille classique, le solde serait recréé sur Ethereum à la même adresse. En staking, dans un pool ou dans un portefeuille-contrat (Safe) : le retirer avant la date de migration, encore à annoncer.", en: "BOB token: nothing to do in a regular wallet, the balance would be recreated on Ethereum at the same address. When staked, in a pool or in a smart contract wallet (Safe): withdraw it before the migration date, yet to be announced.", sourceIds: ["guide"] },
+    ],
+    eligibility: [
+      { fr: "Après l'arrêt, seuls les actifs venus par le bridge natif se réclameraient sur Ethereum, pendant 12 mois ; cette réclamation n'est pas encore ouverte.", en: "After the halt, only assets that came through the native bridge would be claimable on Ethereum, for 12 months; this claim is not open yet.", sourceIds: ["guide"] },
+      { fr: "Jetons et NFT qui n'existent que sur BOB : s'adresser à leur émetteur.", en: "Tokens and NFTs that exist only on BOB: contact their issuer.", sourceIds: ["guide"] },
+    ],
+    feesAndRisks: [
+      { fr: "Le gaz se paie en ETH sur BOB : sans ETH, en apporter un peu par le bridge officiel avant de retirer.", en: "Gas is paid in ETH on BOB: without ETH, bridge a small amount in through the official bridge before withdrawing.", sourceIds: ["guide"] },
+      { fr: "Ne pas attendre la dernière semaine : des applications et des ponts tiers pourraient cesser de prendre en charge BOB avant l'arrêt.", en: "Do not wait until the last week: apps and third-party bridges may stop supporting BOB before the halt.", sourceIds: ["guide"] },
+      { fr: "Il n'existe aucun « migration service » : ignorer quiconque propose de déplacer les jetons.", en: "There is no “migration service”: ignore anyone offering to move your tokens.", sourceIds: ["guide"] },
+    ],
+    sources: {
+      guide: { url: "https://www.gobob.xyz/en/blog/asset-migration-guide", publisher: "BOB (blog officiel, guide de migration)", publisherEn: "BOB (official blog, migration guide)", official: true, retrievedAt: READ_20261223 },
+      bridge: { url: "https://app.gobob.xyz/deposit", publisher: "BOB (bridge officiel, lié depuis le guide)", publisherEn: "BOB (official bridge, linked from the guide)", official: true, retrievedAt: READ_20261223 },
+    },
+    verifiedAt: READ_20261223,
+  },
+
+  stride: {
+    appliesWhen: "UNKNOWN",
+    links: [
+      { sourceId: "site", labelFr: "Page officielle de l'arrêt (app.stride.zone)", labelEn: "Official wind-down page (app.stride.zone)" },
+    ],
+    steps: [
+      { fr: "Chercher ses STRD et stTokens sur Osmosis, à l'adresse correspondante : Stride disait faire de son mieux pour y envoyer les soldes restés sur Stride avant l'arrêt.", en: "Look for your STRD and stTokens on Osmosis, at the matching address: Stride said it would do its best to send balances left on Stride there before the halt.", sourceIds: ["site"] },
+      { fr: "Échanger chaque stToken contre le jeton d'origine sur Osmosis, à taux fixe et sans date limite.", en: "Swap each stToken for the original token on Osmosis, at a fixed rate and with no deadline.", sourceIds: ["site"] },
+      { fr: "stTokens déjà sur une autre chaîne (Osmosis, Neutron…) : les y laisser, des pools Osmosis sont prévus pour eux aussi.", en: "stTokens already on another chain (Osmosis, Neutron…): leave them there, Osmosis pools are planned for them too.", sourceIds: ["site"] },
+      { fr: "Rachat engagé avant l'arrêt : il se termine normalement et arrive dans le portefeuille de la chaîne d'origine.", en: "Redemption started before the halt: it completes as normal and lands in your wallet on the native chain.", sourceIds: ["site"] },
+    ],
+    feesAndRisks: [
+      { fr: "Les jetons restés sur Stride après l'arrêt « will not be recoverable ».", en: "Tokens left on Stride after the halt “will not be recoverable”.", sourceIds: ["site"] },
+      { fr: "Stride n'écrit jamais en privé et ne demande jamais la phrase secrète.", en: "Stride never sends direct messages and never asks for a seed phrase.", sourceIds: ["site"] },
+    ],
+    sources: {
+      site: { url: "https://app.stride.zone/", publisher: "Stride (site officiel)", publisherEn: "Stride (official site)", official: true, retrievedAt: READ_20261223 },
+    },
+    verifiedAt: READ_20261223,
   },
 };
 

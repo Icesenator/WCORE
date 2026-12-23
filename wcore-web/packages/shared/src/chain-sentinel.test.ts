@@ -99,6 +99,50 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(a.actionByMs).toBeNull();
     expect(a.officialSourceUrls).toEqual(["https://github.com/harmony-one/erc20"]);
   });
+  it("Stride : chaine Cosmos (identifiant en texte) arretee ; une position restee dessus n'est jamais annoncee recuperable", () => {
+    const r = get("stride");
+    expect(r.chainId).toBe("stride-1");
+    expect(r.status).toBe("RETIRED");
+    const now = Date.parse("2026-12-23T04:30:00Z");
+    const a = evaluateChain(r, pos("STRD"), now)!;
+    expect(a.chainId).toBe("stride-1");
+    // L'echange a taux fixe vise les stTokens deja sur Osmosis, pas une position lue sur Stride.
+    expect(a.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(evaluateChain(r, [], now)!.code).toBe("EXPOSURE_UNKNOWN_AFTER_SHUTDOWN");
+    expect(a.severity).toBe("P0");
+    expect(a.deadlineKind).toBe("NETWORK_SHUTDOWN");
+    expect(a.actionByMs).toBe(Date.parse("2026-11-20T00:00:00Z"));
+    expect(a.deadlineApproximate).toBe(true);
+    expect(a.officialSourceUrls).toEqual(["https://app.stride.zone/"]);
+    // Ce qui n'a pas ete envoye sur Osmosis avant l'arret n'est pas recuperable : la note le dit dans les deux langues.
+    expect(r.recoveryNote).toContain("pas récupérable");
+    expect(r.recoveryNoteEn).toContain("not recoverable");
+  });
+  it("BOB : arret annonce au 20/03/2027 sans heure ; apres l'arret, reclamation annoncee mais pas encore ouverte", () => {
+    const r = get("bob");
+    expect(r.chainId).toBe(60808);
+    const at = (iso: string) => evaluateChain(r, pos("ETH"), Date.parse(iso))!;
+    const a = at("2026-12-23T04:30:00Z");
+    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(a.severity).toBe("P2");
+    expect(a.deadlineKind).toBe("WITHDRAW_LAST");
+    expect(a.actionByMs).toBe(Date.parse("2027-03-20T00:00:00Z"));
+    expect(a.deadlineApproximate).toBe(true);
+    expect(a.officialSourceUrls).toEqual(["https://www.gobob.xyz/en/blog/asset-migration-guide"]);
+    expect(at("2027-02-25T00:00:00Z").severity).toBe("P1");
+    expect(at("2027-03-15T00:00:00Z").severity).toBe("P0");
+    expect(at("2027-03-21T00:00:00Z").code).toBe("RECOVERY_PLANNED");
+  });
+  it("Fantom : arret du 30/06/2026 reporte sans nouvelle date => P1 action requise, sans echeance inventee", () => {
+    const r = get("fantom");
+    expect(r.chainId).toBe(250);
+    expect(r.deadlines).toEqual([]);
+    const a = evaluateChain(r, pos("FTM"), Date.parse("2026-12-23T04:30:00Z"))!;
+    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(a.severity).toBe("P1");
+    expect(a.actionByMs).toBeNull();
+    expect(a.officialSourceUrls).toEqual(["https://www.soniclabs.com/blog/s-supply-statement/", "https://www.soniclabs.com/blog/the-first-1/", "https://www.soniclabs.com/blog/sonics-successful-network-migration-what-this-means-for-fantom-opera/"]);
+  });
   it("fermeture sans date : seule une fiche WINDING_DOWN sans echeance garde la sortie ouverte (RETIRED sans echeance = fonds bloques)", () => {
     const base = VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "abstract")!;
     expect(evaluateChain({ ...base, status: "RETIRED" }, pos("ETH"), NOW)!.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");

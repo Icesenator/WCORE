@@ -1,4 +1,4 @@
-import { TOKEN_REGISTRY, normalizeTokenChainKey } from "./registry.js";
+import { TOKEN_REGISTRY, WRONG_KNOWN_CONTRACTS, normalizeTokenChainKey } from "./registry.js";
 import type { DiscoveredToken, TokenDiscovery } from "./types.js";
 import type { TransferLogDiscoveryResult } from "./log-discovery.js";
 import type { Erc20MetadataResult } from "./metadata.js";
@@ -27,6 +27,12 @@ export async function getKnownTokensForChain(chainKey: string): Promise<Discover
 
 export function getDiscoveryCacheKey(address: string, chainKey: string): string {
   return `disc:${String(address).trim().toLowerCase()}:${normalizeTokenChainKey(chainKey).toLowerCase()}`;
+}
+
+/** Drops the addresses declared wrong from the memory of an earlier reading, which every reading writes again. */
+export function forgetWrongKnownContracts(chainKey: string, cached: DiscoveredToken[]): DiscoveredToken[] {
+  const wrong = WRONG_KNOWN_CONTRACTS[normalizeTokenChainKey(chainKey)];
+  return wrong ? cached.filter((token) => !wrong.includes(String(token?.contract).toLowerCase())) : cached;
 }
 
 export async function discoverTokensForWallet(

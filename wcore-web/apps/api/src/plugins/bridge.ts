@@ -52,10 +52,14 @@ export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps)
   const coverage = createCoverage({ chains: deps.chains, adapters: deps.adapters, now });
   const budgetOf = (limits: { limit: number; windowMs: number }) => createBudget(limits.limit, limits.windowMs, now);
   const visitors = budgetOf(deps.lifiKeyed ? PROVIDER_LIMITS.visitorQuotes : PROVIDER_LIMITS.visitorQuotesAnonymous);
-  const providerBudgets = {
-    lifi: budgetOf(deps.limits?.lifi ?? (deps.lifiKeyed ? PROVIDER_LIMITS.lifiKeyed : PROVIDER_LIMITS.lifiAnonymous)),
-    relay: budgetOf(deps.limits?.relay ?? PROVIDER_LIMITS.relayKeyed),
+  const limits = {
+    lifi: deps.limits?.lifi ?? (deps.lifiKeyed ? PROVIDER_LIMITS.lifiKeyed : PROVIDER_LIMITS.lifiAnonymous),
+    relay: deps.limits?.relay ?? PROVIDER_LIMITS.relayKeyed,
   };
+  const providerBudgets = { lifi: budgetOf(limits.lifi), relay: budgetOf(limits.relay) };
+  // Anyone can ask for a status: at most a third of the provider budget, the rest stays for quotes and transfers.
+  const thirdOf = (limits: { limit: number; windowMs: number }) => budgetOf({ ...limits, limit: Math.floor(limits.limit / 3) });
+  const statusBudgets = { lifi: thirdOf(limits.lifi), relay: thirdOf(limits.relay) };
   const quotes = new Map<string, { until: number; result: BridgeProviderResult }>();
   const prepareVisitors = budgetOf(deps.prepareLimit ?? PREPARE_LIMIT);
   const statusVisitors = budgetOf(deps.statusLimit ?? STATUS_LIMIT);
@@ -203,7 +207,7 @@ export async function bridgePlugin(app: FastifyInstance, deps: BridgePluginDeps)
     const key = [query.provider, query.fromChainId, query.toChainId, query.txHash?.toLowerCase() ?? "", query.requestId?.toLowerCase() ?? ""].join("|");
     const cached = statuses.get(key);
     if (cached && cached.until > now()) return cached.result;
-    if (!providerBudgets[query.provider].tryTake()) return { state: "unknown", destTxHash: null } satisfies BridgeStatusResponse;
+    if (!statusBudgets[query.provider].tryTake() || !providerBudgets[query.provider].tryTake()) return { state: "unknown", destTxHash: null } satisfies BridgeStatusResponse;
     const result = await adapter.status(query, AbortSignal.timeout(deps.timeoutMs ?? 10_000));
     if (statuses.size >= MAX_CACHED_STATUS) for (const [k, v] of statuses) if (v.until <= now() || statuses.size >= MAX_CACHED_STATUS) statuses.delete(k);
     statuses.set(key, { until: now() + STATUS_TTL_MS, result });

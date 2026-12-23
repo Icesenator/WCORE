@@ -202,3 +202,16 @@ test("status: strict inputs, provider reading, short cache and a visitor limit",
   assert.equal((await q()).statusCode, 200); // fourth request of the window
   assert.equal((await q()).statusCode, 429);
 });
+
+test("status lookups only take a share of the provider budget: a transfer can still be prepared", async () => {
+  let asked = 0, prepared = 0;
+  const relay = stub("relay", {
+    status: async () => { asked += 1; return { state: "pending" as const, destTxHash: null }; },
+    prepare: async () => { prepared += 1; return { status: "unavailable" as const }; },
+  });
+  const app = await make([relay], { executionEnabled: true, limits: { relay: { limit: 9, windowMs: 60_000 } } });
+  for (let i = 0; i < 12; i++) await app.inject(`/api/bridge/status?provider=relay&fromChainId=8453&toChainId=42161&requestId=0x${i.toString(16).padStart(64, "0")}`);
+  assert.equal(asked, 3);
+  assert.notDeepEqual((await prepare(app, { provider: "relay" })).json(), { status: "quota" });
+  assert.equal(prepared, 1);
+});

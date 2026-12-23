@@ -10,7 +10,7 @@ import { ScanJobParamsSchema, ScanRequestBodySchema, BatchScanRequestBodySchema 
 import { getScanResultCacheKey, scanResultCacheFor, getEngineCacheForScan, hasCachedValue, isRetriableNonEvmResult, shouldCacheAssets, calcCleanChainValue, runWithTimeout, chainCircuitOutcome, applyChainCircuitOutcome, trackChainAnswers } from "./scan-utils.js";
 import { getPostgresScanJobQueue, jobPrincipal, type ScanJobProgress, type ScanJobQueue } from "./scan-job.js";
 import { SCAN_POLL_TOKEN_HEADER, scanPollToken, verifyScanPollToken } from "./scan-poll-token.js";
-import { classifyScanError, consumeScanBudget, hasDegradingErrors, isUnreachableScan, scanRequestCost } from "../server-helpers.js";
+import { chargeScanWork, classifyScanError, hasDegradingErrors, isUnreachableScan, scanHistoryHasRoom, scanRequestCost } from "../server-helpers.js";
 import { apiConfig } from "../config.js";
 import { applyDeFiPositionMirrorsToWalletAssets, precomputeWCTStakeLockStatus } from "./gsheet.js";
 import { runEnrichmentDiagnostics } from "../integrations/portfolio-enrichment/scan-enrichment.js";
@@ -109,13 +109,10 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     walletCount = 1,
     deep = false,
   ): Promise<boolean> {
-    const authenticated = Boolean(req.user);
-    const limit = authenticated
-      ? apiConfig.limits.rateLimitScanChainChecks
-      : apiConfig.limits.rateLimitScanChainChecksAnon;
-    const identity = req.user?.id ?? req.ip;
-    const key = `rate_limit:scan_chain_checks:${identity}`;
-    return consumeScanBudget(sharedCache, key, scanRequestCost(chainCount, walletCount, deep), limit);
+    return chargeScanWork(sharedCache, { userId: req.user?.id, ip: req.ip }, scanRequestCost(chainCount, walletCount, deep), {
+      signedIn: apiConfig.limits.rateLimitScanChainChecks,
+      anonymous: apiConfig.limits.rateLimitScanChainChecksAnon,
+    });
   }
 
   const budgetExceeded = { error: "rate_limited", message: "Scan budget exhausted. Wait 1 minute." } as const;
@@ -310,7 +307,9 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
 
     if (req.user) {
       // Fire-and-forget: history persistence must not add latency to the response path.
-      prisma.walletScan.create({ data: { userId: req.user.id, address: parsedAddress.data, chains: requestedChains, totalEur: cleanTotalEur, tokenCount: chains.reduce((sum, c) => sum + c.totals.tokenCount, 0), result: result as never } })
+      const userId = req.user.id;
+      scanHistoryHasRoom(sharedCache, { userId, ip: req.ip }, chains.length + result.totals.tokenCount)
+        .then((room) => room ? prisma.walletScan.create({ data: { userId, address: parsedAddress.data, chains: requestedChains, totalEur: cleanTotalEur, tokenCount: result.totals.tokenCount, result: result as never } }) : null)
         .catch((err) => { console.error("walletScan.create failed:", (err as Error).message); });
       void awardScanQuests(prisma, req.user.id, [{ address: parsedAddress.data, scannedChainKeys: chains.filter(isScannedChain).map((c) => c.chainKey) }]);
     }

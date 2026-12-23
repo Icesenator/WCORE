@@ -56,6 +56,8 @@ export interface DeadlineFact {
    * passee, elle ne veut pas dire « fonds bloques », l'echeance suivante prend le relais.
    */
   otherExits?: boolean;
+  /** UNSTAKE_LAST d'un jeton de staking liquide (LDOT) : le detenir suffit a etre concerne, sans position de staking. */
+  liquidStaking?: boolean;
 }
 
 /** Identifiant de reseau : nombre pour une chaine EVM, texte pour une chaine Cosmos (« stride-1 »). */
@@ -678,7 +680,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     // UNKNOWN : « we will do our best to return remaining external assets [...] though not every asset can be returned » n'est ni une
     // reclamation ouverte, ni une procedure a suivre. 787 = eth_chainId lu sur le noeud officiel (EVM+). Reseau non suivi par WCORE.
     deadlines: [
-      { kind: "UNSTAKE_LAST", at: "2027-01-12T00:00:00Z", sourceIds: ["acala-withdrawal-guide", "acala-referendum"], assets: ["LDOT"], approximate: true },
+      { kind: "UNSTAKE_LAST", at: "2027-01-12T00:00:00Z", sourceIds: ["acala-withdrawal-guide", "acala-referendum"], assets: ["LDOT"], liquidStaking: true, approximate: true },
       { kind: "NETWORK_SHUTDOWN", at: "2027-02-10T00:00:00Z", sourceIds: ["acala-withdrawal-guide", "acala-referendum"], approximate: true },
     ],
     sources: {
@@ -699,7 +701,7 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     // 10, 2027, and Karura then stops producing blocks », « LKSM holders shall unbond before Feb 2, 2027 », sans heure : debut de
     // journee UTC retenu. UNKNOWN : meme retour « au mieux » que pour Acala. 686 = eth_chainId lu sur le noeud officiel (EVM+).
     deadlines: [
-      { kind: "UNSTAKE_LAST", at: "2027-02-02T00:00:00Z", sourceIds: ["karura-withdrawal-guide", "karura-referendum"], assets: ["LKSM"], approximate: true },
+      { kind: "UNSTAKE_LAST", at: "2027-02-02T00:00:00Z", sourceIds: ["karura-withdrawal-guide", "karura-referendum"], assets: ["LKSM"], liquidStaking: true, approximate: true },
       { kind: "NETWORK_SHUTDOWN", at: "2027-02-10T00:00:00Z", sourceIds: ["karura-withdrawal-guide", "karura-referendum"], approximate: true },
     ],
     sources: {
@@ -826,7 +828,7 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
     const officialFacts = facts.filter((f) => factOfficialUrls(rec, f).length > 0);
     const officialTimes = new Set(officialFacts.map((f) => Date.parse(f.at)));
     let actionBy = earliest;
-    if (kind === "UNSTAKE_LAST" && staking.length === 0) continue; // sans staking, non contraignant
+    if (kind === "UNSTAKE_LAST" && staking.length === 0 && !facts.some((f) => f.liquidStaking)) continue; // sans staking, non contraignant
     if ((kind === "WITHDRAW_LAST" || kind === "BRIDGE_WITHDRAW_LAST") && maxUnbondDays > 0 && !byKind.has("UNSTAKE_LAST")) {
       actionBy = earliest - maxUnbondDays * DAY_MS;
     }
@@ -914,7 +916,10 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
   }
   const passed = !bd || bd.actionByMs <= nowMs;
   if (passed) {
-    if (rec.recoveryAfterShutdown === "AVAILABLE" && exposure !== "ZERO_ATTESTED") {
+    // Reclamations closes a la date publiee : une fiche pas encore relue ne les dit plus ouvertes ni annoncees.
+    const claimEnds = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => Date.parse(f.at)).filter(Number.isFinite);
+    const claimOver = claimEnds.length > 0 && claimEnds.every((t) => t <= nowMs);
+    if (rec.recoveryAfterShutdown === "AVAILABLE" && !claimOver && exposure !== "ZERO_ATTESTED") {
       // L echeance utile devient la fin de la fenetre de reclamation, si elle est publiee.
       const claim = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => ({ f, t: Date.parse(f.at) }))
         .filter((x) => Number.isFinite(x.t) && x.t > nowMs).sort((a, b) => a.t - b.t)[0];
@@ -925,7 +930,7 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
       }
       return a;
     }
-    if (rec.recoveryAfterShutdown === "PLANNED" && exposure !== "ZERO_ATTESTED") return mk("RECOVERY_PLANNED", exposure === "POSITIVE" ? "P0" : "P1");
+    if (rec.recoveryAfterShutdown === "PLANNED" && !claimOver && exposure !== "ZERO_ATTESTED") return mk("RECOVERY_PLANNED", exposure === "POSITIVE" ? "P0" : "P1");
     if (exposure === "POSITIVE") return mk("FUNDS_STRANDED_AFTER_SHUTDOWN", "P0");
     if (exposure === "UNKNOWN" || exposure === "NOT_COVERED") return mk("EXPOSURE_UNKNOWN_AFTER_SHUTDOWN", "P1");
     return mk("RETIRED_NO_EXPOSURE", "P2");

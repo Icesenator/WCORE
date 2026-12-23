@@ -187,6 +187,18 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(nextStep("constellation", "2027-01-16T23:59:59Z", "DAG")).toEqual([ACT, "P0", "NETWORK_SHUTDOWN", "2027-01-17", false]);
     // Le portail doit ouvrir a l'arret : annonce, donc jamais « fonds bloques », ni « ouvert » avant relecture.
     expect(nextStep("constellation", "2027-01-17T00:00:00Z", "DAG")[0]).toBe(PLANNED);
+    expect(nextStep("constellation", "2028-01-16T23:59:59Z", "DAG")[0]).toBe(PLANNED);
+    // Reclamations closes : plus rien n'est annonce, meme si la fiche n'a pas ete relue.
+    expect(nextStep("constellation", "2028-01-17T00:00:00Z", "DAG").slice(0, 2)).toEqual([LOST, "P0"]);
+  });
+  it("reclamation close : ni ouverte ni annoncee, quel que soit l'etat inscrit dans la fiche", () => {
+    const deadlines = [{ kind: "NETWORK_SHUTDOWN" as const, at: "2026-10-01T00:00:00Z", sourceIds: ["s1"] }, { kind: "CLAIM_END" as const, at: "2026-11-07T12:00:00Z", sourceIds: ["s1"] }];
+    for (const [recoveryAfterShutdown, before] of [["AVAILABLE", "RECOVERY_WINDOW_OPEN"], ["PLANNED", PLANNED]] as const) {
+      const r = rec({ deadlines, recoveryAfterShutdown });
+      expect(evaluateChain(r, [native()], NOW - 1000)!.code).toBe(before);
+      expect(evaluateChain(r, [native()], NOW)!.code).toBe(LOST);
+      expect(evaluateChain(r, [], NOW)!.code).toBe("EXPOSURE_UNKNOWN_AFTER_SHUTDOWN");
+    }
   });
   it("Acala et Karura : arret le 10/02/2027 ; le deblocage du LDOT et du LKSM finit bien avant", () => {
     for (const [key, chainId, liquid, unstake] of [["acala", 787, "LDOT", "2027-01-12"], ["karura", 686, "LKSM", "2027-02-02"]] as const) {
@@ -196,12 +208,14 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
       expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate, d.assets])).toEqual([
         ["UNSTAKE_LAST", `${unstake}T00:00:00Z`, true, [liquid]], ["NETWORK_SHUTDOWN", "2027-02-10T00:00:00Z", true, undefined],
       ]);
-      expect(nextStep(key, "2026-12-23T09:00:00Z", liquid, "STAKING").slice(2)).toEqual(["UNSTAKE_LAST", unstake, true]);
+      // Le jeton est lui-meme un staking : le detenir suffit. Sans adresse lue (alerte publique), la premiere date compte aussi.
+      for (const kind of ["NATIVE", "ERC20", "STAKING"] as const) expect(nextStep(key, "2026-12-23T09:00:00Z", liquid, kind).slice(2)).toEqual(["UNSTAKE_LAST", unstake, true]);
+      expect(evaluateChain(r, [], Date.parse("2026-12-23T09:00:00Z"))!.deadlineKind).toBe("UNSTAKE_LAST");
       expect(nextStep(key, "2026-12-23T09:00:00Z", "USDC")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-02-10", true]);
       expect(nextStep(key, "2027-02-09T23:59:59Z", "USDC")).toEqual([ACT, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
       expect(nextStep(key, "2027-02-10T00:00:00Z", "USDC")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
       // Deblocage ferme : l'arret du reseau prend le relais, rien n'est dit bloque avant lui.
-      expect(nextStep(key, `${unstake}T00:00:00Z`, liquid, "STAKING").slice(0, 4)).toEqual([ACT, "P1", "NETWORK_SHUTDOWN", "2027-02-10"]);
+      expect(nextStep(key, `${unstake}T00:00:00Z`, liquid, "ERC20").slice(0, 4)).toEqual([ACT, "P1", "NETWORK_SHUTDOWN", "2027-02-10"]);
     }
   });
   it("sortie fermee : fonds bloques, sauf si la source cite d'autres routes encore ouvertes", () => {

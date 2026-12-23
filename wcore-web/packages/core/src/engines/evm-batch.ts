@@ -24,6 +24,7 @@ import {
   type PricingCache,
   type PricingSourceSet,
   holdingValue,
+  sourcesUntil,
 } from "../pricing/index.js";
 import type { CacheStore } from "../cache/index.js";
 import { DISCOVERY_CACHE_TTL_MS } from "../cache/index.js";
@@ -639,7 +640,7 @@ export async function getEvmWalletsAssets(
   const pricingStart = Date.now();
   if (!opts.fxRate) throw new Error("FX rate required in opts (use getEurUsdRate from ./fx.js)");
   const fxRate: number = opts.fxRate;
-  const sources = opts.sources ?? buildSources(priceCache, chain, opts.cache);
+  const sources = sourcesUntil(opts.sources ?? buildSources(priceCache, chain, opts.cache), opts.signal);
   const priceMap = new Map<string, EvmWalletToken>();
 
   // Collect tokens that have a balance in at least one active wallet
@@ -722,6 +723,8 @@ export async function getEvmWalletsAssets(
     ));
   });
 
+  const pricingCut = opts.signal?.aborted === true;
+  if (pricingCut) pricingErrors.push(`[DEGRADED] ${key.toLowerCase()} pricing stopped: the caller has left`);
   const pricingMs = Date.now() - pricingStart;
 
   // Step 7: Build wallet assets ÔÇö merge completed (cache-hit) + active results.
@@ -743,7 +746,7 @@ export async function getEvmWalletsAssets(
     const nativeRaw = nativeDecision?.raw ?? 0n;
 
     // Price native token
-    const nativePrice = { ...await priceNative(chain, nativeRaw, fxRate, sources, priceCache, [], opts.intraScanCache, opts.forceRefresh), ...staleBalanceFields(nativeDecision) };
+    const nativePrice = { ...await priceNative(chain, nativeRaw, fxRate, sources, priceCache, [], opts.intraScanCache, opts.forceRefresh && !pricingCut), ...staleBalanceFields(nativeDecision) };
 
     const tokens: EvmWalletToken[] = [];
     let totalValueEur = nativePrice.valueEur ?? 0;
@@ -787,7 +790,7 @@ export async function getEvmWalletsAssets(
     const hasUnavailableBalance = allErrs.some((error) => error.includes("balance unavailable"));
     // A stale balance must not come back as a fresh one through the no-activity shortcut.
     const hasStaleBalance = nativePrice.balanceStale === true || tokens.some((t) => t.balanceStale === true);
-    if (opts.cache && !hasCustomTokens && !hasUnavailableBalance && !hasStaleBalance) {
+    if (opts.cache && !hasCustomTokens && !hasUnavailableBalance && !hasStaleBalance && !pricingCut) {
       const balCacheKey = `bal_cache:${key.toLowerCase()}:${addr}`;
       cacheWrites.push({ key: balCacheKey, value: {
         nativeBalance: String(nativeRaw),

@@ -6,6 +6,7 @@ import type {
   PriceSource,
   PriceTokenCascadeOptions,
   PricingResult,
+  PricingSourceSet,
   PricingToken,
   SourcePrice,
   SourcePriceLike,
@@ -50,6 +51,18 @@ const TOKEN_LLAMA_ALIASES: Record<string, string> = {
   "metal_l2:0x4200000000000000000000000000000000000006": "coingecko:ethereum",
   "manta_pacific:0x4200000000000000000000000000000000000006": "coingecko:ethereum",
 };
+
+/** The same sources, which answer nothing more once the caller has left: even a search already begun stops at its next step. */
+export function sourcesUntil(sources: PricingSourceSet, signal?: AbortSignal): PricingSourceSet {
+  if (!signal) return sources;
+  const until = <S extends object>(source: S): S => new Proxy(source, {
+    get(target, name) {
+      const member: unknown = Reflect.get(target, name);
+      return typeof member === "function" ? (...args: unknown[]) => (signal.aborted ? Promise.resolve(null) : member.apply(target, args) as unknown) : member;
+    },
+  });
+  return Object.fromEntries(Object.entries(sources).map(([name, source]) => [name, source && until(source as object)])) as unknown as PricingSourceSet;
+}
 
 /** Price and value of a holding, both null when its price comes from a pool that could never pay that much. */
 export function holdingValue(balance: number, priced: { priceEur: number | null; maxValueEur?: unknown }): { priceEur: number | null; valueEur: number | null } {

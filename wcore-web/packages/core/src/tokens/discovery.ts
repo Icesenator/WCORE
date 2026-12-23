@@ -27,6 +27,31 @@ export async function getKnownTokensForChain(chainKey: string): Promise<Discover
   return cloneTokens(TOKEN_REGISTRY[key] ?? []);
 }
 
+const listedByChain = new Map<string, Set<string>>();
+
+/** True for a contract of our own list of that chain, as opposed to one found in a wallet. */
+export function isListedToken(chainKey: string | undefined, contract: string): boolean {
+  if (!chainKey) return false;
+  const key = normalizeTokenChainKey(chainKey);
+  let listed = listedByChain.get(key);
+  if (!listed) listedByChain.set(key, listed = new Set((TOKEN_REGISTRY[key] ?? []).map((token) => token.contract.toLowerCase())));
+  return listed.has(contract.toLowerCase());
+}
+
+const MAX_KEPT_TOKENS = 5_000;
+
+/**
+ * Bounds what a wallet keeps from one scan to the next: anyone can send it tokens. Our own list always
+ * stays; of the others, given newest first, the oldest do.
+ */
+export function boundTokenList(chainKey: string, tokens: DiscoveredToken[], errors?: string[]): DiscoveredToken[] {
+  if (tokens.length <= MAX_KEPT_TOKENS) return tokens;
+  let extra = tokens.filter((token) => !isListedToken(chainKey, token.contract)).length - MAX_KEPT_TOKENS;
+  if (extra <= 0) return tokens;
+  errors?.push(`[DEGRADED] token list: ${extra} recent tokens left out`);
+  return tokens.filter((token) => isListedToken(chainKey, token.contract) || extra-- <= 0);
+}
+
 export function getDiscoveryCacheKey(address: string, chainKey: string): string {
   return `disc:${String(address).trim().toLowerCase()}:${normalizeTokenChainKey(chainKey).toLowerCase()}`;
 }

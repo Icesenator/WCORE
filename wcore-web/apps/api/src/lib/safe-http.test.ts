@@ -113,6 +113,24 @@ test("safeFetch passes a legitimate endpoint through untouched", async () => {
   assert.equal(seen, "https://mainnet.base.org/");
 });
 
+test("safeFetch connects only to an address it has checked, even when the name changes in between", async () => {
+  const { createServer } = await import("node:http");
+  let reached = 0;
+  const server = createServer((_req, res) => { reached++; res.end("inside"); }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  try {
+    const { port } = server.address() as { port: number };
+    let asked = 0;
+    const flips = async () => [{ address: ++asked === 1 ? "93.184.216.34" : "127.0.0.1", family: 4 }];
+    await assert.rejects(
+      safeFetch(`http://rebind.example.com:${port}/`, undefined, { resolveAddresses: flips }),
+      (e: unknown) => e instanceof UnsafeUrlError && /dns_rebind_127\.0\.0\.1/.test(e.message),
+    );
+    assert.equal(asked, 2, "the connection asked again");
+    assert.equal(reached, 0);
+  } finally { server.close(); }
+});
+
 test("safeFetch rejects a redirect to a private address before following it", async () => {
   const seen: string[] = [];
   const fetchImpl = (async (input: URL) => {
@@ -174,6 +192,36 @@ test("safeFetch rejects redirect loops and excess redirects", async () => {
     (e: unknown) => e instanceof UnsafeUrlError && /too_many_redirects/.test(e.message),
   );
   assert.equal(calls, 6);
+});
+
+test("safeFetch sends nothing when it cannot check the address it connects to", async () => {
+  const { createServer } = await import("node:http");
+  let reached = 0;
+  const server = createServer((_req, res) => { reached++; res.end("inside"); }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const agents = globalThis as unknown as Record<symbol, unknown>;
+  const name = Symbol.for("undici.globalDispatcher.1");
+  const agent = agents[name];
+  let lookups = 0;
+  try {
+    agents[name] = undefined;
+    await assert.rejects(
+      safeFetch(`http://rebind.example.com:${(server.address() as { port: number }).port}/`, undefined, { resolveAddresses: async () => { lookups++; return [{ address: "8.8.8.8" }]; } }),
+      (e: unknown) => e instanceof UnsafeUrlError && /address_check_unavailable/.test(e.message),
+    );
+    assert.deepEqual([reached, lookups], [0, 0]);
+  } finally {
+    agents[name] = agent;
+    server.close();
+  }
+});
+
+test("a host with several addresses is refused as soon as one of them is private, IPv6 included", async () => {
+  for (const address of ["fd00::1", "::1", "10.0.0.5"]) {
+    const resolveAddresses = async () => [{ address: "8.8.8.8" }, { address: "2606:4700:4700::1111" }, { address }];
+    await assert.rejects(assertResolvesPublic(new URL("https://mixed.example/"), resolveAddresses), UnsafeUrlError, address);
+  }
+  await assertResolvesPublic(new URL("https://public.example/"), async () => [{ address: "8.8.8.8" }, { address: "2606:4700:4700::1111" }]);
 });
 
 test("safeFetch applies fetch redirect method semantics", async () => {

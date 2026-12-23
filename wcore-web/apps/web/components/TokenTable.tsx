@@ -206,7 +206,7 @@ export function TokenTable({ native, tokens, chainKey }: TokenTableProps) {
               <tr key={`${asset.contract ?? asset.symbol}-${index}`} className={`border-b last:border-0 transition ${isNative ? "bg-accent/5" : "border-border/60 hover:bg-card/80"}`}>
                 <td className="py-2.5">
                   <div className="flex items-center gap-2.5">
-                    <TokenIcon symbol={asset.symbol} size="sm" logoUrl={asset.logoUrl} />
+                    <TokenIcon symbol={asset.symbol} size="sm" logoUrl={asset.logoUrl} bySymbol={isNative || isCexAsset || isDefi || asset.listed === true || (asset.priceEur != null && !asset.contract.startsWith("0x"))} />
                     <div>
                       <span className={`font-medium ${isNative ? "text-accent" : "text-fg"}`}>
                         {asset.symbol}

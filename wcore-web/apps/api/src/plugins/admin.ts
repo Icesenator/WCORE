@@ -339,5 +339,17 @@ export async function adminPlugin(app: FastifyInstance, deps: AdminPluginDeps) {
     } catch { return { overrides: [] }; }
   });
 
+  // Everyone's copy of these decisions. A symbol approved without a contract stays out: it would tell which
+  // name to give a token so that it looks clean.
+  app.get("/api/scam-overrides", async (_req, reply) => {
+    try {
+      const overrides = await prisma.scamOverride.findMany({
+        where: { OR: [{ approved: false }, { contract: { not: null } }] },
+        select: { symbol: true, contract: true, approved: true },
+      });
+      return await reply.header("cache-control", "public, max-age=60").send({ overrides });
+    } catch { return reply.code(503).send({ error: "overrides_unavailable" }); }
+  });
+
   await loadScamOverridesFromDb();
 }

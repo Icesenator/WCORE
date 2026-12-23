@@ -316,6 +316,32 @@ test("route : copie expiree servie (cache court) si l'amont tombe ; fenetre d'ec
   await app.close();
 });
 
+test("route : un tour complet du classement ne fait telecharger chaque logo qu'une fois", async () => {
+  let calls = 0;
+  const f: FetchLike = async (...a) => { calls++; return okFetch()(...a); };
+  const rows: LogoRow[] = Array.from({ length: 1_500 }, (_, i) => ({ rank: i + 1, symbol: `T${i + 1}`, logoUrl: `https://s2.coinmarketcap.com/static/img/coins/64x64/${i + 1}.png` }));
+  const { app, logos } = await build(f, {});
+  logos.feed("crypto", rows);
+  for (let pass = 0; pass < 2; pass++) for (const r of rows) assert.equal((await app.inject({ method: "GET", url: `/api/logo/crypto/${r.symbol}.png` })).statusCode, 200);
+  assert.equal(calls, 1_500);
+  await app.close();
+});
+
+test("route : la memoire des logos est bornee par leur poids, les plus anciens partent d'abord", async () => {
+  let calls = 0;
+  const heavy = okFetch(Buffer.concat([PNG.subarray(0, PNG.length - 12), chunk("tEXt", Buffer.alloc(100 * 1024, 65)), chunk("IEND", Buffer.alloc(0))]));
+  const f: FetchLike = async (...a) => { calls++; return heavy(...a); };
+  const rows: LogoRow[] = Array.from({ length: 700 }, (_, i) => ({ rank: i + 1, symbol: `H${i + 1}`, logoUrl: `https://s2.coinmarketcap.com/static/img/coins/64x64/${i + 1}.png` }));
+  const { app, logos } = await build(f, {});
+  logos.feed("crypto", rows);
+  for (const r of rows) assert.equal((await app.inject({ method: "GET", url: `/api/logo/crypto/${r.symbol}.png` })).statusCode, 200);
+  await app.inject({ method: "GET", url: "/api/logo/crypto/H700.png" });
+  assert.equal(calls, 700, "le plus recent est garde");
+  await app.inject({ method: "GET", url: "/api/logo/crypto/H1.png" });
+  assert.equal(calls, 701, "le plus ancien est sorti");
+  await app.close();
+});
+
 test("route : rafraichir une copie expiree a 800 entrees n'evince aucun autre logo", async () => {
   let t = 1_000_000; let down = false;
   const f: FetchLike = async (...a) => { if (down) throw new Error("down"); return okFetch()(...a); };

@@ -3,7 +3,7 @@
 // disagrees with the totalEur computed by the API. Bump SCAM_RULES_VERSION whenever
 // rules change so consumers can invalidate their cached results.
 
-export const SCAM_RULES_VERSION = 42;
+export const SCAM_RULES_VERSION = 43;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -278,8 +278,10 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
 
   const signals: Signal[] = [];
 
-  // Cosmos IBC/factory tokens are never scam — they're native cross-chain transfers
-  if (contract && (contract.startsWith("ibc/") || contract.startsWith("factory/"))) {
+  // Anyone can open an IBC route or a token factory. The engine prices official vouchers only: a priced
+  // one is clean, the others are judged by their name alone (supply and length mean nothing there).
+  const isCosmosDenom = !!contract && (contract.startsWith("ibc/") || contract.startsWith("factory/"));
+  if (isCosmosDenom && priceEur != null) {
     return { isSuspicious: false, level: "clean", score: 0, reasons: [] };
   }
   const s = symbol.trim();
@@ -311,6 +313,8 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
       break;
     }
   }
+
+  if (isCosmosDenom) return verdict(signals);
 
   // 3. Suspicious balance + no price (moderate)
   if (priceEur == null && balance > 1_000_000) {
@@ -560,6 +564,10 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
     }
   }
 
+  return verdict(signals);
+}
+
+function verdict(signals: Signal[]): ScamCheck {
   const totalScore = signals.reduce((sum, sig) => sum + sig.weight, 0);
   return {
     isSuspicious: totalScore >= 2,

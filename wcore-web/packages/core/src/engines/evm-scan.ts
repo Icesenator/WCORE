@@ -5,6 +5,7 @@ import { getLogScanEndpoints, getRpcEndpoints, getVerifiedEvmRpcEndpoints } from
 import {
   decodeUint256,
   discoverTokensByTransferLogs,
+  boundTokenList,
   discoverTokensForWallet,
   discoverTokensFromExplorer,
   encodeBalanceOf,
@@ -349,7 +350,7 @@ export async function getEvmWalletAssets(
   const discoveryMs = discoveryResult.discoveryMs;
   const _usedIncremental = discoveryResult.usedIncremental;
   const currentBlock = discoveryResult.currentBlock;
-  const discoveredTokens = discoveryResult.discovered;
+  let discoveredTokens = discoveryResult.discovered;
 
   // Merge previously-cached tokens whenever any are present — independent of
   // whether the new fetch was incremental — so the union is always re-persisted.
@@ -364,6 +365,7 @@ export async function getEvmWalletAssets(
       }
     }
   }
+  discoveredTokens = boundTokenList(key, discoveredTokens, errors);
   // Fire-and-forget cache + cursor refresh — the caller doesn't consume the
   // result. Reuses the toBlock already fetched by getRecentLogRange — no
   // extra blockNumber RPC. Awaiting these added ~4-8ms (2 × Redis RTT) on

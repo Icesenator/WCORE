@@ -8,27 +8,22 @@ import { getApiUrl, apiFetch } from "@/lib/api";
 import { useEffect } from "react";
 
 export function useScamOverrideSync() {
-  useEffect(() => {
-    const API_URL = getApiUrl();
-    apiFetch(`${API_URL}/api/admin/scam-overrides`)
-      .then(res => res.ok ? res.json() as Promise<{ overrides: Array<{ symbol: string; contract: string | null; approved: boolean }> }> : null)
-      .then(data => {
-        if (!data?.overrides?.length) return;
-        const blocked: Array<string | { symbol: string; contract: string }> = [];
-        const approved: Array<string | { symbol: string; contract: string }> = [];
-        for (const o of data.overrides) {
-          const entry = o.contract ? { symbol: o.symbol, contract: o.contract } : o.symbol;
-          if (o.approved) approved.push(entry as string);
-          else blocked.push(entry as string);
-        }
-        if (typeof window !== "undefined") {
-          localStorage.setItem("wcore_scam_blocked", JSON.stringify(blocked));
-          localStorage.setItem("wcore_scam_approved", JSON.stringify(approved));
-          window.dispatchEvent(new Event("wcore-scam-override"));
-        }
-      })
-      .catch(() => { /* best-effort sync */ });
-  }, []);
+  useEffect(() => { void syncScamOverrides(); }, []);
+}
+
+/** The owner's decisions apply to every visitor; a failed reading keeps the last known ones. */
+export async function syncScamOverrides(fetchImpl: (url: string) => Promise<Response> = apiFetch): Promise<void> {
+  try {
+    const res = await fetchImpl(`${getApiUrl()}/api/scam-overrides`);
+    if (!res.ok) return;
+    const { overrides } = await res.json() as { overrides?: Array<{ symbol: string; contract: string | null; approved: boolean }> };
+    if (!overrides) return;
+    const entries = (approved: boolean) => JSON.stringify(overrides.filter((o) => o.approved === approved)
+      .map((o) => (o.contract ? { symbol: o.symbol, contract: o.contract } : o.symbol)));
+    window.localStorage.setItem("wcore_scam_blocked", entries(false));
+    window.localStorage.setItem("wcore_scam_approved", entries(true));
+    window.dispatchEvent(new Event("wcore-scam-override"));
+  } catch { /* best-effort sync */ }
 }
 
 export { detectScam, SCAM_RULES_VERSION, type ScamCheck, type ScamLevel } from "@wcore/shared";

@@ -5,7 +5,27 @@ import { sessionScopeKey } from "../lib/auth-state";
 import { activeShareUrl } from "../lib/share-link";
 import { clearLinkedWallets, linkedWalletStorageKey } from "../lib/linked-wallet-storage";
 import { buildPortfolioCsv } from "../lib/csv-export";
-import { adjustForScams } from "../components/scam-detector";
+import { adjustForScams, syncScamOverrides } from "../components/scam-detector";
+
+describe("blocked tokens", () => {
+  test("the decisions reach every visitor, and a failed reading keeps the last ones", async () => {
+    const values = new Map<string, string>();
+    const before = (globalThis as { window?: unknown }).window;
+    const localStorage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
+    (globalThis as { window?: unknown }).window = { localStorage, dispatchEvent: () => true };
+    try {
+      const asked: string[] = [];
+      const answer = (status: number, overrides: unknown[]) => (async (url: string) => { asked.push(url); return Response.json({ overrides }, { status }); }) as never;
+      await syncScamOverrides(answer(200, [{ symbol: "FAKE", contract: "0xabc", approved: false }]));
+      assert.match(asked[0]!, /\/api\/scam-overrides$/);
+      assert.deepEqual(JSON.parse(values.get("wcore_scam_blocked")!), [{ symbol: "FAKE", contract: "0xabc" }]);
+      await syncScamOverrides(answer(503, []));
+      assert.equal(JSON.parse(values.get("wcore_scam_blocked")!).length, 1);
+      await syncScamOverrides(answer(200, []));
+      assert.deepEqual(JSON.parse(values.get("wcore_scam_blocked")!), [], "a lifted block is lifted here too");
+    } finally { (globalThis as { window?: unknown }).window = before; }
+  });
+});
 
 describe("logout", () => {
   test("is confirmed only by the server, after one more try", async () => {

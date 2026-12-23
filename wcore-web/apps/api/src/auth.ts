@@ -265,7 +265,19 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     if (!parsed.success) return { error: "missing_address" };
     const { address, chainId } = parsed.data;
     const nonce = randomBytes(16).toString("hex");
+    const message = signingMessage(req, { address: address.toLowerCase(), account: "Ethereum", statement: "Sign in to WCORE.", chainId, nonce });
 
+    // One key per nonce (audit of 11/11, A7): a key per address let anyone overwrite the pending
+    // nonce of someone else's address, and so make their sign-in fail.
+    await cacheStore.set(loginNonceKey(address, nonce), message, NONCE_TTL_MS);
+    return { nonce, message };
+  });
+
+  /** The text to sign (EIP-4361): it names the site, so that a wallet can compare it with the page that asks. */
+  function signingMessage(
+    req: { headers: { origin?: string } },
+    { address, account, statement, chainId, nonce }: { address: string; account: string; statement: string; chainId?: number | string; nonce: string },
+  ): string {
     // Use the web app's domain for the SIWE message, not the API host.
     // The user signs in from the web app, so the domain should match the web origin.
     const corsOrigins = apiConfig.cors.origins;
@@ -288,25 +300,20 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     const issuedAt = new Date().toISOString();
     const expiration = new Date(Date.now() + NONCE_TTL_MS).toISOString();
 
-    const message = [
-      `${domain} wants you to sign in with your Ethereum account:`,
-      address.toLowerCase(),
+    return [
+      `${domain} wants you to sign in with your ${account} account:`,
+      address,
       "",
-      "Sign in to WCORE.",
+      statement,
       "",
       `URI: ${origin}`,
       "Version: 1",
-      `Chain ID: ${chainId}`,
+      ...(chainId == null ? [] : [`Chain ID: ${chainId}`]),
       `Nonce: ${nonce}`,
       `Issued At: ${issuedAt}`,
       `Expiration Time: ${expiration}`,
     ].join("\n");
-
-    // One key per nonce (audit of 11/11, A7): a key per address let anyone overwrite the pending
-    // nonce of someone else's address, and so make their sign-in fail.
-    await cacheStore.set(loginNonceKey(address, nonce), message, NONCE_TTL_MS);
-    return { nonce, message };
-  });
+  }
 
   app.post("/api/auth/login", async (req, reply) => {
     const bodyParsed = LoginBodySchema.safeParse(req.body);
@@ -607,7 +614,12 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     const nonce = randomBytes(16).toString("hex");
     const trimmed = address.trim();
     const normalized = /^0x[0-9a-fA-F]{40}$/.test(trimmed) ? trimmed.toLowerCase() : trimmed;
-    const message = `WCORE Link Wallet\n\nAccount: ${req.user.address ?? req.user.id}\nWallet: ${trimmed}\nNonce: ${nonce}\nExpires: ${new Date(Date.now() + NONCE_TTL_MS).toISOString()}`;
+    const family = detectChainType(normalized);
+    const message = signingMessage(req, {
+      address: normalized, account: { EVM: "Ethereum", SVM: "Solana", COSMOS: "Cosmos", TON: "TON" }[family],
+      statement: `Link this wallet to the WCORE account ${req.user.address ?? req.user.id}.`, nonce,
+      ...(family === "EVM" ? { chainId: 1 } : {}),
+    });
     await cacheStore.set(linkNonceKey(req.user.id, normalized, nonce), message, NONCE_TTL_MS);
     return { nonce, message };
   });

@@ -93,7 +93,10 @@ app.use((req, res, next) => {
     }
   }
 
-  const key = req.ip || req.connection?.remoteAddress || "unknown";
+  // req.ip can be the address of the platform's edge, which every visitor shares: callers who hold
+  // the token in the header are counted apart, so that nobody else can use up their allowance.
+  const known = process.env.RELAY_TOKEN && timingSafeEqual(req.get("x-relay-token") || "", process.env.RELAY_TOKEN);
+  const key = (known ? "caller:" : "") + (req.ip || req.connection?.remoteAddress || "unknown");
   if (relayRateLimitExceeded(key, now)) {
     res.set("Retry-After", "60");
     return res.status(429).json({ ok: false, error: "rate_limited" });
@@ -149,6 +152,20 @@ function toQuery(params) {
     .join("&");
 }
 
+// Binance limits this service's single address, and bans it (418) when a 429 is ignored: after
+// either, nothing is sent until the time it gives, or one minute when it gives none.
+let binancePausedUntil = 0;
+async function binanceFetch(url, options, clock = Date.now) {
+  const left = binancePausedUntil - clock();
+  if (left > 0) throw new Error("Binance HTTP 429: pause for " + Math.ceil(left / 1000) + " s");
+  const resp = await fetch(url, options);
+  if (resp.status !== 429 && resp.status !== 418) return resp;
+  const asked = Number(resp.headers.get("retry-after"));
+  const pause = Number.isFinite(asked) && asked > 0 ? asked : 60;
+  binancePausedUntil = clock() + Math.min(pause, 3 * 86_400) * 1000;
+  throw new Error("Binance HTTP " + resp.status + ": " + (await resp.text()).slice(0, 300));
+}
+
 async function signedGet(path, params, creds) {
   const p = Object.assign({}, params, {
     timestamp: Date.now(),
@@ -157,7 +174,7 @@ async function signedGet(path, params, creds) {
   const qs = toQuery(p);
   const signature = sign(qs, creds.secret);
   const url = BASE_URL + path + "?" + qs + "&signature=" + signature;
-  const resp = await fetch(url, {
+  const resp = await binanceFetch(url, {
     method: "GET",
     headers: { "X-MBX-APIKEY": creds.key },
   });
@@ -170,7 +187,7 @@ async function signedGet(path, params, creds) {
 
 async function publicGet(path, params, options) {
   const qs = params ? "?" + toQuery(params) : "";
-  const resp = await fetch(BASE_URL + path + qs, { method: "GET", signal: options && options.signal });
+  const resp = await binanceFetch(BASE_URL + path + qs, { method: "GET", signal: options && options.signal });
   const text = await resp.text();
   if (!resp.ok) {
     throw new Error("Binance " + path + " HTTP " + resp.status + ": " + text.slice(0, 300));
@@ -1966,6 +1983,7 @@ if (require.main === module) {
 
 module.exports = {
   app,
+  binanceFetch,
   coinbaseCanonical,
   normalizeCoinbasePrivateKeyPem,
   derToJose,

@@ -31,6 +31,14 @@ describe("token icons", () => {
     assert.equal(getTokenLogoUrl("G"), "https://coin-images.coingecko.com/coins/images/39200/large/gravity.jpg");
   });
 
+  test("a contract that merely uses a well-known symbol is not given its logo", () => {
+    const received = "https://raw.githubusercontent.com/trustwallet/assets/x.png";
+    assert.equal(getTokenIconSource("USDC", received, 0, false), received);
+    for (const level of [0, 1, 2]) assert.equal(getTokenIconSource("USDC", undefined, level, false), null);
+    assert.equal(getTokenIconSource("USDC", received, 1, false), null);
+    assert.ok(getTokenIconSource("USDC", undefined, 0));
+  });
+
   test("renders a text fallback behind CDN token logos", () => {
     const markup = renderToStaticMarkup(React.createElement(TokenIcon, { symbol: "ZZZZ" }));
 

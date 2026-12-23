@@ -47,7 +47,7 @@ import { rowChanges, withHistoryChanges } from "./market-cap/price-history.js";
 import { allowForcedRefresh } from "./market-cap/forced-refresh.js";
 import { RealTPriceSource } from "@wcore/core";
 import { buildChainScan, findUnreachableChains, isAllowedCsrfOrigin, registerPostAuthRateLimit, requiresCsrfOriginCheck, validateChains, validateCustomToken } from "./server-helpers.js";
-import { isAdminAuthorized } from "./admin-auth.js";
+import { isAdminAuthorized, safeEq } from "./admin-auth.js";
 import { apiConfig } from "./config.js";
 import { describePositionalTrust, positionalTrustProxy, trustProxyStartupWarning } from "./trust-proxy.js";
 
@@ -369,6 +369,10 @@ registerPostAuthRateLimit(app, {
   },
   rateLimitIdentity,
   nonceTargetAddress,
+  isSheetCaller: ({ headers }) => {
+    const token = headers["x-gsheet-token"], expected = apiConfig.integrations.gsheetApiToken;
+    return typeof token === "string" && !!expected && safeEq(token, expected);
+  },
 });
 await gamificationPlugin(app, prisma, isAdminAuthorized);
 await supportPlugin(app, prisma);

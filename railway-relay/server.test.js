@@ -4,6 +4,7 @@ const http = require("node:http");
 const test = require("node:test");
 const {
   app,
+  binanceFetch,
   collectStockFxQuotes,
   collectStockNativeQuotes,
   stockChangesFromChart,
@@ -1107,6 +1108,49 @@ test("the exchange-rate lookup that opens the request is bounded by the same dea
     const prices = await fetchStockPricesEur(["AAPL"], { timeoutMs: 200 });
     assert.deepEqual(prices, {});
     assert.ok(Date.now() - started < 2000);
+  } finally {
+    global.fetch = previousFetch;
+  }
+});
+
+test("callers who hold the token are counted apart from everybody else", async () => {
+  const previous = { limit: process.env.RELAY_RATE_LIMIT, token: process.env.RELAY_TOKEN };
+  process.env.RELAY_RATE_LIMIT = "100";
+  process.env.RELAY_TOKEN = "relay-test-token";
+  try {
+    await withServer(async (baseUrl) => {
+      const ask = async (token) => (await fetch(baseUrl + "/nothing-here", token ? { headers: { "x-relay-token": token } } : undefined)).status;
+      while ((await ask()) !== 429);
+      assert.equal(await ask("wrong"), 429, "a wrong token gives no separate count");
+      assert.equal(await ask("relay-test-token"), 404);
+      let last = 0;
+      for (let i = 0; i < 100; i++) last = await ask("relay-test-token");
+      assert.equal(last, 429, "a known caller has a cap too");
+    });
+  } finally {
+    for (const [name, value] of [["RELAY_RATE_LIMIT", previous.limit], ["RELAY_TOKEN", previous.token]]) {
+      if (value == null) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});
+
+test("Binance is left alone for the time it asks after a 429 or a 418", async () => {
+  const previousFetch = global.fetch;
+  let calls = 0, now = 1_000_000, answer = () => new Response("slow down", { status: 429, headers: { "retry-after": "30" } });
+  global.fetch = async () => { calls++; return answer(); };
+  try {
+    await assert.rejects(binanceFetch("https://api.binance.com/x", {}, () => now), /429/);
+    await assert.rejects(binanceFetch("https://api.binance.com/x", {}, () => now + 29_000), /429.*pause/i);
+    assert.equal(calls, 1, "nothing is sent during the pause");
+    answer = () => new Response("{}", { status: 200 });
+    assert.equal((await binanceFetch("https://api.binance.com/x", {}, () => now + 31_000)).status, 200);
+    answer = () => new Response("banned", { status: 418 });
+    now += 100_000;
+    await assert.rejects(binanceFetch("https://api.binance.com/x", {}, () => now), /418/);
+    await assert.rejects(binanceFetch("https://api.binance.com/x", {}, () => now + 59_000), /pause/i);
+    assert.equal(calls, 3);
+    answer = () => new Response("{}", { status: 200 });
+    await binanceFetch("https://api.binance.com/x", {}, () => now + 61_000);
   } finally {
     global.fetch = previousFetch;
   }

@@ -7,6 +7,8 @@ interface TokenIconProps {
   symbol: string;
   size?: "sm" | "md" | "lg";
   logoUrl?: string;
+  /** False for a contract that is in none of our lists: any contract can take a well-known symbol. */
+  bySymbol?: boolean;
 }
 
 const ICON_CDN = "https://raw.githubusercontent.com/spothq/cryptocurrency-icons/master/svg/color";
@@ -97,9 +99,10 @@ export function httpsLogoUrl(url: string | null | undefined): string | null {
   try { return new URL(url).protocol === "https:" ? url : null; } catch { return null; }
 }
 
-export function getTokenIconSource(symbol: string, logoUrl: string | undefined, errorLevel: number): string | null {
+export function getTokenIconSource(symbol: string, logoUrl: string | undefined, errorLevel: number, bySymbol = true): string | null {
   const received = httpsLogoUrl(logoUrl);
   if (received && errorLevel === 0) return received;
+  if (!bySymbol) return null;
   if (errorLevel <= 1) return getTokenLogoUrl(symbol);
   if (errorLevel <= 2) {
     const cmcId = CMC_IDS[symbol.toLowerCase()];
@@ -108,14 +111,14 @@ export function getTokenIconSource(symbol: string, logoUrl: string | undefined, 
   return null;
 }
 
-function TokenIconInner({ symbol, size = "md", logoUrl }: TokenIconProps) {
+function TokenIconInner({ symbol, size = "md", logoUrl, bySymbol = true }: TokenIconProps) {
   const [errorLevel, setErrorLevel] = useState(0); // 0=try logoUrl, 1=try CDN, 2=fallback
   const [imageBroken, setImageBroken] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const short = symbol.length <= 4 ? symbol : symbol.slice(0, 4);
   const color = getTokenColor(short);
   const sizeClass = size === "sm" ? "w-5 h-5 text-[8px]" : size === "lg" ? "w-9 h-9 text-xs" : "w-7 h-7 text-[9px]";
-  const src = getTokenIconSource(symbol, logoUrl, errorLevel);
+  const src = getTokenIconSource(symbol, logoUrl, errorLevel, bySymbol);
 
   // When the source changes (e.g. after cascading to the next fallback),
   // reset both flags so the new image gets a clean attempt.

@@ -391,6 +391,22 @@ test("readErc20Balance never votes for nor caches a malformed answer", async () 
     assert.equal(res.wellFormed, false, `${answer}: not a full ABI word`);
     assert.equal(res.decision.votes.some((v) => v.source === "rpc" && v.confidence > 0), false, `${answer}: no live zero vote`);
     assert.equal(writes.some((k) => k.startsWith("token:")), false, `${answer}: no balance cache written`);
+    // Every node gives that same useless answer: like a refusal, it is not asked again node by node at each scan.
+    const again = { async run() { throw new Error("asked again"); } };
+    const next = await readErc20Balance(again as never, {} as never, ["https://rpc-a.example"], "0x7777777777777777777777777777777777777777", OWNER, "BASE", spy as never);
+    assert.equal(next.skipped, true, answer);
+  }
+});
+
+test("one malformed answer beside a silent or a sound node says nothing about the contract", async () => {
+  const { readErc20Balance } = await import("./evm-balances.js");
+  const sound = "0x" + "5".padStart(64, "0");
+  for (const other of [{ ok: false, error: "timeout", endpoint: "https://rpc-b.example" }, { ok: true, value: sound, endpoint: "https://rpc-b.example" }, null]) {
+    const cache = new MemoryCacheStore();
+    const dispatcher = { async run() { return { consensus: false, value: null, votes: 1, total: 2, attempts: [{ ok: true, value: "0x", endpoint: "https://rpc-a.example" }, ...(other ? [other] : [])] }; } };
+    const contract = "0x7777777777777777777777777777777777777777";
+    await readErc20Balance(dispatcher as never, {} as never, ["https://rpc-a.example"], contract, OWNER, "BASE", cache as never);
+    assert.equal(await cache.get(`meta:skip:base:${contract}`), undefined);
   }
 });
 

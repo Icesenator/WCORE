@@ -1,5 +1,5 @@
 import pLimit from "p-limit";
-import { CORE_VERSION, getChain, metrics } from "@wcore/core";
+import { CORE_VERSION, getChain, isListedToken, metrics } from "@wcore/core";
 import type { CacheStore, WalletAssets, WalletAssetsCommon } from "@wcore/core";
 import { isRetiredChain, type ChainScan, type TokenAsset } from "@wcore/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -244,6 +244,7 @@ export function buildChainScan(chainKey: string, assets: WalletAssets, fxRate?: 
       ...(token["priceStale"] === true && (token["priceEur"] as number | null) != null ? ["STALE_PRICE"] : []),
     ],
     logoUrl: typeof token["logoUrl"] === "string" ? token["logoUrl"] : undefined,
+    ...(isListedToken(chainKey, String(token["contract"] ?? "")) ? { listed: true } : {}),
   }));
   const errors = (assets.errors ?? []).map((e: string) => e);
   const totalValueEur = assets.totalValueEur ?? tokens.reduce((s, t) => s + (t.valueEur ?? 0), 0) + (native.valueEur ?? 0);
@@ -283,7 +284,15 @@ export interface PostAuthRateLimitDeps {
   };
   rateLimitIdentity: (req: { ip: string; headers: Record<string, string | string[] | undefined> }) => string;
   nonceTargetAddress: (req: { query?: unknown }) => string | null;
+  /** True for a request that carries the token of the sheet. */
+  isSheetCaller?: (req: { headers: Record<string, string | string[] | undefined> }) => boolean;
 }
+
+/**
+ * The sheet calls from addresses that any Google account can use too: known by its token, it is
+ * counted apart, so that anonymous calls cannot use up its allowance. Per minute, all addresses together.
+ */
+export const SHEET_RATE_LIMIT = 1_200;
 
 /**
  * Atomically increment a rate-limit counter and return whether the request
@@ -424,7 +433,9 @@ export async function applyPostAuthRateLimit(
   const isNoncePath = path === "/api/auth/nonce" || path === "/api/wallets/nonce";
   const nonceAddr = isNoncePath ? deps.nonceTargetAddress(req) : null;
   const isAnonymous = !req.user;
-  const limit = bucket === "scan_poll" ? SCAN_POLL_RATE_LIMIT
+  const isSheet = path?.startsWith("/api/gsheet/") === true && deps.isSheetCaller?.(req) === true;
+  const limit = isSheet ? SHEET_RATE_LIMIT
+    : bucket === "scan_poll" ? SCAN_POLL_RATE_LIMIT
     : bucket === "logo" ? LOGO_RATE_LIMIT
     : bucket === "price" ? PRICE_RATE_LIMIT
     : bucket === "scan" ? (isAnonymous ? deps.rateLimits.scanAnon : deps.rateLimits.scan)
@@ -434,7 +445,7 @@ export async function applyPostAuthRateLimit(
           : deps.rateLimits.auth;
   const id = deps.rateLimitIdentity(req);
   const suffix = nonceAddr ? `${id}|${nonceAddr}` : id;
-  const key = `rate_limit:${bucket}:${suffix}`;
+  const key = isSheet ? "rate_limit:gsheet" : `rate_limit:${bucket}:${suffix}`;
   // Nonces : un second compteur par IP seule, independant de la cible demandee.
   const ipCapExceeded = nonceAddr !== null
     && !await incrRateLimit(deps.sharedCache, `rate_limit:${bucket}_ip:${id}`, limit * NONCE_IP_LIMIT_FACTOR);

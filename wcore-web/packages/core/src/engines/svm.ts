@@ -774,6 +774,19 @@ const _svmNoName = new Map<string, number>();
 const NO_NAME_TTL_MS = 6 * 3600_000;
 const METADATA_TIME_BUDGET_MS = 6_000;
 
+/**
+ * The creator of a mint chooses its picture, and the browser of whoever looks at the wallet loads it:
+ * only hosts that serve everybody, and so tell the creator nothing about that person.
+ */
+const SHARED_IMAGE_HOSTS = new Set(["arweave.net", "www.arweave.net", "ipfs.io", "dweb.link", "nftstorage.link", "gateway.pinata.cloud", "raw.githubusercontent.com", "static.jup.ag"]);
+function isSharedImageHost(image: unknown): image is string {
+  if (typeof image !== "string") return false;
+  try {
+    const url = new URL(image);
+    return url.protocol === "https:" && SHARED_IMAGE_HOSTS.has(url.hostname);
+  } catch { return false; }
+}
+
 async function enrichSvmMetadata(rpc: RpcClient, mints: string[], signal?: AbortSignal): Promise<void> {
   const deadline = Date.now() + METADATA_TIME_BUDGET_MS;
   const toAsk = [...new Set(mints)].filter((mint) => Date.now() - (_svmNoName.get(mint) ?? 0) > NO_NAME_TTL_MS).slice(0, 20);
@@ -790,7 +803,7 @@ async function enrichSvmMetadata(rpc: RpcClient, mints: string[], signal?: Abort
           symbol: normalizeSvmIdentityValue(asset?.content?.metadata?.symbol) || name.slice(0, 8),
           name,
           decimals: -1,
-          logoUrl: typeof image === "string" ? image : undefined,
+          logoUrl: isSharedImageHost(image) ? image : undefined,
           source: "metaplex",
         });
         continue;

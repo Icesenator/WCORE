@@ -99,7 +99,7 @@ export async function fetchStockPricesViaRelay(symbols: string[], deps: StockRel
   try {
     const res = await fetchImpl(`${deps.relayUrl.replace(/\/+$/, "")}/stock/prices`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-relay-token": deps.relayToken },
       body: JSON.stringify({ token: deps.relayToken, symbols: unique }),
       signal: AbortSignal.timeout(30_000),
     });
@@ -129,7 +129,7 @@ export async function fetchStockQuotesViaRelay(symbols: string[], deps: StockRel
   try {
     const res = await fetchImpl(`${deps.relayUrl.replace(/\/+$/, "")}/stock/quotes`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-relay-token": deps.relayToken },
       body: JSON.stringify({ token: deps.relayToken, symbols: unique }),
       signal: AbortSignal.timeout(30_000),
     });
@@ -185,7 +185,7 @@ export async function fetchStockFxQuotesViaRelay(currencies: string[], deps: Sto
   try {
     const res = await fetchImpl(`${deps.relayUrl.replace(/\/+$/, "")}/stock/fx-quotes`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-relay-token": deps.relayToken },
       body: JSON.stringify({ token: deps.relayToken, currencies: unique }),
       signal: AbortSignal.timeout(15_000),
     });

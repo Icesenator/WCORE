@@ -203,7 +203,22 @@ describe("auth nonce/login flow", () => {
     assert.equal(anonymous.statusCode, 401);
     const res = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}`, headers: authHeader(user.id, ownerAddress) });
     const data = JSON.parse(res.payload) as { message: string };
-    assert.match(data.message, new RegExp(`^Account: ${ownerAddress}$`, "m"));
+    assert.match(data.message, new RegExp(`^Link this wallet to the WCORE account ${ownerAddress}\\.$`, "m"));
+    // The form a wallet can compare with the page that asks for the signature (EIP-4361).
+    const [first, wallet] = data.message.split("\n");
+    const host = new URL(data.message.match(/^URI: (.+)$/m)![1]!).hostname;
+    assert.equal(first, `${host} wants you to sign in with your Ethereum account:`);
+    assert.equal(wallet, TEST_ACCOUNT.address.toLowerCase());
+    assert.match(data.message, /^Chain ID: 1$/m);
+    assert.match(data.message, /^Expiration Time: .+Z$/m);
+
+    // The chain id is an Ethereum number: the message of another family does not carry one.
+    for (const [address, family] of [["So11111111111111111111111111111111111111112", "Solana"], [`cosmos1${"q".repeat(38)}`, "Cosmos"]]) {
+      const other = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${address}`, headers: authHeader(user.id, ownerAddress) });
+      const { message } = JSON.parse(other.payload) as { message: string };
+      assert.equal(message.split("\n")[0], `${host} wants you to sign in with your ${family} account:`);
+      assert.doesNotMatch(message, /Chain ID/);
+    }
   });
 
   test("a link signature issued for one account cannot link the wallet to another account (A6)", async () => {
@@ -234,7 +249,7 @@ describe("auth nonce/login flow", () => {
     const user = await prisma.user.create({ data: { address: ownerAddress } });
     const nonceRes = await app.inject({ method: "GET", url: `/api/wallets/nonce?address=${TEST_ACCOUNT.address}`, headers: authHeader(user.id, ownerAddress) });
     const { message } = JSON.parse(nonceRes.payload) as { message: string };
-    const altered = message.replace(/^Account: .*$/m, "Account: someone-else");
+    const altered = message.replace(/WCORE account .*$/m, "WCORE account someone-else.");
     assert.notEqual(altered, message);
     const signature = await TEST_ACCOUNT.signMessage({ message: altered });
     const res = await app.inject({ method: "POST", url: "/api/wallets", headers: authHeader(user.id, ownerAddress), payload: { address: TEST_ACCOUNT.address, signature, message: altered } });

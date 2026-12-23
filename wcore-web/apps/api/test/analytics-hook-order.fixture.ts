@@ -26,7 +26,7 @@ mock.module("@wcore/db", { namedExports: { ...db, PrismaClient: class {
   scanJob = { deleteMany: async () => ({ count: 0 }), findMany: async () => [] };
   scamOverride = { findMany: async () => [] };
   notification = { deleteMany: async () => ({ count: 0 }) };
-  funnelEventAggregate = { upsert: async () => { upserts++; return {}; }, groupBy: async () => [] };
+  funnelEventAggregate = { updateMany: async () => ({ count: 0 }), count: async () => 0, upsert: async () => { upserts++; return {}; }, groupBy: async () => [] };
   $queryRawUnsafe = async () => [];
   $disconnect = async () => {};
 } } });

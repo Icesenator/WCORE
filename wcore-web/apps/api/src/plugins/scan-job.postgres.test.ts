@@ -7,8 +7,10 @@ import {
   HEARTBEAT_SCAN_JOB_SQL,
   PUBLISH_SCAN_JOB_PROGRESS_SQL,
   RELEASE_SCAN_JOB_SQL,
+  MAX_SCAN_JOB_ATTEMPTS,
   PostgresScanJobQueue,
   fencedLeaseWhere,
+  type JobAdmission,
   type ScanJobProgress,
   type ScanJobRequest,
 } from "./scan-job.js";
@@ -132,6 +134,48 @@ test("PostgreSQL queue executes claim, progress, fencing, and release SQL", { sk
     await queue.stop();
     await prisma.scanJob.deleteMany({ where: { id: { startsWith: prefix } } });
     await locker.$disconnect();
+    await prisma.$disconnect();
+  }
+});
+
+test("the queue bounds one address across accounts, stores text PostgreSQL refuses, and gives up on a job that always fails", { skip: !databaseUrl }, async () => {
+  const prisma = new PrismaClient();
+  const queue = new PostgresScanJobQueue(prisma);
+  const prefix = `queue-limits-${randomUUID()}`;
+  const ip = `test-${randomUUID()}`;
+  const enqueue = (id: string, principal: string, from = ip) => queue.enqueue({ jobId: `${prefix}-${id}`, principal, ip: from, address: "0x3333333333333333333333333333333333333333", request, progress });
+  try {
+    const answers: JobAdmission[] = [];
+    for (let i = 0; i < 100; i++) answers.push(await enqueue(`a${i}`, `user:${prefix}-${i}`));
+    const refused = answers.filter((answer) => !answer.ok);
+    assert.equal(refused.length, 4, "accounts behind one address share a limit: three times one account's");
+    assert.ok(refused.every((answer) => !answer.ok && answer.reason === "principal"));
+    assert.equal((await enqueue("other", `user:${prefix}-other`, `${ip}-2`)).ok, true);
+    await prisma.scanJob.deleteMany({ where: { id: { startsWith: prefix } } });
+
+    assert.equal((await enqueue("nul", `user:${prefix}-nul`)).ok, true);
+    await prisma.scanJob.create({ data: { id: `${prefix}-tired`, ownerPrincipal: prefix, ip, address: "0x3", request: request as never, progress: progress as never, attempts: MAX_SCAN_JOB_ATTEMPTS, expiresAt: new Date(Date.now() + 60_000) } });
+    let tiredRuns = 0;
+    queue.start(async ({ job, publish }) => {
+      if (job.id.endsWith("tired")) { tiredRuns += 1; throw new Error("always"); }
+      const done = structuredClone(job.progress);
+      done.errors = ["a\u0000b"];
+      assert.equal(await publish(done), true);
+      return { status: "done", progress: done };
+    });
+    const deadline = Date.now() + 5_000;
+    let rows: Array<{ id: string; status: string; result: unknown }> = [];
+    while (Date.now() < deadline) {
+      rows = await prisma.scanJob.findMany({ where: { id: { startsWith: prefix } }, select: { id: true, status: true, result: true }, orderBy: { id: "asc" } });
+      if (rows.every((row) => row.status === "done" || row.status === "error")) break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.deepEqual(rows.map((row) => row.status), ["done", "error"]);
+    assert.match(JSON.stringify(rows[0]!.result), /"ab"/);
+    assert.equal(tiredRuns, 0);
+  } finally {
+    await queue.stop();
+    await prisma.scanJob.deleteMany({ where: { id: { startsWith: prefix } } });
     await prisma.$disconnect();
   }
 });

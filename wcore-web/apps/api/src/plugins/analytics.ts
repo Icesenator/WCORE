@@ -33,6 +33,8 @@ export interface AnalyticsAggregateStore {
 interface AnalyticsPrismaClient {
   funnelEventAggregate: {
     upsert(args: unknown): Promise<unknown>;
+    updateMany(args: unknown): Promise<{ count: number }>;
+    count(args: unknown): Promise<number>;
     groupBy(args: unknown): Promise<Array<{
       event: string;
       campaign: string;
@@ -48,6 +50,8 @@ interface AnalyticsPluginDeps {
   store: AnalyticsAggregateStore;
   isAdminAuthorized: (request: { headers: Record<string, string | string[] | undefined> }) => boolean;
 }
+
+export const MAX_AGGREGATES_PER_DAY = 5_000;
 
 function utcDay(date = new Date()): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
@@ -74,6 +78,10 @@ export function createPrismaAnalyticsStore(prisma: AnalyticsPrismaClient): Analy
           dimensionKey: input.dimensionKey,
         },
       };
+      // A known row is always counted; new ones stop at a number no honest day comes near.
+      const known = await prisma.funnelEventAggregate.updateMany({ where: input, data: { count: { increment: 1 } } });
+      if (known.count > 0) return;
+      if (await prisma.funnelEventAggregate.count({ where: { bucketDate: input.bucketDate } }) >= MAX_AGGREGATES_PER_DAY) return;
       await prisma.funnelEventAggregate.upsert({
         where,
         create: { ...input, count: 1 },

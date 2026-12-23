@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { PrismaClient, ScanJob as DbScanJob } from "@wcore/db";
 import type { ChainScan } from "@wcore/shared";
 import { apiConfig } from "../config.js";
+import { SCAN_IP_LIMIT_FACTOR } from "../server-helpers.js";
 
 const LEASE_MS = 45_000;
 const HEARTBEAT_MS = 15_000;
@@ -57,6 +58,14 @@ export interface ClaimedScanJob {
   progress: ScanJobProgress;
   attempts: number;
   leaseToken: string;
+}
+
+/** Beyond this number of claims a job is closed as failed instead of being taken again until it expires. */
+export const MAX_SCAN_JOB_ATTEMPTS = 5;
+
+/** PostgreSQL refuses NUL in JSON: one such character in a token's name must not lose the whole scan. */
+export function jsonWithoutNul(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => typeof item === "string" && item.includes("\0") ? item.replaceAll("\0", "") : item);
 }
 
 export type JobAdmission = { ok: true; jobId: string } | { ok: false; reason: "global" | "principal"; limit: number };
@@ -285,6 +294,10 @@ export class PostgresScanJobQueue implements ScanJobQueue {
       const principalCount = await tx.scanJob.count({ where: { ownerPrincipal: input.principal, status: { in: ["queued", "running"] } } });
       if (principalCount >= maxPrincipal) return { ok: false, reason: "principal", limit: maxPrincipal } as const;
 
+      // Accounts are free to create: those behind one address share a limit too.
+      const ipCount = input.ip ? await tx.scanJob.count({ where: { ip: input.ip, status: { in: ["queued", "running"] } } }) : 0;
+      if (ipCount >= maxPrincipal * SCAN_IP_LIMIT_FACTOR) return { ok: false, reason: "principal", limit: maxPrincipal } as const;
+
       await tx.scanJob.create({ data: {
         id: input.jobId,
         ownerPrincipal: input.principal,
@@ -429,7 +442,10 @@ export class PostgresScanJobQueue implements ScanJobQueue {
     heartbeat.unref();
 
     try {
-      const outcome = await handler({
+      const outcome = job.attempts > MAX_SCAN_JOB_ATTEMPTS ? {
+        status: "error" as const,
+        progress: { ...job.progress, errors: [...job.progress.errors, "scan abandoned after repeated failures"] },
+      } : await handler({
         job,
         signal: controller.signal,
         publish: async (progress) => {
@@ -438,19 +454,20 @@ export class PostgresScanJobQueue implements ScanJobQueue {
             PUBLISH_SCAN_JOB_PROGRESS_SQL,
             job.id,
             job.leaseToken,
-            JSON.stringify(progress),
+            jsonWithoutNul(progress),
           );
           if (rows.length !== 1) controller.abort();
           return rows.length === 1;
         },
       });
       if (controller.signal.aborted) return;
-      const pollResult = serializePollResult(job.id, job.address, outcome.status, outcome.progress);
+      const progress = JSON.parse(jsonWithoutNul(outcome.progress)) as ScanJobProgress;
+      const pollResult = serializePollResult(job.id, job.address, outcome.status, progress);
       const updated = await this.prisma.scanJob.updateMany({
         where: fencedLeaseWhere(job.id, job.leaseToken),
         data: {
           status: outcome.status,
-          progress: outcome.progress as never,
+          progress: progress as never,
           result: pollResult as never,
           finishedAt: new Date(),
           expiresAt: new Date(Date.now() + apiConfig.scan.jobTtlDoneMs),

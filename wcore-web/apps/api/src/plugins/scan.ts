@@ -10,7 +10,7 @@ import { ScanJobParamsSchema, ScanRequestBodySchema, BatchScanRequestBodySchema 
 import { getScanResultCacheKey, scanResultCacheFor, getEngineCacheForScan, hasCachedValue, isRetriableNonEvmResult, shouldCacheAssets, calcCleanChainValue, runWithTimeout, chainCircuitOutcome, applyChainCircuitOutcome, trackChainAnswers } from "./scan-utils.js";
 import { getPostgresScanJobQueue, jobPrincipal, type ScanJobProgress, type ScanJobQueue } from "./scan-job.js";
 import { SCAN_POLL_TOKEN_HEADER, scanPollToken, verifyScanPollToken } from "./scan-poll-token.js";
-import { chargeScanWork, classifyScanError, hasDegradingErrors, isUnreachableScan, scanHistoryHasRoom, scanRequestCost } from "../server-helpers.js";
+import { chargeScanWork, classifyScanError, createScanGate, hasDegradingErrors, isUnreachableScan, scanHistoryHasRoom, scanRequestCost } from "../server-helpers.js";
 import { apiConfig } from "../config.js";
 import { applyDeFiPositionMirrorsToWalletAssets, precomputeWCTStakeLockStatus } from "./gsheet.js";
 import { runEnrichmentDiagnostics } from "../integrations/portfolio-enrichment/scan-enrichment.js";
@@ -108,12 +108,21 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     chainCount: number,
     walletCount = 1,
     deep = false,
+    customTokenCount = 0,
   ): Promise<boolean> {
-    return chargeScanWork(sharedCache, { userId: req.user?.id, ip: req.ip }, scanRequestCost(chainCount, walletCount, deep), {
+    return chargeScanWork(sharedCache, { userId: req.user?.id, ip: req.ip }, scanRequestCost(chainCount, walletCount, deep, customTokenCount), {
       signedIn: apiConfig.limits.rateLimitScanChainChecks,
       anonymous: apiConfig.limits.rateLimitScanChainChecksAnon,
     });
   }
+
+  // One request keeps to its own share, and all of them together to the share of the process.
+  const scanGate = createScanGate(SCAN_CONCURRENCY * 4, SCAN_CONCURRENCY * 8);
+  const requestPool = (concurrency: number) => {
+    const own = pLimit(concurrency);
+    return <T>(scan: () => Promise<T>): Promise<T> => own(() => scanGate.run(scan));
+  };
+  const serverBusy = { error: "server_busy", message: "Too many scans in progress. Retry shortly." } as const;
 
   const budgetExceeded = { error: "rate_limited", message: "Scan budget exhausted. Wait 1 minute." } as const;
 
@@ -132,14 +141,15 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const maxChains = await resolveScanChainLimit(req.user?.id, getScanLimit, MAX_CHAINS_PER_SCAN, ANONYMOUS_MAX_CHAINS_PER_SCAN);
     if (chainValidation.chains.length > maxChains) { reply.code(400); return { error: "too_many_chains", message: `Max ${maxChains} chains per scan.` }; }
 
-    if (!await chargeScanBudget(req, chainValidation.chains.length, 1, body.deepScan === true)) { reply.code(429); return budgetExceeded; }
+    const customTokens = await resolveCustomTokens(req.user?.id, body.customTokens);
+    if (scanGate.isFull()) { reply.code(503); return serverBusy; }
+    if (!await chargeScanBudget(req, chainValidation.chains.length, 1, body.deepScan === true, customTokens.length)) { reply.code(429); return budgetExceeded; }
 
     const deepScan = typeof body.deepScan === "boolean" ? body.deepScan : false;
     const forceRefresh = typeof body.forceRefresh === "boolean" ? body.forceRefresh : false;
     const strictTokens = typeof body.strictTokens === "boolean" ? body.strictTokens : false;
     const logBlockRange = deepScan ? 200_000 : 5_000;
     const requestedChains = chainValidation.chains;
-    const customTokens = await resolveCustomTokens(req.user?.id, body.customTokens);
     const resultCache = scanResultCacheFor(sharedCache, strictTokens, customTokens);
 
     const fxResult = await fetchFxRate(sharedCache);
@@ -194,7 +204,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
       uncachedChains.push(...activeChains);
     }
 
-    const scanPool = pLimit(SCAN_CONCURRENCY);
+    const scanPool = requestPool(SCAN_CONCURRENCY);
     const rawResults = await Promise.all(uncachedChains.map((chain) => scanPool(async () => {
       const timeoutMsg = `chain_timeout: ${chain} exceeded ${CHAIN_TIMEOUT_MS}ms`;
       let chainPromise: Promise<WalletAssets> | undefined;
@@ -340,14 +350,15 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     if (chainValidation.chains.length > maxChains) { reply.code(400); return { error: "too_many_chains", message: `Max ${maxChains} chains per scan.` }; }
 
     // Batch multiplies the work by the number of wallets, so the cost must too.
-    if (!await chargeScanBudget(req, chainValidation.chains.length, addresses.length, body.deepScan === true)) { reply.code(429); return budgetExceeded; }
+    const customTokens = await resolveCustomTokens(req.user?.id, body.customTokens);
+    if (scanGate.isFull()) { reply.code(503); return serverBusy; }
+    if (!await chargeScanBudget(req, chainValidation.chains.length, addresses.length, body.deepScan === true, customTokens.length)) { reply.code(429); return budgetExceeded; }
 
     const deepScan = typeof body.deepScan === "boolean" ? body.deepScan : false;
     const forceRefresh = typeof body.forceRefresh === "boolean" ? body.forceRefresh : false;
     const strictTokens = typeof body.strictTokens === "boolean" ? body.strictTokens : false;
     const logBlockRange = deepScan ? 200_000 : 5_000;
     const requestedChains = chainValidation.chains;
-    const customTokens = await resolveCustomTokens(req.user?.id, body.customTokens);
     const resultCache = scanResultCacheFor(sharedCache, strictTokens, customTokens);
 
     const fxResult = await fetchFxRate(sharedCache);
@@ -433,7 +444,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     }
 
     // EVM batch scan with per-chain timeout ��� only for uncached pairs
-    const evmScanPool = pLimit(SCAN_CONCURRENCY);
+    const evmScanPool = requestPool(SCAN_CONCURRENCY);
     const evmResults = await Promise.all(uncachedEvmPairs.map(({ chain, uncachedAddrs }) => evmScanPool(async () => {
       const timeoutMsg = `chain_timeout: ${chain} exceeded ${BATCH_CHAIN_TIMEOUT_MS}ms`;
       const engineCache = getEngineCacheForScan(forceRefresh, "EVM", sharedCache);
@@ -494,7 +505,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     // Without this, every SVM/Cosmos scan re-hit flaky RPCs, producing
     // inconsistent results between retries (no consensus on SVM/Cosmos).
     if (nonEvmChains.length > 0) {
-      const nonEvmScanPool = pLimit(NON_EVM_SCAN_CONCURRENCY);
+      const nonEvmScanPool = requestPool(NON_EVM_SCAN_CONCURRENCY);
       const NON_EVM_MAX_ATTEMPTS = apiConfig.scan.nonEvmMaxAttempts;
 
       // One mget round-trip for every (address, chain) pair, like the EVM path above.
@@ -754,7 +765,8 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const asyncMaxChains = await resolveScanChainLimit(req.user?.id, getScanLimit, MAX_CHAINS_PER_SCAN, ANONYMOUS_MAX_CHAINS_PER_SCAN);
     if (chainValidation.chains.length > asyncMaxChains) { reply.code(400); return { error: "too_many_chains", message: `Max ${asyncMaxChains} chains` }; }
 
-    if (!await chargeScanBudget(req, chainValidation.chains.length, 1, body.deepScan === true)) { reply.code(429); return budgetExceeded; }
+    const customTokens = await resolveCustomTokens(req.user?.id, body.customTokens);
+    if (!await chargeScanBudget(req, chainValidation.chains.length, 1, body.deepScan === true, customTokens.length)) { reply.code(429); return budgetExceeded; }
 
     const requestedChains = chainValidation.chains;
     const openCircuits = requestedChains.filter((chain) => !getCircuitBreaker(chain).allowRequest());
@@ -770,7 +782,6 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     const forceRefresh = typeof body.forceRefresh === "boolean" ? body.forceRefresh : false;
     const strictTokens = typeof body.strictTokens === "boolean" ? body.strictTokens : false;
     const logBlockRange = typeof body.deepScan === "boolean" && body.deepScan ? 200_000 : 5_000;
-    const customTokens = await resolveCustomTokens(req.user?.id, body.customTokens);
 
     const fxResult = await fetchFxRate(sharedCache);
     if (typeof fxResult !== "number") { reply.code(fxResult.code); return fxResult.body; }
@@ -798,7 +809,7 @@ export async function scanPlugin(app: FastifyInstance, deps: ScanPluginDeps) {
     if (!admission.ok) {
       reply.code(429);
       return admission.reason === "global"
-        ? { error: "server_busy", message: "Too many scans in progress. Retry shortly." }
+        ? serverBusy
         : { error: "too_many_jobs", message: `Max ${admission.limit} concurrent scans. Wait for one to finish.` };
     }
 

@@ -36,6 +36,8 @@ describe("analytics plugin", () => {
     const calls: Array<{ method: string; args: unknown }> = [];
     const prisma = {
       funnelEventAggregate: {
+        updateMany: async () => ({ count: 0 }),
+        count: async () => 0,
         upsert: async (args: unknown) => {
           calls.push({ method: "upsert", args });
         },

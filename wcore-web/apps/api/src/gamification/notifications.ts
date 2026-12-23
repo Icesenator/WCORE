@@ -92,22 +92,23 @@ export async function registerNotificationRoutes(
       "x-accel-buffering": "no",
     });
 
+    // Registered before the first await: a client that leaves during the snapshot must stop the timers too.
+    const timers: Array<ReturnType<typeof setInterval>> = [];
+    reply.raw.on("close", () => timers.forEach((timer) => clearInterval(timer)));
+
     await sendSnapshot();
+    if (reply.raw.destroyed) return reply;
     if (streamQ.once === "1") {
       reply.raw.end();
       return reply;
     }
 
-    const heartbeat = setInterval(() => {
+    timers.push(setInterval(() => {
       reply.raw.write(`event: ping\ndata: ${Date.now()}\n\n`);
-    }, 25_000);
-    const poll = setInterval(() => {
+    }, 25_000));
+    timers.push(setInterval(() => {
       sendSnapshot().catch((e) => { console.error("SSE snapshot poll error:", (e as Error).message || String(e)); });
-    }, 60_000);
-    req.raw.on("close", () => {
-      clearInterval(heartbeat);
-      clearInterval(poll);
-    });
+    }, 60_000));
     return reply;
   });
 

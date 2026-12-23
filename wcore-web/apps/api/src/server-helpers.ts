@@ -1,3 +1,4 @@
+import pLimit from "p-limit";
 import { CORE_VERSION, getChain, metrics } from "@wcore/core";
 import type { CacheStore, WalletAssets, WalletAssetsCommon } from "@wcore/core";
 import { isRetiredChain, type ChainScan, type TokenAsset } from "@wcore/shared";
@@ -332,10 +333,13 @@ async function incrRateLimit(
  */
 export const DEEP_SCAN_COST_FACTOR = 10;
 
-export function scanRequestCost(chainCount: number, walletCount = 1, deep = false): number {
+/** Custom tokens read for one more unit of cost, per chain: each one needs its own metadata calls. */
+const CUSTOM_TOKENS_PER_UNIT = 10;
+
+export function scanRequestCost(chainCount: number, walletCount = 1, deep = false, customTokenCount = 0): number {
   const chains = Number.isFinite(chainCount) ? Math.max(0, Math.floor(chainCount)) : 0;
   const wallets = Number.isFinite(walletCount) ? Math.max(1, Math.floor(walletCount)) : 1;
-  return Math.max(1, chains * wallets) * (deep ? DEEP_SCAN_COST_FACTOR : 1);
+  return Math.max(1, chains * wallets) * (deep ? DEEP_SCAN_COST_FACTOR : 1) + chains * Math.floor(customTokenCount / CUSTOM_TOKENS_PER_UNIT);
 }
 
 /**
@@ -359,6 +363,18 @@ export async function consumeScanBudget(
 
 /** Several people share one address (home, office): it gets a few times one account's budget. */
 export const SCAN_IP_LIMIT_FACTOR = 3;
+
+/**
+ * One limiter for the chain scans of every synchronous request: a limiter per request bounds
+ * nothing once requests arrive in parallel.
+ */
+export function createScanGate(concurrency: number, maxPending: number) {
+  const pool = pLimit(concurrency);
+  return {
+    isFull: (): boolean => pool.pendingCount >= maxPending,
+    run: <T>(scan: () => Promise<T>): Promise<T> => pool(scan),
+  };
+}
 
 /** Charges a scan's work to the account, then to its address: refused scans of one account take nothing from its neighbours. */
 export async function chargeScanWork(

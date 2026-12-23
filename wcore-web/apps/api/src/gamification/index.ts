@@ -6,6 +6,7 @@ import { encodeFunctionData, decodeFunctionResult, parseAbi } from "viem";
 import { registerGmRoutes } from "./gm-routes.js";
 import { registerGmOnchainRoutes } from "./gm-onchain.js";
 import { registerGmContractsRoutes } from "./gm-contracts.js";
+import { priceInTime } from "./gm-tip.js";
 import { registerLeaderboardRoutes } from "./leaderboard.js";
 import { registerCreatorRoutes } from "./creator.js";
 import { registerNotificationRoutes } from "./notifications.js";
@@ -162,21 +163,26 @@ export function extractDeployedContractAddresses(logs: Array<{ address?: string;
     .filter((address) => /^0x[a-fA-F0-9]{40}$/.test(address));
 }
 
-export async function gamificationPlugin(app: FastifyInstance, prisma: PrismaClient, isAdminAuthorized: (req: { headers: Record<string, string | string[] | undefined> }) => boolean) {
-  // Give referral bonus to the user who referred this user (10% of points earned)
-  async function addReferralBonus(userId: string, pointsEarned: number) {
-    if (pointsEarned <= 0) return;
-    try {
-      const user = await prisma.user.findUnique({ where: { id: userId }, select: { referredById: true } });
-      if (!user?.referredById) return;
-      const bonus = Math.max(1, Math.floor(pointsEarned * 0.1)); // 10%, minimum 1 point
-      await prisma.user.update({
-        where: { id: user.referredById },
-        data: { score: { increment: bonus }, referralEarnings: { increment: bonus } },
-      });
-    } catch (_e) { console.error("Referral bonus failed:", _e); /* non-critical */ }
-  }
+/** Friends of one referrer whose GM of the day earns a bonus. */
+const REFERRAL_FRIENDS_PER_DAY = 20;
 
+/** 10% of the points of a GM, to the user who referred its author. Called once the GM is recorded: its author counts among the friends of the day. */
+export async function addReferralBonus(prisma: PrismaClient, userId: string, pointsEarned: number, now = new Date()) {
+  if (pointsEarned <= 0) return;
+  try {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { referredById: true } });
+    if (!user?.referredById) return;
+    const friendsToday = await prisma.user.count({ where: { referredById: user.referredById, lastGmDate: { gte: startOfUtcDay(now) } } });
+    if (friendsToday > REFERRAL_FRIENDS_PER_DAY) return;
+    const bonus = Math.max(1, Math.floor(pointsEarned * 0.1)); // 10%, minimum 1 point
+    await prisma.user.update({
+      where: { id: user.referredById },
+      data: { score: { increment: bonus }, referralEarnings: { increment: bonus } },
+    });
+  } catch (_e) { console.error("Referral bonus failed:", _e); /* non-critical */ }
+}
+
+export async function gamificationPlugin(app: FastifyInstance, prisma: PrismaClient, isAdminAuthorized: (req: { headers: Record<string, string | string[] | undefined> }) => boolean) {
   const sharedDeps = {
     prisma,
     startOfUtcDay,
@@ -188,7 +194,8 @@ export async function gamificationPlugin(app: FastifyInstance, prisma: PrismaCli
     readGmContractBalancesBatch,
     extractDeployedContractAddresses,
     checkStreakBadges,
-    addReferralBonus,
+    addReferralBonus: (userId: string, pointsEarned: number) => addReferralBonus(prisma, userId, pointsEarned),
+    nativePriceUsd: (chainKey: string) => priceInTime(() => app.nativePriceUsd(chainKey)),
     FACTORIES,
     isAdminAuthorized,
     GM_EVENT_SIG,

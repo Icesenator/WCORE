@@ -80,6 +80,7 @@ describe("GM API regressions", () => {
 
   before(async () => {
     await app.ready();
+    app.nativePriceUsd = async () => null;
     await prisma.onchainGm.deleteMany({ where: { user: { address: { in: [ADDR_A, ADDR_B] } } } });
     await prisma.gmContract.deleteMany({ where: { contractAddress: { in: [CONTRACT_A, CONTRACT_B, CONTRACT_C, CONTRACT_D, CONTRACT_E, CONTRACT_F] } } });
     await prisma.user.deleteMany({ where: { address: { in: [ADDR_A, ADDR_B] } } });
@@ -100,6 +101,7 @@ describe("GM API regressions", () => {
     globalThis.fetch = async () => jsonResponse({
       result: {
         to: FACTORY,
+        value: "0x2d79883d2000",
         contractAddress: null,
         status: "0x1",
         logs: [{ address: FACTORY, topics: [DEPLOYED_EVENT, topicAddress(CONTRACT_A), topicAddress(ADDR_A)], data: "0x" }],
@@ -142,6 +144,43 @@ describe("GM API regressions", () => {
     assert.equal(contract, null);
   });
 
+  test("a contract is offered to others once its deployment is verified, at the announced fee", async (t) => {
+    t.mock.method(app, "nativePriceUsd", async () => 2_000);
+    const user = { authorization: `Bearer ${token(userA.id, ADDR_A)}`, "x-forwarded-for": "198.51.100.41" };
+    const deploy = async (value: bigint | null) => {
+      const factory = getFactory("SWAN")!.address;
+      globalThis.fetch = async () => jsonResponse({
+        result: {
+          to: factory, status: "0x1", ...(value === null ? {} : { value: `0x${value.toString(16)}` }),
+          logs: [{ address: factory, topics: [DEPLOYED_EVENT, topicAddress(CONTRACT_D), topicAddress(ADDR_A)], data: "0x" }],
+        },
+      });
+      const res = await app.inject({ method: "POST", url: "/api/gm/contracts/deploy", headers: user, payload: { chainKey: "swan", contractAddress: CONTRACT_D, txHash: "0xde0f01" } });
+      return [res.statusCode, res.json().error];
+    };
+    const offered = async (address: string) => (await app.inject({ url: `/api/gm/random?chain=swan&address=${address}`, headers: { "x-forwarded-for": "198.51.100.42" } })).json().contractAddress;
+    const announced = 50_000_000_000_000n; // $0.10 at $2,000
+
+    assert.deepEqual(await deploy(1n), [400, "deploy_fee_too_low"]);
+    assert.deepEqual(await deploy(null), [503, "deploy_fee_unreadable"]);
+    assert.equal(await prisma.gmContract.count({ where: { contractAddress: CONTRACT_D } }), 0);
+
+    // The search of the chain found it meanwhile: its creator sees it, nobody else is sent there.
+    const found = { chainKey: "SWAN", contractAddress: CONTRACT_D, creatorAddress: ADDR_A, ownerId: userA.id };
+    await prisma.gmContract.create({ data: { ...found, createdAt: new Date("2026-12-23T16:00:00Z") } });
+    assert.equal(await offered(ADDR_B), undefined);
+    assert.equal(await offered(ADDR_A), CONTRACT_D);
+    assert.deepEqual(await deploy(1n), [400, "deploy_fee_too_low"]);
+    assert.equal(await offered(ADDR_B), undefined);
+
+    assert.deepEqual(await deploy(announced), [200, undefined]);
+    assert.equal(await offered(ADDR_B), CONTRACT_D);
+    assert.deepEqual(await deploy(announced), [409, "contract_already_registered"]);
+
+    await prisma.gmContract.updateMany({ where: { contractAddress: CONTRACT_D }, data: { deployTxHash: null, createdAt: new Date("2026-12-23T15:59:59Z") } });
+    assert.equal(await offered(ADDR_B), CONTRACT_D, "those before stay as they are");
+  });
+
   test("POST /api/gm/onchain persists tipWei from the last GmCheckedIn data word", async () => {
     await prisma.gmContract.upsert({
       where: { chainKey_contractAddress: { chainKey: "base", contractAddress: CONTRACT_B } },
@@ -170,6 +209,36 @@ describe("GM API regressions", () => {
     assert.equal(body.tipWei, tipWei.toString());
     const gm = await prisma.onchainGm.findFirst({ where: { chainKey: { equals: "base", mode: "insensitive" }, txHash: "0x0c01" } });
     assert.equal(gm?.tipWei, tipWei.toString());
+  });
+
+  test("POST /api/gm/onchain counts a GM whose tip is near the announced amount, at the price of the chain's coin", async (t) => {
+    await prisma.gmContract.upsert({
+      where: { chainKey_contractAddress: { chainKey: "base", contractAddress: CONTRACT_B } },
+      update: { ownerId: userA.id, creatorAddress: ADDR_A },
+      create: { chainKey: "base", contractAddress: CONTRACT_B, ownerId: userA.id, creatorAddress: ADDR_A },
+    });
+    let price: number | null = null;
+    t.mock.method(app, "nativePriceUsd", async (chainKey: string) => (chainKey === "BASE" ? price : 1));
+    const post = async (txHash: string, tipWei: bigint, now: number | null) => {
+      price = now;
+      globalThis.fetch = async () => jsonResponse({
+        result: {
+          from: ADDR_A, to: CONTRACT_B, status: "0x1",
+          logs: [{ address: CONTRACT_B, topics: [GM_EVENT_SIG, topicAddress(ADDR_A)], data: gmEventData(111n, 7n, tipWei) }],
+        },
+      });
+      const res = await app.inject({
+        method: "POST", url: "/api/gm/onchain",
+        headers: { authorization: `Bearer ${token(userA.id, ADDR_A)}`, "x-forwarded-for": "198.51.100.31" },
+        payload: { chainKey: "base", contractAddress: CONTRACT_B, txHash },
+      });
+      return [res.statusCode, res.json().error, await prisma.onchainGm.count({ where: { txHash } })];
+    };
+    const announced = 25_000_000_000_000n; // $0.05 at $2,000
+    assert.deepEqual(await post("0x0c0a01", 1n, 2_000), [400, "tip_too_low", 0]);
+    assert.deepEqual(await post("0x0c0a02", announced * 49n / 100n, 2_000), [400, "tip_too_low", 0]);
+    assert.deepEqual(await post("0x0c0a03", announced * 51n / 100n, 2_000), [200, undefined, 1], "the price may have moved since");
+    assert.deepEqual(await post("0x0c0a04", 1n, null), [200, undefined, 1], "without a price, nobody loses a GM");
   });
 
   test("POST /api/gm/onchain records the on-chain event timestamp as createdAt", async () => {

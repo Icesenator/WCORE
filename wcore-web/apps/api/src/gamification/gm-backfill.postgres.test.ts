@@ -105,6 +105,7 @@ beforeEach(async () => {
   const getChainRpc = (key: string) => networks[key.toUpperCase() as Chain]?.rpc;
   const deps = {
     prisma, startOfUtcDay, getChainRpc,
+    nativePriceUsd: async () => null,
     getChainRpcs: (key: string) => {
       const rpc = getChainRpc(key);
       return rpc ? [rpc] : undefined;

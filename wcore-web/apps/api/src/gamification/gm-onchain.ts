@@ -7,6 +7,7 @@ import { canonicalChainKey, getFactory } from "@wcore/shared";
 import { z } from "zod";
 import type { GmHelpersDeps } from "./gm-helpers.js";
 import { createGmHelpers } from "./gm-helpers.js";
+import { GM_TIP_USD, isBelowAnnounced } from "./gm-tip.js";
 import { GmBackfillRpcError, rebuildChainStreakFromOnchain, scanGmBackfillCandidates, type BackfillCandidate } from "./gm-streak-rebuild.js";
 import { createTtlCache } from "./ttl-cache.js";
 import { claimChainDailyGmWithRetry, claimGeneralDailyGmWithRetry, gmEventDate, reconcileGeneralFromOnchain } from "./gm-streak-merge.js";
@@ -79,6 +80,8 @@ export async function registerGmOnchainRoutes(
     startOfUtcDay: (date: Date) => Date;
     getChainRpc: (chainKey: string) => string | undefined;
     getChainRpcs: (chainKey: string) => string[] | undefined;
+    /** Null when the price is unknown. */
+    nativePriceUsd: (chainKey: string) => Promise<number | null>;
     checkStreakBadges: (tx: Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">, userId: string, streak: number, options?: { inTransaction?: boolean }) => Promise<void>;
     addReferralBonus: (userId: string, pointsEarned: number) => Promise<void>;
     isAdminAuthorized: (req: { headers: Record<string, string | string[] | undefined> }) => boolean;
@@ -175,6 +178,10 @@ export async function registerGmOnchainRoutes(
           const tipWei = BigInt(tipHex);
           if (tipWei <= 0n) {
             return reply.code(400).send({ error: "invalid_tip", message: "Invalid tip amount detected." });
+          }
+          if (isBelowAnnounced(tipWei, GM_TIP_USD, await deps.nativePriceUsd(chainKey))) {
+            req.log.warn({ chain: chainKey }, "gm refused: tip too low");
+            return reply.code(400).send({ error: "tip_too_low", message: "The tip of this GM is below the announced amount." });
           }
           txVerified = true;
           (req as unknown as Record<string, unknown>)["_gmTipWei"] = tipWei.toString();

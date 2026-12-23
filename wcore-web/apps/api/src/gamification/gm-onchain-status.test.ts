@@ -34,6 +34,7 @@ async function registerRoutes(app: FastifyInstance) {
     // TEST-NET-3 literal (RFC 5737): safeFetch skips DNS for IP literals, so the
     // public-address guard is still exercised without depending on name resolution.
     getChainRpc: () => "https://203.0.113.10",
+    nativePriceUsd: async () => null,
     getChainRpcs: () => ["https://203.0.113.10"],
     checkStreakBadges: async () => {},
     addReferralBonus: async () => {},

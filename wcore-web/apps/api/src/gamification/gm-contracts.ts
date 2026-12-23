@@ -8,8 +8,8 @@ import type { GmHelpersDeps } from "./gm-helpers.js";
 import { createGmHelpers } from "./gm-helpers.js";
 import { GM_DEPLOY_FEE_USD, isBelowAnnounced } from "./gm-tip.js";
 
-/** From this day a contract is offered to others once its deployment is verified; those before stay as they are. */
-const DEPLOY_VERIFIED_SINCE = new Date("2026-12-24T00:00:00Z");
+/** A contract registered from then on is offered to others once its deployment is verified; those before stay as they are. */
+const DEPLOY_VERIFIED_SINCE = new Date("2026-12-23T16:00:00Z");
 
 const DISABLED_GM_CONTRACTS = new Set([
   "base:0x4622e578ca79864dd475cc241e623e2ba556fb1b",

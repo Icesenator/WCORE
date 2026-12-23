@@ -167,7 +167,7 @@ describe("GM API regressions", () => {
 
     // The search of the chain found it meanwhile: its creator sees it, nobody else is sent there.
     const found = { chainKey: "SWAN", contractAddress: CONTRACT_D, creatorAddress: ADDR_A, ownerId: userA.id };
-    await prisma.gmContract.create({ data: { ...found, createdAt: new Date("2026-12-24T00:00:00Z") } });
+    await prisma.gmContract.create({ data: { ...found, createdAt: new Date("2026-12-23T16:00:00Z") } });
     assert.equal(await offered(ADDR_B), undefined);
     assert.equal(await offered(ADDR_A), CONTRACT_D);
     assert.deepEqual(await deploy(1n), [400, "deploy_fee_too_low"]);
@@ -177,7 +177,7 @@ describe("GM API regressions", () => {
     assert.equal(await offered(ADDR_B), CONTRACT_D);
     assert.deepEqual(await deploy(announced), [409, "contract_already_registered"]);
 
-    await prisma.gmContract.updateMany({ where: { contractAddress: CONTRACT_D }, data: { deployTxHash: null, createdAt: new Date("2026-12-23T23:59:59Z") } });
+    await prisma.gmContract.updateMany({ where: { contractAddress: CONTRACT_D }, data: { deployTxHash: null, createdAt: new Date("2026-12-23T15:59:59Z") } });
     assert.equal(await offered(ADDR_B), CONTRACT_D, "those before stay as they are");
   });
 

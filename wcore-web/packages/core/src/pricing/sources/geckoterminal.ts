@@ -53,9 +53,10 @@ export function gtPricesAgree(a: number, b: number): boolean {
 
 /**
  * Bulk GT simple prices are served as fresh cache hits without any other check, so a
- * price fabricated by a drained pool would stick. Keep a bulk GT price only when
- * DefiLlama agrees with it, or when the per-token path recently confirmed it against
- * /tokens price_usd (GT_OK marker). Everything else goes through the per-token cascade.
+ * price fabricated by a drained pool would stick. A contract DefiLlama prices keeps that
+ * price, as in the per-token cascade. For the others, keep a bulk GT price only when the
+ * per-token path recently confirmed it against /tokens price_usd (GT_OK marker).
+ * Everything else goes through the per-token cascade.
  */
 export async function confirmGtBatchPrices(
   network: string,
@@ -66,11 +67,7 @@ export async function confirmGtBatchPrices(
   const confirmed = new Map<string, number>();
   if (!(gtBatch instanceof Map)) return confirmed;
   for (const [contract, priceUsd] of gtBatch) {
-    const llamaUsd = llamaBatch instanceof Map ? llamaBatch.get(contract) : undefined;
-    if (llamaUsd != null) {
-      if (gtPricesAgree(priceUsd, llamaUsd)) confirmed.set(contract, priceUsd);
-      continue;
-    }
+    if (llamaBatch instanceof Map && llamaBatch.has(contract)) continue;
     let marker: string | null = null;
     try { marker = await cache.getMarker(gtConfirmMarkerKey(network, contract)); } catch { /* unconfirmed */ }
     if (marker === GT_OK) confirmed.set(contract, priceUsd);

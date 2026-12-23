@@ -4,6 +4,8 @@ import { GM_FACTORIES, RUNTIME_CHAIN_CONFIG_SCHEMA } from "@wcore/shared";
 import { chainList, getChain } from "./index.js";
 import { priceTokenCascade } from "../pricing/cascade.js";
 import { DefiLlamaPriceSource } from "../pricing/sources/defillama.js";
+import { DexScreenerPriceSource } from "../pricing/sources/dexscreener.js";
+import { GeckoTerminalPriceSource } from "../pricing/sources/geckoterminal.js";
 import { MemoryPricingCache, type PricingSourceSet } from "../pricing/types.js";
 
 test("every published chain satisfies the runtime schema", () => {
@@ -149,6 +151,32 @@ test("every Cosmos chain still running can be read from several nodes, none of t
 
 test("Aevo is read on its own node, never on BitYuan", () => {
   assert.deepEqual(getChain("AEVO")?.RPC?.ENDPOINTS, ["https://rpc-aevo-mainnet-prod-0.t.conduit.xyz"]);
+});
+
+// GeckoTerminal's own list of networks, 2026-12-23. Four of our names were not in it; "sei-network" and "hyperliquid"
+// are, but for the other half of these chains, where none of the EVM contracts exist.
+test("GeckoTerminal is asked for each chain under its own name", async () => {
+  const contract = "0x00000000000000000000000000000000000000aa";
+  for (const [key, network] of [
+    ["ETHEREUM_CLASSIC", "ethereum_classic"], ["HYPEREVM", "hyperevm"], ["LIGHTLINK", "lightlink-phoenix"], ["SEI", "sei-evm"],
+    ["SHIDO_NETWORK", "shido-network"], ["SKALE", "skale-europa"], ["ARC", "arc"], ["FLOW", "flow-evm"],
+  ] as const) {
+    const asked = new Set<string>();
+    const source = new GeckoTerminalPriceSource(undefined, (async (url: string) => {
+      asked.add(String(url).split("/networks/")[1]!.split("/")[0]!);
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+    await source.getTokenPriceUsd({ key: `${key.toLowerCase()}:${contract}`, contract, chain: getChain(key)! });
+    assert.deepEqual([...asked], [network], key);
+  }
+});
+
+test("DexScreener is asked for the tokens of Arc", async () => {
+  const contract = "0x00000000000000000000000000000000000000aa";
+  const asked: string[] = [];
+  const source = new DexScreenerPriceSource((async (url: string) => { asked.push(String(url)); return new Response("[]"); }) as typeof fetch);
+  await source.getTokenPriceUsd({ key: `arc:${contract}`, contract, chain: getChain("ARC")! });
+  assert.deepEqual(asked, [`https://api.dexscreener.com/tokens/v1/arc/${contract}`]);
 });
 
 test("tokens of WEMIX3.0 are priced on WEMIX3.0", () => {

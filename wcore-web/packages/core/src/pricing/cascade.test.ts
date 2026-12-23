@@ -295,6 +295,7 @@ test("official contracts no source lists are priced through their own coin", asy
     ["GNOSIS", "0x44fa8e6f47987339850636f88629646662444217", "dai"],
     ["ZETACHAIN", "0x5f0b1a82749cb4e2278ec87f8bf6b618dc71a8bf", "zetachain"],
     ["DBK_CHAIN", predeploy, "ethereum"], ["METAL_L2", predeploy, "ethereum"], ["MANTA_PACIFIC", predeploy, "ethereum"],
+    ["GEB", "0x2967e7bb9daa5711ac332caf874bd47ef99b3820", "bitcoin"],
   ] as const) {
     const asked: Array<string | undefined> = [];
     const sources = sourceSet({});

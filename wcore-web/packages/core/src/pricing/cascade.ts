@@ -34,6 +34,10 @@ const TOKEN_LLAMA_ALIASES: Record<string, string> = {
   "lisk:0x05d032ac25d322df992303dca074ee7392c117b9": "coingecko:tether", // Superchain token list
   "lens:0x88f08e304ec4f90d644cec3fb69b8ad414acf884": "coingecko:usd-coin", // only minter: the bridge that holds Ethereum USDC
   "gnosis:0x44fa8e6f47987339850636f88629646662444217": "coingecko:dai", // Omnibridge: nativeTokenAddress = Ethereum DAI
+  // wstBTC of Bido, counted as one BTC: the choice of the registry (LLAMA_ID_MAP), tied here to the real contract.
+  // Measured on 2026-12-23: 1.36 stBTC each, and as much BTC in the contract as stBTC. No source follows this rate:
+  // one BTC would be too much if it fell below 1, or if the contract no longer held that BTC.
+  "geb:0x2967e7bb9daa5711ac332caf874bd47ef99b3820": "coingecko:bitcoin",
   // Wrapped native coins: total supply = native balance of the contract.
   "zetachain:0x5f0b1a82749cb4e2278ec87f8bf6b618dc71a8bf": "coingecko:zetachain",
   "dbk_chain:0x4200000000000000000000000000000000000006": "coingecko:ethereum",

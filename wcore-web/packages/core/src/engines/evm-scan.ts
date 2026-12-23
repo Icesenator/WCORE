@@ -705,9 +705,8 @@ export async function getEvmWalletAssets(
   const bulkContracts = withBalances.map((item) => item.known.contract);
 
   // These are two independent single-HTTP prefetches that were awaited one after the
-  // other, so every scan paid both latencies in a row. They are issued together and
-  // their results applied in the original order: GeckoTerminal still overwrites
-  // DefiLlama for a contract both of them price.
+  // other, so every scan paid both latencies in a row. They are issued together;
+  // GeckoTerminal only prices what DefiLlama does not.
   const llamaSlug = String(chain.CHAIN?.LLAMA_CHAIN_SLUG ?? chain.CHAIN?.DEX_SLUG ?? "");
   const gtNetwork = String(chain.CHAIN?.GT_NETWORK ?? chain.CHAIN?.DEX_SLUG ?? chain.key);
   const wantLlama = !skipBulkLlama && bulkContracts.length > 0 && typeof sources.defillama.batchTokenPrices === "function" && !!llamaSlug;

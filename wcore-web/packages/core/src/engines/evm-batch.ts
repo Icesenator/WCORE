@@ -4,6 +4,7 @@ import { getLogScanEndpoints, getRpcEndpoints, getVerifiedEvmRpcEndpoints } from
 import {
   decodeUint256,
   discoverTokensByTransferLogs,
+  boundTokenList,
   discoverTokensForWallet,
   discoverTokensFromExplorer,
   encodeBalanceOf,
@@ -280,9 +281,10 @@ export async function getEvmWalletsAssets(
           }
         }
 
+        const kept = boundTokenList(key, merged, wErrors);
         const staticTokens = opts.tokenDiscovery
-          ? merged
-          : merged.filter((token) => token.defi?.protocol !== "compound-v3" && !(key === "OPTIMISM" && token.symbol.startsWith("Comp ")));
+          ? kept
+          : kept.filter((token) => token.defi?.protocol !== "compound-v3" && !(key === "OPTIMISM" && token.symbol.startsWith("Comp ")));
         writeDiscoveryCache(staticTokens);
         const finalTokens = [...staticTokens];
         if (!opts.tokenDiscovery) {

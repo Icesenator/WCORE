@@ -2,6 +2,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { app } from "../src/server.js";
+import { PrismaClient } from "@wcore/db";
 
 const VALID_ADMIN_TOKEN = process.env.ADMIN_TOKEN || "";
 
@@ -149,6 +150,26 @@ describe("admin plugin — privilege guards", () => {
     assert.equal(res.statusCode, 401);
     const data = JSON.parse(res.payload) as { error?: string };
     assert.equal(data.error, "unauthorized");
+  });
+
+  test("GET /api/scam-overrides gives everyone the decisions that protect them, and no other", async () => {
+    const prisma = new PrismaClient();
+    const mark = `T${Date.now()}`, contract = `0x${"c".repeat(40)}`;
+    await prisma.scamOverride.createMany({ data: [
+      { symbol: `${mark}A`, contract, approved: false }, { symbol: `${mark}B`, contract: null, approved: false },
+      { symbol: `${mark}C`, contract, approved: true }, { symbol: `${mark}D`, contract: null, approved: true },
+    ] });
+    try {
+      const res = await app.inject({ method: "GET", url: "/api/scam-overrides" });
+      assert.equal(res.statusCode, 200);
+      const { overrides } = res.json() as { overrides: Array<{ symbol: string; contract: string | null; approved: boolean }> };
+      const mine = overrides.filter((o) => o.symbol.startsWith(mark)).sort((a, b) => a.symbol.localeCompare(b.symbol));
+      // A symbol approved without a contract would tell anyone which name to give a token.
+      assert.deepEqual(mine, [
+        { symbol: `${mark}A`, contract, approved: false }, { symbol: `${mark}B`, contract: null, approved: false },
+        { symbol: `${mark}C`, contract, approved: true },
+      ]);
+    } finally { await prisma.scamOverride.deleteMany({ where: { symbol: { startsWith: mark } } }); await prisma.$disconnect(); }
   });
 
   // --- Auth header variants ---

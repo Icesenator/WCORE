@@ -22,7 +22,8 @@ const SYMBOL = /^[A-Za-z0-9][A-Za-z0-9.$_:-]{0,18}$/; // « : » pour la forme P
 const MAX_BYTES = 150 * 1024;
 const FETCH_TIMEOUT_MS = 5_000;
 const BYTES_TTL_MS = 7 * 24 * 3600_000;
-const BYTES_MAX_ENTRIES = 800;
+/** Room for every logo of the rankings (a few KB each): otherwise a full round of them empties the memory again and again. */
+const BYTES_MAX_TOTAL = 64 * 1024 * 1024;
 const FAILURE_TTL_MS = 60_000; // un rate passager de l'amont ne prive pas les pages de logo plus d'une minute
 const INDEX_TTL_MS = 10 * 60_000;
 const WARM_RETRY_MS = 30_000;
@@ -229,6 +230,7 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
   const warming = new Map<LogoKind, Promise<void>>();
   const warmFailedAt = new Map<LogoKind, number>();
   const bytes = new Map<string, { at: number; buf: Buffer; etag: string }>();
+  let bytesTotal = 0;
   const failures = new Map<string, number>();
   const inflight = new Map<string, Promise<Buffer | "busy" | null>>();
   const limiter = createLimiter(MAX_CONCURRENT_FETCHES, MAX_WAITING_FETCHES, QUEUE_WAIT_MS);
@@ -281,8 +283,10 @@ export function registerLogoRoutes(app: FastifyInstance, deps: LogoRouteDeps): L
   }
 
   function remember(url: string, buf: Buffer): Buffer {
-    bytes.delete(url); // remplacer une copie expiree ne prend pas de place : aucun autre logo n'est evince pour elle
-    if (bytes.size >= BYTES_MAX_ENTRIES) { const oldest = bytes.keys().next().value; if (oldest !== undefined) bytes.delete(oldest); }
+    const drop = (key: string) => { bytesTotal -= bytes.get(key)?.buf.length ?? 0; bytes.delete(key); };
+    drop(url); // remplacer une copie expiree ne prend pas de place : aucun autre logo n'est evince pour elle
+    for (const oldest of bytes.keys()) { if (bytesTotal + buf.length <= BYTES_MAX_TOTAL) break; drop(oldest); }
+    bytesTotal += buf.length;
     bytes.set(url, { at: now(), buf, etag: `"${createHash("sha1").update(buf).digest("hex").slice(0, 20)}"` });
     return buf;
   }

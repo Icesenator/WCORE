@@ -114,6 +114,8 @@ function agreePerCall(count: number, attempts: DispatchAttempt<string>[]): Multi
       ?? { success: false, returnData: "0x" });
 }
 
+const MAX_CALLS_PER_REQUEST = 500;
+
 /**
  * Execute a Multicall3 tryAggregate call against an EVM chain.
  * Returns one result per input call (success + returnData).
@@ -127,6 +129,14 @@ export async function multicall(
   _opts?: RpcCallOptions,
 ): Promise<MulticallResult[]> {
   if (calls.length === 0) return [];
+  // One contract that burns all the gas fails the whole request: a long list is read in groups.
+  if (calls.length > MAX_CALLS_PER_REQUEST) {
+    const results: MulticallResult[] = [];
+    for (let i = 0; i < calls.length; i += MAX_CALLS_PER_REQUEST) {
+      results.push(...await multicall(rpc, dispatcher, endpoints, calls.slice(i, i + MAX_CALLS_PER_REQUEST)));
+    }
+    return results;
+  }
   const data = encodeTryAggregate(false, calls);
   const callParam = { to: MULTICALL3_ADDRESS, data };
   try {

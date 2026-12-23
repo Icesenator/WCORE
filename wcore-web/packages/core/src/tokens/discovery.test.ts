@@ -1,7 +1,7 @@
 // Run: node --import tsx --test packages/core/src/tokens/discovery.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { discoverTokensForWallet, getDiscoveryCacheKey, getKnownTokensForChain } from "./discovery.js";
+import { boundTokenList, discoverTokensForWallet, getDiscoveryCacheKey, getKnownTokensForChain } from "./discovery.js";
 import { MemoryCacheStore } from "../cache/memory-cache.js";
 import type { CacheStore } from "../cache/types.js";
 
@@ -21,6 +21,20 @@ test("getKnownTokensForChain returns Ethereum registry tokens", async () => {
   const symbols = tokens.map((t) => t.symbol);
   assert.ok(symbols.slice(0, 5).every((s, i) => s === ETH_FIRST5[i]));
   assert.equal(tokens[0]?.contract, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
+});
+
+test("the list kept for a wallet is bounded: our own tokens and the oldest ones stay, and it says so", async () => {
+  const known = await getKnownTokensForChain("BASE");
+  const found = Array.from({ length: 5_010 }, (_, i) => ({ contract: `0x${(i + 1).toString(16).padStart(40, "0")}`, symbol: `N${i}`, name: "Found", decimals: 18 }));
+  const errors: string[] = [];
+  // The engines put what was just found before what was already known.
+  const kept = boundTokenList("BASE", [...found, ...known], errors);
+  assert.equal(kept.length, 5_000 + known.length);
+  assert.equal(kept[0]!.symbol, "N10");
+  assert.match(errors.join(), /^\[DEGRADED\] token list: 10 /);
+  const few = [...found.slice(0, 50), ...known];
+  assert.equal(boundTokenList("BASE", few, errors), few);
+  assert.equal(errors.length, 1);
 });
 
 test("discoverTokensForWallet returns registry tokens for Base", async () => {

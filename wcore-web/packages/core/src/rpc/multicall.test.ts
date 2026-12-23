@@ -46,6 +46,28 @@ test("a balance that moves between two nodes does not reject the others", async 
   );
 });
 
+test("a long list is read in groups, so that one bad contract only spoils its own", async () => {
+  const CALLS = 1_100, BAD = "0x" + "bad".padStart(40, "0");
+  const sizes: number[] = [];
+  const rpc = {
+    async call(_endpoint: string, _method: string, params: [{ data: string }]) {
+      const data = params[0].data;
+      const count = parseInt(data.slice(10 + 128, 10 + 192), 16);
+      sizes.push(count);
+      if (data.includes(BAD.slice(2))) throw new Error("out of gas");
+      return answer(Array.from({ length: count }, () => read(7)));
+    },
+  };
+  const dispatcher = new RpcDispatcher(new RpcHealth());
+  const calls = Array.from({ length: CALLS }, (_, i) => ({ target: i === CALLS - 1 ? BAD : "0x" + "1".repeat(40), callData: "0x70a08231" }));
+  const results = await multicall(rpc as never, dispatcher, NODES, calls);
+  assert.equal(results.length, CALLS);
+  assert.ok(Math.max(...sizes) <= 500, `${Math.max(...sizes)}`);
+  assert.deepEqual(results[0], read(7));
+  assert.deepEqual(results[CALLS - 1], FAILED);
+  assert.equal(results.filter((r) => r.success).length, 1_000);
+});
+
 test("each call still needs a strict majority of the nodes asked", async () => {
   assert.deepEqual(await run([[read(5), read(7)], null, null], 2), [FAILED, FAILED], "one node alone proves nothing");
   assert.deepEqual(await run([[read(5), read(7)], null], 2, NODES.slice(0, 2)), [FAILED, FAILED], "one of two is not a majority");

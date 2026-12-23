@@ -260,6 +260,11 @@ export async function readErc20Balance(
   const allRefused = refusals > 0 && refusals === res.attempts.length;
   // A silent node says nothing about the contract: the strict majority that confirms a balance also confirms a
   // refusal, when no node and no cache gives any balance. Never flagged: the next scan asks again.
+  // Several nodes that all answer, none with a balance, say the same thing as a refusal.
+  const allMalformed = res.attempts.length > 1 && res.attempts.every((a) => a.ok && typeof a.value === "string" && !isAbiWord(a.value));
+  if (cache && allMalformed) {
+    cache.set(erc20SkipCacheKey(chainKey, contract, customSelector, customSelectorExtraArgs), { reason: "malformed" }, 24 * 60 * 60 * 1000).catch(() => {});
+  }
   const mostRefused = decision.reason === "no_votes" && refusals * 2 > res.attempts.length;
   if (cache && (allRefused || mostRefused)) {
     const skipKey = erc20SkipCacheKey(chainKey, contract, customSelector, customSelectorExtraArgs);

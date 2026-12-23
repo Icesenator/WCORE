@@ -6,7 +6,7 @@ import {
   type ChainLifecycleRecord, type RecoveryGuideItem, type SourceRef, type ExposureInput, type SentinelAlert,
 } from "@wcore/shared";
 import { isPublicHttp } from "../lib/safe-http.js";
-import { runAnnouncementWatch, saveWatchState, type WatchSource, type WatchStateMap } from "./sentinel-watch.js";
+import { keywordSnippets, runAnnouncementWatch, saveWatchState, type WatchSource, type WatchStateMap } from "./sentinel-watch.js";
 import { WATCH_SOURCES } from "./sentinel-watch-sources.js";
 import { analyzeChange, analyzeSnippet, expiryMs, normalizeSnapshot, publicOfficialChanges, type ChangeAnalysis } from "./sentinel-analysis.js";
 
@@ -208,9 +208,19 @@ export async function runSentinelCheck(deps: SentinelDeps): Promise<{ ran: boole
       p.analysis = p.kind === "ANNOUNCEMENT_KEYWORD" && p.snippet ? analyzeSnippet(p.snippet, now) : analyzeChange(null, "", now);
       p.status = "AUTO_PUBLISHED";
     }
+    // Annonces deja publiees : relues avec le vocabulaire du jour, a leur date de detection. Un passage de notes de version
+    // qui ne parle plus d'arret du reseau est retire (une synthese « +N autres passages » reste, ses passages ne sont pas gardes).
+    const strictUrls = new Set((deps.watchSources ?? WATCH_SOURCES).filter((w) => w.strict).map((w) => w.url));
+    const outdated = new Set<string>();
+    for (const p of proposals) {
+      if (p.status !== "AUTO_PUBLISHED" || p.kind !== "ANNOUNCEMENT_KEYWORD" || !p.snippet) continue;
+      p.analysis = analyzeSnippet(p.snippet, Date.parse(p.detectedAt) || now);
+      if (strictUrls.has(p.url) && !p.id.includes(":watch:more:") && keywordSnippets(p.snippet, true).length === 0) outdated.add(p.id);
+    }
     // Les traitements automatiques expires depuis longtemps sont retires (la liste ne grossit pas sans fin).
     const DECIDED_KEEP_MS = 180 * 86_400_000;
     const kept = proposals.filter((p) => {
+      if (outdated.has(p.id)) return false;
       if (p.status === "AUTO_PUBLISHED" && p.analysis) return Date.parse(p.detectedAt) + 2 * expiryMs(p.analysis.level) >= now;
       if (p.status === "APPROVED" || p.status === "REJECTED") return (Date.parse(p.decidedAt || p.detectedAt) || 0) + DECIDED_KEEP_MS >= now;
       return true;

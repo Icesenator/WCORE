@@ -101,7 +101,8 @@ function inspectLine(line: string, nowMs: number): LineHit {
   const strong = [...new Set([...f.matchAll(STRONG)].map((m) => m[1]!.replace(/\s+/g, " ")))];
   const weak = [...new Set([...f.matchAll(WEAK)].map((m) => m[1]!.replace(/\s+/g, " ")))];
   const dates = extractDates(line);
-  const relevantDate = dates.some((d) => { const t = Date.parse(d); return t >= nowMs - DAY && t <= nowMs + 1095 * DAY; });
+  // Une date du jour est celle de l'article, pas une echeance.
+  const relevantDate = dates.some((d) => { const t = Date.parse(d); return t > nowMs && t <= nowMs + 1095 * DAY; });
   const first = Math.min(...[...f.matchAll(STRONG), ...f.matchAll(WEAK)].map((m) => m.index ?? 0), line.length);
   return { line, strong, weak, dates, relevantDate, at: first === line.length ? 0 : first };
 }

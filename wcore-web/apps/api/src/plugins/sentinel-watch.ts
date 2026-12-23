@@ -38,8 +38,11 @@ const DEADLINE_MS = 3 * 60_000;
 // Vocabulaire de fermeture/migration (anglais, langue des annonces officielles). Separateur : espace, tiret ou
 // tiret typographique, espace insecable.
 const SEP = "[\\s\\-\\u00a0\\u2010-\\u2015]";
-const STOP = `sunset\\w*|shut(?:ting)?${SEP}?down|wind(?:ing)?${SEP}down|end${SEP}of${SEP}(?:life|support|service)|discontinu\\w*|decommission\\w*|cease[sd]?(?:${SEP}all)?${SEP}operations?|final(?:ly)?${SEP}withdraw\\w*|withdrawal${SEP}deadline`;
-const KEYWORDS = new RegExp(`\\b(${STOP}|deprecat\\w*|migrat\\w*|relaunch\\w*)\\b`, "gi");
+const DOWN = `shut(?:ting)?${SEP}?down`;
+const STOP = `sunset\\w*|wind(?:ing)?${SEP}down|end${SEP}of${SEP}(?:life|support|service)|discontinu\\w*|decommission\\w*|cease[sd]?(?:${SEP}all)?${SEP}operations?|final(?:ly)?${SEP}withdraw\\w*|(?:withdrawals?|conversion|migration|redemption|bridg(?:e|ing))${SEP}deadlines?`;
+// Fermeture d'un pont, dans la meme phrase (« The bridges have been open [...] we are working toward closing them »).
+const BRIDGE = `bridges?\\b[^.|\\n]{0,80}\\b(?:will${SEP}(?:be${SEP})?closed?|clos(?:es|ing|ure))|(?:will${SEP}close|clos(?:ing|ure))\\b[^.|\\n]{0,40}\\bbridges?`;
+const KEYWORDS = new RegExp(`\\b(${STOP}|${DOWN}|${BRIDGE}|deprecat\\w*|migrat\\w*|relaunch\\w*)\\b`, "gi");
 
 /** checkedAt vide = jamais lue avec succes (pas de ligne de base) ; triedAt = derniere tentative, reussie ou non. */
 export interface WatchState { seen: string[]; checkedAt: string; triedAt?: string }
@@ -49,9 +52,11 @@ export interface WatchResult { checked: number; failed: number; proposals: Propo
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 // Notes de version : « migrat* », « deprecat* » et « relaunch* » y sont des termes techniques courants ; seul le vocabulaire d'arret est retenu.
+// « shutdown » y designe presque toujours un programme (« graceful shutdown ») : il ne compte que dans une phrase qui parle du reseau.
 const NET = "mainnet|network|chain|rollup|l2";
+const END = `deprecat\\w*|retir(?:e[sd]?|ing)|${DOWN}`;
 const STRICT_KEYWORDS = new RegExp(
-  `\\b(${STOP}|will${SEP}be${SEP}(?:deprecated|retired|decommissioned)|(?:${NET})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:deprecat\\w*|retir(?:e[sd]?|ing))|(?:deprecat\\w*|retir(?:e[sd]?|ing))\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${NET}))\\b`, "gi");
+  `\\b(${STOP}|will${SEP}be${SEP}(?:deprecated|retired|decommissioned)|(?:${NET})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${END})|(?:${END})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${NET}))\\b`, "gi");
 
 // Contenu HTML echappe d'un flux : seules les balises (&lt;p&gt;...) sont decodees ; un « &lt; » de texte brut
 // (« versions < 2.0 ») reste echappe, pour ne pas etre pris pour le debut d'une balise.

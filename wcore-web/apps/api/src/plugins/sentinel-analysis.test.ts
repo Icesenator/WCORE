@@ -35,6 +35,11 @@ describe("classement", () => {
     assert.equal(change(["x y z"], ["x y z", "Migration deadline: 20 December 2026"]).level, "VIGILANCE");
     assert.equal(change(["x y z"], ["x y z", "New bridge UI available"]).level, "INFO");
   });
+  test("mot faible + date du jour (celle de l'article) => INFO ; date a venir => VIGILANCE", () => {
+    assert.equal(analyzeSnippet("Dec 1, 2026 Acme has migrated its live chain to the OP Stack", NOW).level, "INFO");
+    assert.equal(analyzeSnippet("Nov 30, 2026 Acme has migrated its live chain to the OP Stack", NOW).level, "INFO");
+    assert.equal(analyzeSnippet("Migrate before Dec 2, 2026", NOW).level, "VIGILANCE");
+  });
   test("mot faible + date passee ancienne => INFO", () => {
     assert.equal(change(["x y z"], ["x y z", "Migration done on 2020-01-01"]).level, "INFO");
   });
@@ -141,6 +146,29 @@ describe("collecteur : traitement automatique de bout en bout", () => {
     assert.equal(health.announcementsPending, 0);
     assert.equal(health.vigilanceOpen, 1);
   });
+  test("annonces deja publiees : relues avec le vocabulaire du jour, a leur date de detection", async () => {
+    const store = new MemoryCacheStore();
+    const releases = "https://a.example/releases.atom", blog = "https://a.example/blog";
+    const mk = (id: string, url: string, snippet: string, o: Partial<Proposal> = {}): Proposal => ({
+      id, chainKey: "acme", sourceId: "watch", url, previousSha256: null, newSha256: id, detectedAt: new Date(NOW - 2 * DAY).toISOString(),
+      status: "AUTO_PUBLISHED", kind: "ANNOUNCEMENT_KEYWORD", snippet, analysis: { ...analyzeSnippet("sunset", NOW), level: "VIGILANCE" }, ...o,
+    });
+    await store.set(SENTINEL_KEYS.proposals, [
+      mk("acme:watch:programme", releases, "TSS: drain TSS on graceful shutdown by @x"),
+      mk("acme:watch:reseau", releases, "The network will shut down on August 15."),
+      mk("acme:watch:more:1", releases, "(+3 autres passages nouveaux, par ex.) graceful shutdown"),
+      mk("acme:watch:rejete", releases, "graceful shutdown", { status: "REJECTED", decidedAt: new Date(NOW - DAY).toISOString() }),
+      mk("acme:watch:article", blog, "Nov 29, 2026 Acme has migrated its live chain"),
+    ]);
+    const watchSources = [{ chainKey: "acme", url: releases, publisher: "Acme", strict: true }, { chainKey: "acme", url: blog, publisher: "Acme" }];
+    await runSentinelCheck({ store, fetchText: async () => ({ status: 404, text: "" }), now: () => NOW, watchSources });
+    const after = new Map(((await store.get<Proposal[]>(SENTINEL_KEYS.proposals)) || []).map((p) => [p.id, p]));
+    assert.deepEqual([...after.keys()].sort(), ["acme:watch:article", "acme:watch:more:1", "acme:watch:rejete", "acme:watch:reseau"]);
+    assert.equal(after.get("acme:watch:reseau")!.analysis!.level, "VIGILANCE");
+    assert.equal(after.get("acme:watch:article")!.analysis!.level, "INFO");
+    assert.equal(after.get("acme:watch:rejete")!.status, "REJECTED");
+  });
+
   test("anciennes propositions en attente reprises automatiquement", async () => {
     const store = new MemoryCacheStore();
     const old: Proposal = { id: "abstract:watch:1", chainKey: "abstract", sourceId: "watch", url: "https://a.example/n", previousSha256: null, newSha256: "1", detectedAt: new Date(NOW - 2 * DAY).toISOString(), status: "PENDING_ADMIN_REVIEW", kind: "ANNOUNCEMENT_KEYWORD", snippet: "legacy network sunset announced" };

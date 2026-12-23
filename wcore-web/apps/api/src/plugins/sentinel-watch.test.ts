@@ -108,6 +108,31 @@ describe("robustesse (relecture PR 182)", () => {
     assert.equal(keywordSnippets("Support ends: end of support for v1.", true).length, 1);
   });
 
+  test("mode strict : l'arret d'un programme n'est pas celui du reseau", () => {
+    for (const note of [
+      "TSS: drain TSS on graceful shutdown by @x in #16227",
+      "fix(node): stop consensus before execution shutdown",
+      "client: shut down on SIGTERM and SIGINT",
+      "fix(zones): shut down the node when a role teardown is unproven",
+      "If the odds of a US government shutdown cross 30%, close every leveraged position.",
+    ]) assert.equal(keywordSnippets(note, true).length, 0, note);
+    for (const note of ["The network will shut down on August 15.", "We are shutting down the rollup next month.", "Shutdown of the Acme mainnet: May 1."]) {
+      assert.equal(keywordSnippets(note, true).length, 1, note);
+    }
+    assert.equal(keywordSnippets("Acme is shutting down.").length, 1, "hors notes de version, le mot suffit");
+  });
+
+  test("fermeture d'un pont et date limite de conversion ou de migration (Fantom, annonce du 20/11/2026)", () => {
+    const sonic = "The bridges have been open for nearly two years, and we are working toward closing them. We will announce a final conversion deadline in advance so holders have time to convert.";
+    assert.equal(keywordSnippets(sonic).length, 2);
+    for (const t of ["The bridge will close on May 1.", "The legacy bridge closes soon.", "Closure of the legacy bridge", "We will close the token bridge in June.", "The redemption deadline is May 1."]) {
+      assert.equal(keywordSnippets(t).length, 1, t);
+    }
+    for (const t of ["Bridge your assets in one click. Closing thoughts on fees.", "Bridge ETH, then close your position.", "The deadline for the hackathon is May 1."]) {
+      assert.equal(keywordSnippets(t).length, 0, t);
+    }
+  });
+
   test("flux Atom : le contenu HTML echappe est decode, une fermeture coupee par une balise est vue", () => {
     const feed = '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title>v2</title><content type="html">&lt;p&gt;The network will shut &lt;strong&gt;down&lt;/strong&gt; on May 1.&lt;/p&gt;</content></entry></feed>';
     const s = keywordSnippets(visibleText(feed), true);

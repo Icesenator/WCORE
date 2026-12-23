@@ -5,6 +5,8 @@ import type { WatchSource } from "./sentinel-watch.js";
  * dans le classeur ; chaque URL a ete verifiee (reponse 2xx, plus de 1500 caracteres de texte
  * dans le HTML servi, liste d'articles dates, sans JavaScript ni defi anti-robot).
  * Ajouter une chaine = ajouter une ligne ; ne jamais y mettre un compte ou une adresse privee.
+ * Lire la page AVANT de l'ajouter : une fermeture deja annoncee est rangee sans bruit a la premiere lecture
+ * (Stride et Fantom ont ete manquees ainsi) ; elle demande une fiche dans le registre.
  * La cle est celle de packages/core/src/chains/<CLE>.ts en minuscules quand la chaine y figure.
  */
 export const WATCH_SOURCES: readonly WatchSource[] = [

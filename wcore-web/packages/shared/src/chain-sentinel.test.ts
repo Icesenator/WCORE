@@ -303,7 +303,7 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(r.deadlines.every((d) => d.approximate === true && d.at === "2026-07-31T00:00:00Z")).toBe(true);
     expect(r.recoveryAfterShutdown).toBe("UNKNOWN");
     // La page d'aide d'origine a ete remplacee (09/12/2026) : le formulaire pour les fonds restes est sur le site officiel.
-    expect(Object.values(r.sources).map((s) => s.url)).toEqual(["https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network", "https://zero.network/"]);
+    expect(Object.values(r.sources).map((s) => s.url)).toEqual(["https://zero.network/", "https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network"]);
     expect(Object.values(r.sources).every((s) => s.official === true && !!s.publisherEn)).toBe(true);
     expect(r.recoveryNoteEn).toBeTruthy();
     const a = evaluateChain(r, pos("ETH"), NOW)!;

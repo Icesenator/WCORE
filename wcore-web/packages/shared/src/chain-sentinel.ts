@@ -173,6 +173,8 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainId: 50104,
     name: "Sophon",
     status: "RETIRED",
+    // 2026-12-23 : toutes les sources officielles relues (deux publications X, docs, portails, sophon.com) ; farm.sophon.xyz renvoie vers
+    // sophon.com, qui ne parle pas des actifs restes sur la chaine. Conclusion inchangee.
     // 2026-12-08 : arret effectif constate apres le 30/11 : rpc.sophon.xyz et explorer.sophon.xyz n'ont plus d'enregistrement DNS ;
     // claim.sophon.com et farm.sophon.xyz repondent encore (HTTP 200 le 08/12/2026), sans preuve qu'il permette un retrait depuis la chaine (guide de retrait retire, note reecrite).
     // 2026-11-08 : dates confirmees par le compte X officiel @Sophon (fil 1/4-4/4 du 19/10/2026, rappel du 02/11/2026,
@@ -183,15 +185,15 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
       { kind: "NETWORK_SHUTDOWN", at: "2026-11-30T00:00:00Z", sourceIds: ["sophon-x-timeline", "sophon-x-reminder"] },
     ],
     sources: {
-      "sophon-x-timeline": { url: "https://x.com/Sophon/status/2112253258030882831", publisher: "Sophon (compte X officiel, fil du 19/10/2026)", publisherEn: "Sophon (official X account, thread of 2026-10-19)", official: true, retrievedAt: "2026-11-08T18:45:00Z" },
-      "sophon-x-reminder": { url: "https://x.com/Sophon/status/2117352374679244928", publisher: "Sophon (compte X officiel, rappel du 02/11/2026)", publisherEn: "Sophon (official X account, reminder of 2026-11-02)", official: true, retrievedAt: "2026-11-08T18:47:00Z" },
-      "sophon-docs": { url: "https://docs.sophon.xyz/migration", publisher: "Sophon Documentation (officiel, guide sans date fixe, anterieur au 19/10)", publisherEn: "Sophon Documentation (official, undated guide, earlier than 2026-10-19)", official: true, retrievedAt: "2026-12-23T07:16:00Z" },
+      "sophon-x-timeline": { url: "https://x.com/Sophon/status/2112253258030882831", publisher: "Sophon (compte X officiel, fil du 19/10/2026)", publisherEn: "Sophon (official X account, thread of 2026-10-19)", official: true, retrievedAt: "2026-12-23T07:41:00Z" },
+      "sophon-x-reminder": { url: "https://x.com/Sophon/status/2117352374679244928", publisher: "Sophon (compte X officiel, rappel du 02/11/2026)", publisherEn: "Sophon (official X account, reminder of 2026-11-02)", official: true, retrievedAt: "2026-12-23T07:41:00Z" },
+      "sophon-docs": { url: "https://docs.sophon.xyz/migration", publisher: "Sophon Documentation (officiel, guide sans date fixe, anterieur au 19/10)", publisherEn: "Sophon Documentation (official, undated guide, earlier than 2026-10-19)", official: true, retrievedAt: "2026-12-23T07:41:00Z" },
       "cointelegraph-sophon": { url: "https://cointelegraph.com/news/sophon-sets-nov-25-withdrawal-deadline-ahead-of-mainnet-shutdown", publisher: "Cointelegraph (relais)", publisherEn: "Cointelegraph (relay)", official: false, retrievedAt: "2026-11-07T12:27:00Z" },
     },
     recoveryAfterShutdown: "NOT_AVAILABLE",
-    recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Reseau arrete : le RPC et l'explorateur officiels ne repondent plus (08/12/2026), aucun moyen publie ne permet de retirer depuis la chaine. Les portails claim.sophon.com (recompenses staking/Guardian) et farm.sophon.xyz (farms) repondent encore, mais aucune source ne dit qu'ils permettent de recuperer des actifs restes sur la chaine. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
-    recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Network shut down: the official RPC and explorer no longer respond (2026-12-08), and no published means allows withdrawing from the chain. The claim.sophon.com (staking/Guardian rewards) and farm.sophon.xyz (farms) portals still respond, but no source says they can recover assets left on the chain. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
-    lastVerifiedAt: "2026-12-23T07:16:00Z",
+    recoveryNote: "« assets left on Sophon Chain after the deadline risk becoming permanently inaccessible » (X officiel). Reseau arrete : le RPC et l'explorateur officiels ne repondent plus (relus le 23/12/2026), aucun moyen publie ne permet de retirer depuis la chaine. Le portail claim.sophon.com (recompenses staking/Guardian) repond encore, mais aucune source ne dit qu'il permet de recuperer des actifs restes sur la chaine ; farm.sophon.xyz renvoie vers sophon.com. Guardian NFT, vSOPH et SOPH stake : transition automatique vers Ethereum (docs). Depots fermes depuis le 25/06/2026.",
+    recoveryNoteEn: "“assets left on Sophon Chain after the deadline risk becoming permanently inaccessible” (official X). Network shut down: the official RPC and explorer no longer respond (checked again on 2026-12-23), and no published means allows withdrawing from the chain. The claim.sophon.com portal (staking/Guardian rewards) still responds, but no source says it can recover assets left on the chain; farm.sophon.xyz now redirects to sophon.com. Guardian NFT, vSOPH and staked SOPH: automatic transition to Ethereum (docs). Deposits closed since 2026-06-25.",
+    lastVerifiedAt: "2026-12-23T07:41:00Z",
   },
   {
     chainKey: "zetachain",
@@ -372,8 +374,8 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
       { kind: "NETWORK_SHUTDOWN", at: "2026-07-31T00:00:00Z", sourceIds: ["zero-site", "zero-bridge-off"], approximate: true },
     ],
     sources: {
-      "zero-bridge-off": { url: "https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network", publisher: "Zerion (page d'aide officielle)", publisherEn: "Zerion (official help page)", official: true, retrievedAt: "2026-12-23T07:16:00Z" },
       "zero-site": { url: "https://zero.network/", publisher: "ZERϴ Network (site officiel)", publisherEn: "ZERϴ Network (official website)", official: true, retrievedAt: "2026-12-23T07:16:00Z" },
+      "zero-bridge-off": { url: "https://help.zerion.io/en/articles/15214238-how-to-bridge-your-assets-off-zer%CE%B8-network", publisher: "Zerion (page d'aide officielle)", publisherEn: "Zerion (official help page)", official: true, retrievedAt: "2026-12-23T07:16:00Z" },
     },
     recoveryAfterShutdown: "UNKNOWN",
     recoveryNote: "Réseau arrêté : la page d'aide de Zerion (« ZERϴ Network has shut down ») et zero.network, qui dit que la chaîne ne produit plus de blocs, le confirment. Pour des fonds restés dessus, zero.network propose un formulaire officiel (« submit your address and we'll help you recover them ») ; aucune règle ni aucun délai n'est publié.",

@@ -94,6 +94,8 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
  * chaîne et lecture Multicall3. Les chaînes à null gardent au moins trois nœuds qui répondent.
  * ZetaChain (arrêtée le 10/12/2026) : deux de ses trois nœuds n'existent plus ; il en faut deux qui
  * répondent pour constater l'arrêt (rpc/chain-head.ts).
+ * 2026-12-23 : deux nœuds arrêtés, qui répondaient encore avec les soldes de leur dernier jour (Shido :
+ * 20/12 ; zkLink Nova : 29/10). Aucun autre nœud public à jour : il en reste un pour Shido, deux pour zkLink Nova.
  */
 export const WEB_RPC_REPLACEMENTS: Readonly<Record<string, string | null>> = {
   "https://1rpc.io/arb": "https://arbitrum.gateway.tenderly.co",
@@ -115,6 +117,8 @@ export const WEB_RPC_REPLACEMENTS: Readonly<Record<string, string | null>> = {
   "https://1rpc.io/unichain": null,
   "https://1rpc.io/zksync2-era": "https://324.rpc.thirdweb.com",
   "https://1rpc.io/zora": null,
+  "https://shido-mainnet-archive-lb-nw5es9.zeeve.net/USjg7xqUmCZ4wCsqEOOE/rpc": null,
   "https://zetachain-evm.blockpi.network/v1/rpc/public": "https://7000.rpc.thirdweb.com",
   "https://zetachain-mainnet.g.allthatnode.com/archive/evm": null,
+  "https://zklink-nova.api.pocket.network/": null,
 };

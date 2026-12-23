@@ -17,6 +17,9 @@ describe("centralized RPC endpoints", () => {
     assert.deepEqual(of("ARBITRUM_ONE"), ["https://arb1.arbitrum.io/rpc", "https://arbitrum.gateway.tenderly.co", "https://arbitrum.drpc.org"]);
     assert.deepEqual(of("BASE"), ["https://mainnet.base.org", "https://base.drpc.org", "https://base-rpc.publicnode.com"]);
     assert.deepEqual(of("ZETACHAIN"), ["https://7000.rpc.thirdweb.com", "https://zeta-chain.drpc.org"]);
+    // Stopped nodes, that still answered with the balances of their last day.
+    assert.deepEqual(of("SHIDO_NETWORK"), ["https://9008.rpc.thirdweb.com", "https://evm.shidoscan.net"]);
+    assert.deepEqual(of("ZKLINKNOVA"), ["https://810180.rpc.thirdweb.com", "https://rpc.zklink.io"]);
     for (const replacement of Object.values(WEB_RPC_REPLACEMENTS)) {
       if (replacement) assert.equal(chainList.filter((chain) => chain.RPC?.ENDPOINTS?.includes(replacement)).length, 1, replacement);
     }
@@ -71,5 +74,85 @@ describe("centralized RPC endpoints", () => {
       return "0x0";
     });
     assert.deepEqual(dispatched, [validEndpoint]);
+  });
+});
+
+describe("nodes left behind by their chain", () => {
+  const HOUR = 3_600_000;
+  let instance = 0;
+  /** A fresh module instance per case: no cache and no memory of the chain from another one. */
+  const open = async (chain: string, chainId: number) => {
+    const mod = (await import(`./endpoints.js?left-behind=${instance++}`)) as typeof import("./endpoints.js");
+    const nodes = mod.getRpcEndpoints(chain, { includeDynamic: false, useHealth: false });
+    const asked: string[] = [];
+    /**
+     * Ranks of the nodes kept. By rank: hours since the node's latest block (null: not given, Infinity: no answer
+     * yet); chain ID when not the right one (null: silent).
+     */
+    const kept = async (ages: Array<number | null>, ids: Array<number | null> = []): Promise<number[]> => {
+      const rpc = {
+        async chainId(url: string) {
+          const id = ids[nodes.indexOf(url)];
+          if (id === null) throw new Error("timeout");
+          return id ?? chainId;
+        },
+        async call(url: string, method: string) {
+          asked.push(method);
+          const age = ages[nodes.indexOf(url)];
+          if (age == null) throw new Error("timeout");
+          if (age === Infinity) return new Promise(() => {});
+          return { timestamp: `0x${Math.floor((Date.now() - age * HOUR) / 1000).toString(16)}` };
+        },
+      };
+      const verified = await mod.getVerifiedEvmRpcEndpoints(chain, { includeDynamic: false, useHealth: false, rpc: rpc as never });
+      return verified.map((url) => nodes.indexOf(url));
+    };
+    return { kept, asked };
+  };
+
+  test("a stopped node is left out: it answers, with the balances of its last day (Shido, 55 h)", async () => {
+    const { kept, asked } = await open("BASE", 8453);
+    assert.deepEqual(await kept([55, 0, 0.5]), [1, 2]);
+    assert.deepEqual(await kept([55, 0, 0.5]), [1, 2]);
+    assert.deepEqual(asked, Array(3).fill("eth_getBlockByNumber"), "asked once per node, not at every scan");
+  });
+
+  test("a halted chain keeps its nodes (ZetaChain), and so does a quiet one (AppChain, 43 h without a block)", async () => {
+    assert.deepEqual(await (await open("ZETACHAIN", 7000)).kept([307, 307]), [0, 1]);
+    assert.deepEqual(await (await open("BASE", 8453)).kept([43, 43, 43.5]), [0, 1, 2]);
+  });
+
+  test("the node of another network does not make the right one look late (Gravity Alpha)", async () => {
+    assert.deepEqual(await (await open("GRAVITY", 1625)).kept([0, null, null, 1172], [127001, null, null]), [3]);
+  });
+
+  test("a node that does not give its latest block, or gives one in the future, proves nothing", async () => {
+    assert.deepEqual(await (await open("BASE", 8453)).kept([null, 0, null]), [0, 1, 2]);
+    assert.deepEqual(await (await open("BASE", 8453)).kept([-48, 0, 0]), [0, 1, 2]);
+  });
+
+  test("a stopped node does not come back when the others fall silent: no balance rather than an old one", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { kept } = await open("BASE", 8453);
+    assert.deepEqual(await kept([55, 0, 0]), [1, 2]);
+    for (let round = 0; round < 2; round += 1) {
+      t.mock.timers.tick(11 * 60_000);
+      assert.deepEqual(await kept([55, null, null], [8453, null, null]), []);
+      await new Promise(setImmediate);
+    }
+  });
+
+  test("a node that stops, or starts again, is seen within ten minutes, and only the first scan waits for it", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { kept } = await open("BASE", 8453);
+    assert.deepEqual(await kept([0, 0, 0]), [0, 1, 2]);
+    for (const [ages, expected] of [[[2, 0, 0], [1, 2]], [[0, 0, 0], [0, 1, 2]]] as const) {
+      t.mock.timers.tick(11 * 60_000);
+      await kept([...ages]);
+      await new Promise(setImmediate);
+      assert.deepEqual(await kept([...ages]), expected);
+    }
+    t.mock.timers.tick(11 * 60_000);
+    assert.deepEqual(await kept([Infinity, Infinity, Infinity]), [0, 1, 2], "a silent node does not hold the scan");
   });
 });

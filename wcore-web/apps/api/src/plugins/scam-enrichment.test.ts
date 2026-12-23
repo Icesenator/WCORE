@@ -476,6 +476,30 @@ test("a bytecode counts once two nodes agree on it", async () => {
   } finally { globalThis.fetch = real; }
 });
 
+test("silent nodes neither hold a scan past its reading time nor keep the next ones from being asked", async () => {
+  setFlag(true);
+  const { prisma, upserts } = makePrisma([]);
+  const real = globalThis.fetch;
+  let silent = ["1.1.1.1"];
+  globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+    const { hostname } = new URL(String(url));
+    if (hostname.includes("gopluslabs")) return Response.json({ code: 1, result: {} });
+    if (!silent.includes(hostname)) return Response.json({ result: "0x6001" });
+    return new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+  }) as typeof fetch;
+  const hosts = ["1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4"];
+  const load = createScamEnrichmentLoader({ prisma, bytecodeFetcher: createRpcBytecodeFetcher(() => hosts.map((h) => `https://${h}`)) });
+  try {
+    await load(1, [ADDR]);
+    assert.equal(upserts.length, 1, "read with the second pair");
+    silent = hosts;
+    const started = Date.now();
+    await load(1, Array.from({ length: 20 }, (_, i) => "0x" + String(i + 10).repeat(20)));
+    assert.ok(Date.now() - started < 3_000, `${Date.now() - started} ms`);
+    assert.equal(upserts.length, 1);
+  } finally { globalThis.fetch = real; setFlag(false); }
+});
+
 test("a bytecode that could not be read settles nothing: the token is asked again", async () => {
   setFlag(true);
   const { prisma, upserts } = makePrisma([]);

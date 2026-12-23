@@ -158,6 +158,13 @@ describe("calcCleanChainValue", () => {
     weight: 0,
   });
 
+  it("a row that cannot be judged does not bring the scams back", () => {
+    const row = (symbol: string, valueEur: number) => ({ contract: symbol, symbol, name: symbol, decimals: 18, balance: 1, priceEur: valueEur, priceSource: "defillama", valueEur, flags: [] }) as any;
+    const chain = makeChainScan({ totals: { valueEur: 4000, tokenCount: 3, pricedCount: 3 }, tokens: [row("SCAM", 900), row("ODD", 100)] });
+    const detect = ((symbol: string) => { if (symbol === "ODD") throw new Error("odd"); return { isSuspicious: symbol === "SCAM" }; }) as any;
+    assert.equal(calcCleanChainValue(chain, detect), 3100);
+  });
+
   // The total of a chain is always the sum of its rows.
   const native = { contract: "native", symbol: "ETH", name: "Ether", decimals: 18, balance: 0, priceEur: 3000, priceSource: "pricing-cascade", valueEur: 0, flags: [] } as any;
 

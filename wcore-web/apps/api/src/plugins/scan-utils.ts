@@ -362,18 +362,19 @@ export function calcCleanChainValue(c: ChainScan, detectScam: typeof import("@wc
   // The kept values are added up: taken away from a sum that holds it, an absurd value would leave nothing of the rest.
   let kept = 0;
   let removed = false;
-  try {
-    for (const t of c.tokens) {
-      const value = t.valueEur ?? 0;
-      if (t.flags.includes("DEFI")) {
-        if (value < 0) hasLegitimateDebt = true;
-        kept += value;
-      } else if (detectScam(t.symbol, t.name, t.balance, t.priceEur, t.contract).isSuspicious) removed = true;
-      else kept += value;
-    }
-    if (c.native && detectScam(c.native.symbol, c.native.name, c.native.balance, c.native.priceEur, c.native.contract).isSuspicious) removed = true;
-    else kept += c.native?.valueEur ?? 0;
-  } catch { removed = false; /* individual token error should not break the total */ }
+  const suspicious = (t: NonNullable<ChainScan["native"]>): boolean => {
+    try { return detectScam(t.symbol, t.name, t.balance, t.priceEur, t.contract).isSuspicious; } catch { return false; /* a row that cannot be judged is kept */ }
+  };
+  for (const t of c.tokens) {
+    const value = t.valueEur ?? 0;
+    if (t.flags.includes("DEFI")) {
+      if (value < 0) hasLegitimateDebt = true;
+      kept += value;
+    } else if (suspicious(t)) removed = true;
+    else kept += value;
+  }
+  if (c.native && suspicious(c.native)) removed = true;
+  else kept += c.native?.valueEur ?? 0;
   let val = removed ? kept : total;
   if (val < 0 && !hasLegitimateDebt) val = 0;
   return Math.round(val * 100) / 100;

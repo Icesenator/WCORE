@@ -205,7 +205,7 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
       let pending = known && known.until > Date.now() ? Promise.resolve<RefreshedPrice>(known.answer) : nativePriceInFlight.get(chainKey);
       if (!pending) {
         pending = refresh().then((answer) => {
-          if (answer.price === null && !answer.unanswered) noPrice.set(chainKey, { until: Date.now() + 60_000, answer });
+          if (cfg && answer.price === null && !answer.unanswered) noPrice.set(chainKey, { until: Date.now() + 60_000, answer });
           return answer;
         }).finally(() => nativePriceInFlight.delete(chainKey));
         nativePriceInFlight.set(chainKey, pending);

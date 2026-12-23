@@ -14,6 +14,7 @@
 //
 // No trading, no signing, no wallet connection, no invented provider.
 
+import { walletIdentity } from "../../gamification/quest-award.js";
 import type {
   EnrichmentPurpose,
   PortfolioEnrichmentInput,
@@ -176,7 +177,7 @@ export interface PortfolioEnrichmentFramework extends PortfolioEnrichmentService
 }
 
 function requestKey(input: PortfolioEnrichmentInput): string {
-  return `${input.address.toLowerCase()}|${[...input.requestedChains].sort().join(",")}`;
+  return `${walletIdentity(input.address)}|${[...input.requestedChains].sort().join(",")}`;
 }
 
 export function createPortfolioEnrichmentService(deps: PortfolioEnrichmentServiceDeps): PortfolioEnrichmentFramework {
@@ -203,7 +204,7 @@ export function createPortfolioEnrichmentService(deps: PortfolioEnrichmentServic
         purposes: policy.purposes,
         maxPositions: policy.maxPositions,
       };
-      const cacheKey = `portfolio-enrich:${provider.id}:${input.address.toLowerCase()}`;
+      const cacheKey = `portfolio-enrich:${provider.id}:${walletIdentity(input.address)}`;
       try {
         const snapshot = await boundedTimeout(provider.load(context), policy.timeoutMs);
         deps.breaker.recordSuccess(provider.id);

@@ -1,6 +1,7 @@
 ﻿// Shared scan utilities extracted from scan.ts for reuse across endpoints.
 import type { CacheStore, ChainConfig, WalletAssets } from "@wcore/core";
 import { linkAbortSignal } from "@wcore/core";
+import { walletIdentity } from "../gamification/quest-award.js";
 import { EvmAddress, SvmAddress, cacheKey, isAtlasChainKey, type ChainScan } from "@wcore/shared";
 import { hasDegradingErrors } from "../server-helpers.js";
 
@@ -179,7 +180,7 @@ export async function readBalanceCache(cache: CacheStore, chain: string, address
 }
 
 export function getScanResultCacheKey(address: string, chain: string): string {
-  return cacheKey("scanResult", { address: address.toLowerCase(), chainKey: chain.toLowerCase() });
+  return cacheKey("scanResult", { address: walletIdentity(address), chainKey: chain.toLowerCase() });
 }
 
 /** The two operations a scan performs on the shared scan result cache. */

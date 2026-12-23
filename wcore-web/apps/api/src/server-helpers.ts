@@ -18,7 +18,7 @@ export function validateChains(input: unknown): { ok: true; chains: string[]; sk
       const chain = getChain(key);
       if (!chain) { skipped.push(key); continue; }
       if (!includeDisabled && chain.FLAGS?.DISABLE_CHAIN === true) { skipped.push(key); continue; }
-      chains.push(key);
+      if (!chains.includes(key)) chains.push(key);
     } catch { skipped.push(key); }
   }
   if (chains.length === 0) return { ok: false, error: `no valid chains found (tried: ${skipped.join(", ")})` };

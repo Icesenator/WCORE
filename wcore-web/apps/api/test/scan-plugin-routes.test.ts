@@ -108,7 +108,9 @@ const engineCalls: Array<{ path: "single" | "evm-batch"; address: string; chain:
 const fakeEvmEngine = { enabled: false };
 const atlasEngine = { failing: false };
 
-interface EngineOptions { customTokens?: string[]; strictTokens?: boolean }
+interface EngineOptions { customTokens?: string[]; strictTokens?: boolean; onChainAnswered?: () => void }
+/** While enabled, every engine call fails, after the chain answered or not. */
+const failingEngine = { enabled: false, chainAnswers: false };
 
 /** A wallet holding two tokens; a strict scan returns only the requested ones, as the real engine does. */
 function fakeWallet(chain: string, opts: EngineOptions): WalletAssets {
@@ -131,6 +133,10 @@ function fakeWallet(chain: string, opts: EngineOptions): WalletAssets {
 
 const testEngine: NonNullable<ScanPluginDeps["engine"]> = {
   getWalletAssets: (async (address: string, chain: string, opts: EngineOptions) => {
+    if (failingEngine.enabled) {
+      if (failingEngine.chainAnswers) opts.onChainAnswered?.();
+      throw new Error("engine stopped");
+    }
     // ZERO_ATLAS : enregistré ici pour prouver le chemin suivi, sans appel réseau à l'API ATLAS.
     if (chain !== ENGINE_CHAIN && chain !== "ZERO_ATLAS") return (await import("@wcore/core")).getWalletAssets(address, chain, opts as never);
     engineCalls.push({ path: "single", address, chain });
@@ -140,6 +146,10 @@ const testEngine: NonNullable<ScanPluginDeps["engine"]> = {
     return fakeWallet(chain, opts);
   }) as never,
   getEvmWalletsAssets: (async (addresses: string[], chain: string, opts: EngineOptions) => {
+    if (failingEngine.enabled) {
+      if (failingEngine.chainAnswers) opts.onChainAnswered?.();
+      throw new Error("engine stopped");
+    }
     if (!fakeEvmEngine.enabled) return (await import("@wcore/core")).getEvmWalletsAssets(addresses, chain, opts as never);
     for (const address of addresses) engineCalls.push({ path: "evm-batch", address, chain });
     return { wallets: addresses.map((address) => ({ address, assets: fakeWallet(chain, opts) })) };
@@ -618,6 +628,46 @@ describe("shared scan result cache and partial scans", () => {
     } finally {
       await sharedCache.delete(scanCacheKey(ADDR_A, ENGINE_CHAIN));
     }
+  });
+});
+
+describe("circuit breaker accounting", () => {
+  const SOLANA_ADDRESS = "AxU68jEGjXMj3YGRPSPVXg4qpYmUWhoBUfsbuhrFyDe4";
+  const routes: Array<[string, (address: string) => Promise<void>]> = [
+    ["single", async (address) => { await app.inject({ method: "POST", url: "/api/scan", payload: { address, chains: ["BASE"], forceRefresh: true } }); }],
+    ["batch", async (address) => { await app.inject({ method: "POST", url: "/api/scan/batch", payload: { addresses: [address], chains: ["BASE"], forceRefresh: true } }); }],
+    ["async", async (address) => {
+      const res = await app.inject({ method: "POST", url: "/api/scan/async", payload: { address, chains: ["BASE"], forceRefresh: true } });
+      const { jobId, pollToken } = res.json() as { jobId: string; pollToken: string };
+      await waitForJobSettled(app, jobId, { pollToken });
+    }],
+  ];
+  for (const [label, scan] of routes) {
+    test(`${label}: only a chain that did not answer about a possible address is charged`, async () => {
+      const breaker = getFakeBreaker("BASE");
+      const charged = async (address: string, chainAnswers: boolean) => {
+        Object.assign(failingEngine, { enabled: true, chainAnswers });
+        const before = breaker.failures;
+        try { await scan(address); } finally { failingEngine.enabled = false; }
+        return breaker.failures - before;
+      };
+      assert.equal(await charged(ADDR_A, false), 1);
+      assert.equal(await charged(ADDR_A, true), 0);
+      assert.equal(await charged(SOLANA_ADDRESS, false), 0);
+    });
+  }
+
+  test("an EVM address asked on Solana charges nothing, a Solana one does when the chain is silent", async () => {
+    const breaker = getFakeBreaker("SOLANA");
+    failingEngine.enabled = true;
+    failingEngine.chainAnswers = false;
+    try {
+      for (const [address, expected] of [[ADDR_A, 0], [SOLANA_ADDRESS, 1]] as const) {
+        const before = breaker.failures;
+        await app.inject({ method: "POST", url: "/api/scan", payload: { address, chains: ["SOLANA"], forceRefresh: true } });
+        assert.equal(breaker.failures - before, expected, address);
+      }
+    } finally { failingEngine.enabled = false; }
   });
 });
 

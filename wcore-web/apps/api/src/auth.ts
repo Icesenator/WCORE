@@ -228,10 +228,6 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
     if (!parsed.success) return { error: "missing_address" };
     const { address, chainId } = parsed.data;
     const nonce = randomBytes(16).toString("hex");
-    // One key per nonce (audit of 11/11, A7): a key per address let anyone overwrite the pending
-    // nonce of someone else's address, and so make their sign-in fail.
-    const key = loginNonceKey(address, nonce);
-    await cacheStore.set(key, JSON.stringify({ nonce, chainId, issuedAt: new Date().toISOString() }), NONCE_TTL_MS);
 
     // Use the web app's domain for the SIWE message, not the API host.
     // The user signs in from the web app, so the domain should match the web origin.
@@ -269,6 +265,9 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       `Expiration Time: ${expiration}`,
     ].join("\n");
 
+    // One key per nonce (audit of 11/11, A7): a key per address let anyone overwrite the pending
+    // nonce of someone else's address, and so make their sign-in fail.
+    await cacheStore.set(loginNonceKey(address, nonce), message, NONCE_TTL_MS);
     return { nonce, message };
   });
 
@@ -288,19 +287,8 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       const storedRaw = await cacheStore.get<string>(nonceKey);
       if (!storedRaw) return { error: "invalid_or_expired_nonce" };
 
-      // Backward compat: old format was plain nonce string, new format is JSON
-      let storedNonce: string;
-      let storedChainId = 0;
-      try {
-        const parsed = JSON.parse(storedRaw) as { nonce: string; chainId: number; issuedAt: string };
-        storedNonce = parsed.nonce;
-        storedChainId = parsed.chainId;
-      } catch {
-        storedNonce = storedRaw; // legacy plain-text nonce
-      }
-      if (!message.includes(storedNonce)) {
-        return { error: "invalid_or_expired_nonce" };
-      }
+      // The signed text must be the one issued with this nonce, character for character, as for a wallet link.
+      if (storedRaw !== message) return { error: "invalid_or_expired_nonce" };
 
       // Parse SIWE fields from the message (structured or legacy plain-text)
       const lines = message.split("\n");
@@ -321,10 +309,6 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       }
       if (!siweChainId) {
         return { error: "siwe_chain_id_missing" };
-      }
-      // Validate chainId matches stored nonce when stored (legacy nonces had no chainId).
-      if (storedChainId > 0 && siweChainId !== storedChainId) {
-        return { error: "chain_id_mismatch" };
       }
 
       // Bind the signed message to the CORS allowlist, not the request host.

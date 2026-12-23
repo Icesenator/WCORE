@@ -1,3 +1,4 @@
+import { MAX_TOKEN_DECIMALS } from "../tokens/abi.js";
 import { chainList, getChain } from "../chains/index.js";
 import { findOfficialIbcVoucher } from "./cosmos-ibc-channels.js";
 import { cacheKey } from "@wcore/shared";
@@ -77,6 +78,8 @@ export async function getCosmosWalletAssets(
     forceRefresh?: boolean;
     /** Cancels the scan's outbound work; the caller's timeout stopped here before. */
     signal?: AbortSignal;
+    /** See DispatchOptions.onChainAnswered. */
+    onChainAnswered?: () => void;
   } = {},
 ): Promise<CosmosWalletAssets> {
   const key = normalizeChainKey(chainKey);
@@ -178,6 +181,7 @@ export async function getCosmosWalletAssets(
   const balResult = await fetchCosmosBalances(fetchFn, () => answering, restUrl, address, errors);
   let balances = balResult.items;
   const balFailed = balResult.failed;
+  if (!balFailed) opts.onChainAnswered?.();
   /** The endpoints that did not give these balances: an empty answer needs another one to confirm it. */
   const otherRestUrls = from(answering).slice(1);
 
@@ -802,6 +806,7 @@ function rawAmountToNumber(raw: string | number | bigint, decimals: number): num
   const value = rawAmountToBigInt(rawText);
   const safeDecimals = Math.max(0, Math.trunc(decimals));
   if (safeDecimals === 0) return Number(value.toString());
+  if (!(safeDecimals <= MAX_TOKEN_DECIMALS)) return 0;
   const divisor = 10n ** BigInt(safeDecimals);
   const whole = value / divisor;
   const fraction = value % divisor;

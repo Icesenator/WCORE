@@ -1,3 +1,4 @@
+import { MAX_TOKEN_DECIMALS } from "../tokens/abi.js";
 import { getChain } from "../chains/index.js";
 import { cacheKey } from "@wcore/shared";
 import { linkAbortSignal } from "../abort.js";
@@ -77,6 +78,8 @@ export async function getTonWalletAssets(
     forceRefresh?: boolean;
     /** Cancels the scan's outbound work; the caller's timeout stopped here before. */
     signal?: AbortSignal;
+    /** See DispatchOptions.onChainAnswered. */
+    onChainAnswered?: () => void;
   } = {},
 ): Promise<TonWalletAssets> {
   const key = normalizeChainKey(chainKey);
@@ -119,6 +122,7 @@ export async function getTonWalletAssets(
   let account: TonAccount | null = null;
   try {
     account = await fetchTonAccount(rawFetch, address, opts.signal);
+    opts.onChainAnswered?.();
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     errors.push(`tonapi account: ${msg}`);
@@ -147,7 +151,10 @@ export async function getTonWalletAssets(
   if (nativeBalance === 0n && account == null) {
     try {
       const raw = await fetchToncenterBalance(rawFetch, address, opts.signal);
-      if (raw) nativeBalance = BigInt(raw);
+      if (raw) {
+        nativeBalance = BigInt(raw);
+        opts.onChainAnswered?.();
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       errors.push(`toncenter balance: ${msg}`);
@@ -401,6 +408,7 @@ function rawAmountToNumber(raw: string | number | bigint, decimals: number): num
   } catch { return 0; }
   const safeDecimals = Math.max(0, Math.trunc(decimals));
   if (safeDecimals === 0) return Number(value.toString());
+  if (!(safeDecimals <= MAX_TOKEN_DECIMALS)) return 0;
   const divisor = 10n ** BigInt(safeDecimals);
   const whole = value / divisor;
   const fraction = value % divisor;

@@ -32,6 +32,8 @@ process.env.ADMIN_WALLET_ADDRESS = ADMIN_WALLET;
 const addr = (tag: string) => `0x${tag}${RUN}${"1".repeat(40)}`.slice(0, 42);
 const A_ADDR = addr("aa"), B_ADDR = addr("bb");
 const MARKER = `PRIV${RUN}`.toUpperCase(); // actif propre a A, ne doit jamais apparaitre chez B
+// Chaine arretee sans recuperation etablie : son alerte, identifiant compris, depend du solde de chacun.
+const STRANDED = VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.status === "RETIRED" && r.recoveryAfterShutdown === "UNKNOWN")!.chainKey;
 
 type Ctx = { app: FastifyInstance; prisma: PrismaClient; redis: CacheStore; store: CacheStore };
 let fetchCalls: string[] = [];
@@ -76,9 +78,9 @@ describe("Chain Sentinel — PostgreSQL + Redis reels", () => {
     userA = await ctx.prisma.user.create({ data: { address: A_ADDR } });
     userB = await ctx.prisma.user.create({ data: { address: B_ADDR } });
     admin = await ctx.prisma.user.create({ data: { address: ADMIN_WALLET } });
-    // A : un scan Gravity avec un actif marque ; B : aucun scan.
-    const scan = { generatedAt: new Date().toISOString(), chains: [{ chainKey: "GRAVITY", cachedAt: new Date().toISOString(), native: { symbol: "G", balance: 1 }, tokens: [{ symbol: MARKER, balance: 1 }] }] };
-    await ctx.prisma.walletScan.create({ data: { userId: userA.id, address: A_ADDR, chains: ["GRAVITY"], totalEur: 0, tokenCount: 1, result: scan } });
+    // A : un scan de cette chaine avec un actif marque ; B : aucun scan.
+    const scan = { generatedAt: new Date().toISOString(), chains: [{ chainKey: STRANDED.toUpperCase(), cachedAt: new Date().toISOString(), native: { symbol: "N", balance: 1 }, tokens: [{ symbol: MARKER, balance: 1 }] }] };
+    await ctx.prisma.walletScan.create({ data: { userId: userA.id, address: A_ADDR, chains: [STRANDED.toUpperCase()], totalEur: 0, tokenCount: 1, result: scan } });
   });
 
   after(async () => {
@@ -129,8 +131,8 @@ describe("Chain Sentinel — PostgreSQL + Redis reels", () => {
     assert.ok(ra.body.includes(MARKER), "A voit son actif");
     assert.ok(!rb.body.includes(MARKER), "B ne voit pas l'actif de A");
     assert.ok(!rb.body.toLowerCase().includes(A_ADDR.toLowerCase()) && !ra.body.toLowerCase().includes(A_ADDR.toLowerCase()), "aucune adresse servie");
-    const gA = ra.json().alerts.find((a: { chainKey: string }) => a.chainKey === "gravity");
-    const gB = rb.json().alerts.find((a: { chainKey: string }) => a.chainKey === "gravity");
+    const gA = ra.json().alerts.find((a: { chainKey: string }) => a.chainKey === STRANDED);
+    const gB = rb.json().alerts.find((a: { chainKey: string }) => a.chainKey === STRANDED);
     assert.ok(gA && gB);
     assert.notEqual(gA.exposure, gB.exposure, "exposition differente selon l'utilisateur");
     assert.ok(["NOT_COVERED", "UNKNOWN"].includes(gB.exposure), `B sans scan = ${gB.exposure}, jamais ZERO_ATTESTED`);

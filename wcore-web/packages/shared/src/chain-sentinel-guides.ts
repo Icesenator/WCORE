@@ -175,7 +175,7 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
       { fr: "Les autres jetons restés dans un portefeuille sur Gravity Alpha (USDT, USDC, ETH…) ne sont pas couverts : Galxe dit ne pas pouvoir assurer qu'ils seront récupérables.", en: "Other tokens left in a wallet on Gravity Alpha (USDT, USDC, ETH…) are not covered: Galxe says it cannot promise they will be recoverable.", sourceIds: ["claim", "galxe"] },
     ],
     feesAndRisks: [
-      { fr: "Les frais de réseau sont à payer : prévoir de l'ETH sur Ethereum.", en: "You pay the network fees: have some ETH on Ethereum.", sourceIds: ["claim"] },
+      { fr: "Les frais de réseau sont à payer : prévoir de l'ETH sur Ethereum, ou du BNB pour du G mis en staking sur BNB Chain.", en: "You pay the network fees: have some ETH on Ethereum, or BNB for G staked on BNB Chain.", sourceIds: ["claim"] },
       { fr: "Aucune date limite n'est publiée à ce jour ; Galxe l'annoncera dans son aide et sur son compte X officiel, @Galxe.", en: "No deadline has been published to date; Galxe will announce it in its help center and on its official X account, @Galxe.", sourceIds: ["galxe"] },
       { fr: "C'est la seule page officielle de réclamation : ignorer les messages privés et les liens qui proposent d'aider à récupérer des fonds, et ne jamais donner sa phrase secrète.", en: "It is the only official claim page: ignore direct messages and links that offer to help you recover funds, and never give your seed phrase.", sourceIds: ["claim"] },
     ],

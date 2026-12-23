@@ -26,7 +26,7 @@ function hardCoded(file: ts.SourceFile): string[] {
   const constants = new Map<string, ts.Expression>();
   const collect = (node: ts.Node): void => { if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) constants.set(node.name.text, node.initializer); ts.forEachChild(node, collect); };
   collect(file);
-  const isText = (node: ts.Node) => ts.isCallExpression(node) && node.expression.getText() === "t";
+  const isText = (node: ts.Node): boolean => ts.isCallExpression(node) && node.expression.getText() === "t";
   const add = (node: ts.Node, text: string) => { if (words(text).length) found.push(`${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${text.trim().replace(/\s+/g, " ")}`); };
   // Inside a displayed expression: only the values it can produce, never arguments, comparisons or other attributes.
   const shown = (node: ts.Node): void => {
@@ -77,6 +77,16 @@ describe("scan page i18n", () => {
       assert.equal(fill(TRANSLATIONS.customTokenFor!.en, { chain: value }), TRANSLATIONS.customTokenFor!.en.split("{chain}").join(value));
     }
     for (const name of COMPONENTS) assert.doesNotMatch(parse(name).text, /\.replace\(\s*["'`]\{/, `${name}: use fill()`);
+  });
+
+  test("a text translated when stored would keep the old language after a switch: only keys are stored", () => {
+    for (const name of COMPONENTS) {
+      const file = parse(name), stored: string[] = [];
+      const inside = (node: ts.Node): boolean => (ts.isCallExpression(node) && ["t", "balanceUnreadableMessage", "withdrawBlockedMessage"].includes(node.expression.getText())) || (!ts.isFunctionLike(node) && node.getChildren().some(inside));
+      const visit = (node: ts.Node): void => { if (ts.isCallExpression(node) && /^set[A-Z]/.test(node.expression.getText()) && node.arguments.some(inside)) stored.push(node.getText()); ts.forEachChild(node, visit); };
+      visit(file);
+      assert.deepEqual(stored, [], name);
+    }
   });
 
   test("each key used by the scan page exists in both languages", () => {

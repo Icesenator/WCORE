@@ -56,7 +56,8 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
   const [showAddToken, setShowAddToken] = useState(false);
   const [newCtContract, setNewCtContract] = useState("");
   const [ctSending, setCtSending] = useState(false);
-  const [ctError, setCtError] = useState("");
+  // A key, translated when shown: a text would keep the old language after a switch. "detail" comes from the API or network.
+  const [ctError, setCtError] = useState<{ key?: string; detail?: string } | null>(null);
   const [ctAdded, setCtAdded] = useState(false);
   const chainKeyLower = chain.chainKey?.toLowerCase();
   const isPlatformOwner = connectedAddress?.toLowerCase() === "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
@@ -91,24 +92,24 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
   const addCustomToken = useCallback(async () => {
     const contract = newCtContract.trim().toLowerCase();
     if (!contract || !/^0x[0-9a-f]{40}$/.test(contract)) {
-      setCtError(t("customTokenInvalid"));
+      setCtError({ key: "customTokenInvalid" });
       return;
     }
-    setCtSending(true); setCtError("");
+    setCtSending(true); setCtError(null);
     try {
       const API_URL = getApiUrl();
       const res = await apiFetch(`${API_URL}/api/custom-tokens`, {
         method: "POST",
         body: JSON.stringify({ contract, label: null, chainType: chain.vm || "EVM" }),
       });
-      if (!res.ok) { const d = await res.json().catch(() => ({})) as { error?: string }; setCtError(`${t("customTokenFailed")}${d.error ? ` (${d.error})` : ""}`); setCtSending(false); return; }
+      if (!res.ok) { const d = await res.json().catch(() => ({})) as { error?: string }; setCtError({ key: "customTokenFailed", detail: d.error && `(${d.error})` }); setCtSending(false); return; }
       setCtAdded(true);
       setNewCtContract("");
       setTimeout(() => { setCtAdded(false); setShowAddToken(false); }, 1500);
       if (onRefresh) { try { await onRefresh(); } catch { /* refresh best-effort */ } }
-    } catch (e) { setCtError((e as Error).message); }
+    } catch (e) { setCtError({ detail: (e as Error).message }); }
     setCtSending(false);
-  }, [newCtContract, chain.vm, onRefresh, t]);
+  }, [newCtContract, chain.vm, onRefresh]);
 
   // Computed total: subtract admin-blocked scam tokens from displayed value
   const [cleanTotalVersion, setCleanTotalVersion] = useState(0);
@@ -187,7 +188,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
           {connectedAddress && isCurrentWallet ? (
             <button
               type="button"
-              onClick={() => { setShowAddToken(!showAddToken); setCtError(""); setCtAdded(false); setNewCtContract(""); }}
+              onClick={() => { setShowAddToken(!showAddToken); setCtError(null); setCtAdded(false); setNewCtContract(""); }}
               className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium transition shrink-0 ${ctAdded ? "border-green-400/30 bg-green-400/5 text-green-400" : "border-blue-400/20 text-blue-400 hover:bg-blue-400/5"}`}
               title={t("customTokenTitle")}
               aria-label={t("customTokenTitle")}
@@ -292,7 +293,7 @@ function ChainCardInner({ chain, walletLabel, walletAddress, onRefresh, connecte
               {ctSending ? <Logo className="h-3 w-3 text-accent animate-spin inline-block" /> : t("add")}
             </button>
           </div>
-          {ctError ? <p className="text-xs text-red-400">{ctError}</p> : null}
+          {ctError ? <p className="text-xs text-red-400">{ctError.key ? t(ctError.key) : ""} {ctError.detail}</p> : null}
         </div>
       ) : null}
 

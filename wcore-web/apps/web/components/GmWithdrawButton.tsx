@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Logo } from "./Logo";
-import { fill } from "@/lib/i18n";
+import { TRANSLATIONS, fill, type Language } from "@/lib/i18n";
 import { type GmContractWithBalance, getNativeSymbol, hasWithdrawableBalance, weiToNative, withdrawBlockedMessage, balanceUnreadableMessage } from "@/hooks/useGmContracts";
 import { usePreferences } from "./PreferencesProvider";
 import { getApiUrl } from "@/lib/api";
@@ -79,7 +79,8 @@ export function GmWithdrawButton({
   compact = false,
   nativePriceEur: nativePriceEurProp,
 }: GmWithdrawButtonProps) {
-  const [error, setError] = useState("");
+  // Written when shown, in the language of that moment.
+  const [error, setError] = useState<((lang: Language) => string) | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [fetchedPrice, setFetchedPrice] = useState<number | null>(null);
   // Optimistic value from a previous session, shown only until a fresh read
@@ -163,12 +164,13 @@ export function GmWithdrawButton({
       }
       return value;
     } catch (e) {
-      setError((e as Error).message || t("gmBalanceRefreshFailed"));
+      const message = (e as Error).message;
+      setError(() => (lang: Language) => message || TRANSLATIONS.gmBalanceRefreshFailed![lang]);
       return null;
     } finally {
       setRefreshing(false);
     }
-  }, [contract, balanceKind, t]);
+  }, [contract, balanceKind]);
 
   if (!contract || !balance) return null;
   const isBalanceUnavailable = !hasWithdrawableBalance(balance);
@@ -188,22 +190,23 @@ export function GmWithdrawButton({
       <button
         type="button"
         onClick={async () => {
-          setError("");
+          setError(null);
           if (isBalanceUnavailable) {
             // A zero label means either a confirmed empty contract or a server
             // read that could not be trusted. Only a fresh on-chain read from the
             // wallet can tell them apart — and submitting against an empty
             // contract just burns gas on a "nothing to withdraw" revert.
             const refreshed = await refreshBalanceViaMetaMask();
-            if (refreshed == null) { setError((e) => e || balanceUnreadableMessage(language)); return; }
+            if (refreshed == null) { setError((e) => e ?? balanceUnreadableMessage); return; }
             // Below the dust floor: say why nothing happens instead of returning silently.
             const blocked = withdrawBlockedMessage(refreshed, symbol, language);
-            if (blocked) { setError(blocked); return; }
+            if (blocked) { setError(() => (lang: Language) => withdrawBlockedMessage(refreshed, symbol, lang) ?? blocked); return; }
           }
           try {
             await onWithdraw(contract!);
           } catch (e) {
-            setError((e as Error).message);
+            const message = (e as Error).message;
+            setError(() => () => message);
           } finally {
             // Mined, reverted, rejected or receipt timeout (the tx may still land): in every
             // case drop the cached read so the next render/click re-verifies instead of
@@ -226,7 +229,7 @@ export function GmWithdrawButton({
           `💸 ${label}: ${amountStr} ${symbol}${valueEur != null ? ` (${formatValue(valueEur)})` : isBalanceUnavailable ? " (—)" : ""}`
         )}
       </button>
-      {error ? <span className="max-w-48 text-[11px] text-red-400">{error}</span> : null}
+      {error ? <span className="max-w-48 text-[11px] text-red-400">{error(language)}</span> : null}
     </span>
   );
 }

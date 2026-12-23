@@ -3,6 +3,8 @@
 // in two ways. The one-hour shortcut (no new token: serve the last balances) dropped the errors of the search it
 // relied on, and the cursor moved past blocks nobody had searched. Both made an incomplete reading look clean.
 // A cursor that stays behind must not widen the search beyond what the nodes accept either: it would never catch up.
+// P1-DATA-REPRISE-RECHERCHE (2026-12-23): blocks older than the usual window were skipped without a word whenever two
+// readings were further apart than that window. The search now starts again right after the cursor, in pieces.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getEvmWalletAssets, getEvmWalletsAssets } from "./evm.js";
@@ -21,10 +23,10 @@ const MAX_RANGE = Number(getChain(CAPPED)!.RPC!.MAX_LOG_RANGE);
 const HEAD = 60_000_000;
 const hex = (n: number) => `0x${n.toString(16)}`;
 
-interface Net { head: number; refusesLogs?: boolean; transferBlock?: number; chain?: string; maxRange?: number }
+interface Net { head: number; refusesLogs?: boolean; refusedBlock?: number; transferBlock?: number; chain?: string; maxRange?: number }
 
 /** Every node of the chain answers the same way, and knows one transfer of TOKEN to the wallet. */
-function network({ head, refusesLogs = false, transferBlock = 0, chain = CHAIN, maxRange = chain === CAPPED ? MAX_RANGE : Infinity }: Net) {
+function network({ head, refusesLogs = false, refusedBlock = -1, transferBlock = 0, chain = CHAIN, maxRange = chain === CAPPED ? MAX_RANGE : Infinity }: Net) {
   const read = new Set<string>();
   const fetchImpl = (async (_url: string, init: { body: string }) => {
     const reply = (req: { id: number; method: string; params: unknown[] }) => {
@@ -38,6 +40,7 @@ function network({ head, refusesLogs = false, transferBlock = 0, chain = CHAIN, 
       if (req.method !== "eth_getLogs" || refusesLogs) return fail("limit exceeded");
       const [from, to] = [parseInt(p.fromBlock!, 16), parseInt(p.toBlock!, 16)];
       if (to - from + 1 > maxRange) return fail("block range too large");
+      if (refusedBlock >= from && refusedBlock <= to) return fail("limit exceeded");
       const inside = transferBlock >= from && transferBlock <= to;
       return ok(inside ? [{ address: TOKEN, topics: [] }] : []);
     };
@@ -88,7 +91,8 @@ for (const [name, read] of ENGINES) {
     const cache = new MemoryCacheStore();
     await read(network({ head: HEAD }), cache, true);
 
-    const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 50 });
+    // Only the last 100 blocks are read twice: a node behind the others knows nothing about them yet.
+    const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 101 });
     await read(next, cache, true);
     assert.equal(next.findsToken(), false, "the cursor moved");
   });
@@ -102,16 +106,52 @@ for (const [name, read] of ENGINES) {
     assert.ok(!errors.some((e) => e.includes("block range too large")), errors.join(" | "));
     assert.ok(next.findsToken(), "the token received in the last blocks is found");
   });
+
+  test(`${name}: every block since the last reading is searched, even older than the usual window`, async () => {
+    // Several chains accept the usual 5,000 blocks but refuse 10,000 (Beam, Celo, Immutable...). CAPPED accepts far fewer.
+    for (const [chain, maxRange] of [[CHAIN, 5_000], [CAPPED, MAX_RANGE]] as const) {
+      const cache = new MemoryCacheStore();
+      await read(network({ head: HEAD, chain, maxRange }), cache, true);
+
+      const next = network({ head: HEAD + 12_000, chain, maxRange, transferBlock: HEAD + 100 });
+      const errors = await read(next, cache, true);
+      assert.deepEqual(errors.filter((e) => e.includes("block range too large") || e.startsWith("[logs]")), [], chain);
+      assert.ok(next.findsToken(), `${chain}: the token received just after the last reading is found`);
+    }
+  });
+
+  test(`${name}: a refusal on the way hides neither the last blocks now, nor the others from the next reading`, async () => {
+    const head = HEAD + 5 * MAX_RANGE;
+    const refusedBlock = HEAD + MAX_RANGE;
+    const cache = new MemoryCacheStore();
+    await read(network({ head: HEAD, chain: CAPPED }), cache, true);
+    const last = network({ head, chain: CAPPED, refusedBlock, transferBlock: head - 50 });
+    assert.ok(refused(await read(last, cache, true)), "the reading says it is incomplete");
+    assert.ok(last.findsToken(), "the token received in the last blocks is found");
+
+    const other = new MemoryCacheStore();
+    await read(network({ head: HEAD, chain: CAPPED }), other, true);
+    const transferBlock = HEAD + 3 * MAX_RANGE;
+    const first = network({ head, chain: CAPPED, refusedBlock, transferBlock });
+    await read(first, other, true);
+    assert.equal(first.findsToken(), false, "nobody searched past the refusal");
+    const next = network({ head, chain: CAPPED, transferBlock });
+    await read(next, other, true);
+    assert.ok(next.findsToken(), "the next reading starts again where the search stopped");
+  });
+
+  test(`${name}: a gap too deep to be searched keeps the most recent blocks, and the server log counts the others`, async (t) => {
+    const cache = new MemoryCacheStore();
+    await read(network({ head: HEAD, chain: CAPPED }), cache, true);
+
+    const lines: string[] = [];
+    t.mock.method(console, "log", (line: unknown) => { lines.push(String(line)); });
+    const head = HEAD + 100 * MAX_RANGE;
+    const next = network({ head, chain: CAPPED, transferBlock: head - 50 });
+    await read(next, cache, true);
+    assert.ok(next.findsToken(), "the token received in the last blocks is found");
+    // The cursor was 100 blocks behind HEAD, and one reading goes back 40 pieces.
+    assert.deepEqual(lines.filter((line) => line.startsWith("[logs]")),
+      [`[logs] ${CAPPED}: ${60 * MAX_RANGE + 100} blocks since the last reading are too old to be searched`]);
+  });
 }
-
-test("batch: a cursor older than the window is caught up in pieces of the usual size", async () => {
-  // Several chains accept the usual 5,000 blocks but refuse 10,000, with no limit declared (Beam, Celo, Immutable...).
-  const cache = new MemoryCacheStore();
-  const read = ENGINES[1]![1];
-  await read(network({ head: HEAD, maxRange: 5_000 }), cache, true);
-
-  const next = network({ head: HEAD + 12_000, maxRange: 5_000, transferBlock: HEAD + 100 });
-  const errors = await read(next, cache, true);
-  assert.ok(!errors.some((e) => e.includes("block range too large")), errors.join(" | "));
-  assert.ok(next.findsToken(), "the token received since the last reading is found");
-});

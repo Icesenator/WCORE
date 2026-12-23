@@ -107,46 +107,41 @@ function countingDiscovery() {
     async call(_endpoint: string, _method: string, params: unknown[]): Promise<unknown> {
       const filter = params[0] as { fromBlock: string; toBlock: string };
       ranges.push([filter.fromBlock, filter.toBlock]);
+      ranges.sort((a, b) => parseInt(a[0], 16) - parseInt(b[0], 16)); // the newest chunk is asked first
       return [];
     },
   };
   return { ranges, dispatcher: dispatcher as never, rpc: rpc as never };
 }
 
-test("a 500,000-block window is split into 10,000-block chunks by default, its last block included", async () => {
+test("a 500,000-block window is split into 10,000-block chunks, its last block included", async () => {
   const d = countingDiscovery();
-  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x0", toBlock: `0x${(500_000).toString(16)}` });
-  // 0..500,000 is 500,001 blocks: 50 full chunks plus the last block, which the old loop skipped.
+  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x0", toBlock: `0x${(500_000).toString(16)}`, maxBlockRange: 10_000, maxChunksPerDirection: 100 });
+  // 0..500,000 is 500,001 blocks: 50 full chunks plus one block, at the old end. The old loop skipped the last block.
   assert.equal(d.ranges.length, 2 * 51);
-  assert.deepEqual(d.ranges.at(-1), ["0x7a120", "0x7a120"]);
+  assert.deepEqual([d.ranges[0], d.ranges.at(-1)], [["0x0", "0x0"], ["0x77a11", "0x7a120"]]);
 });
 
 test("a range one block larger than the chunk is split: nodes count both bounds", async () => {
   const d = countingDiscovery();
-  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x1", toBlock: `0x${(5_001).toString(16)}`, chunkBlocks: 5_000 });
-  assert.deepEqual(d.ranges.slice(0, 2), [["0x1", "0x1388"], ["0x1389", "0x1389"]]);
+  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x1", toBlock: `0x${(5_001).toString(16)}`, maxBlockRange: 5_000 });
+  assert.deepEqual([d.ranges[0], d.ranges.at(-1)], [["0x1", "0x1"], ["0x2", "0x1389"]]);
   assert.equal(d.ranges.length, 2 * 2);
 });
 
 test("a chain chunk size lets an RPC that serves the whole range answer in one call per direction", async () => {
   const d = countingDiscovery();
-  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x0", toBlock: `0x${(500_000).toString(16)}`, chunkBlocks: 1_000_000 });
+  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x0", toBlock: `0x${(500_000).toString(16)}`, maxBlockRange: 1_000_000 });
   assert.deepEqual(d.ranges, [["0x0", "0x7a120"], ["0x0", "0x7a120"]]);
 });
 
 test("chunks cover the whole window without gaps or overlaps for any chunk size", async () => {
   const d = countingDiscovery();
-  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x64", toBlock: `0x${(1_000_099).toString(16)}`, chunkBlocks: 300_000 });
-  const one = d.ranges.slice(0, d.ranges.length / 2).map(([a, b]) => [parseInt(a, 16), parseInt(b, 16)]);
+  await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x64", toBlock: `0x${(1_000_099).toString(16)}`, maxBlockRange: 300_000 });
+  // Both directions read the same chunks.
+  const one = [...new Set(d.ranges.map(String))].map((r) => r.split(",").map((hex) => parseInt(hex, 16)));
+  assert.equal(d.ranges.length, 2 * one.length);
   assert.equal(one[0][0], 100);
   assert.equal(one.at(-1)![1], 1_000_099);
   for (let i = 1; i < one.length; i++) assert.equal(one[i][0], one[i - 1][1] + 1);
-});
-
-test("an invalid chain chunk size falls back to the default", async () => {
-  for (const bad of [0, -5, 1.5, Number.NaN]) {
-    const d = countingDiscovery();
-    await discoverTokensByTransferLogs({ address: OWNER, endpoints: ["https://rpc.example"], dispatcher: d.dispatcher, rpc: d.rpc, fromBlock: "0x0", toBlock: `0x${(50_000).toString(16)}`, chunkBlocks: bad });
-    assert.equal(d.ranges.length, 2 * 6, String(bad));
-  }
 });

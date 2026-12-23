@@ -13,7 +13,7 @@ import { chainList, getChain } from "../chains/index.js";
 import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
 import { EvmRpc, getLogScanEndpoints, LOG_HEAD_MARGIN_BLOCKS } from "../rpc/index.js";
 import { getDiscoveryCacheKey } from "../tokens/discovery.js";
-import { LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION, resolveLogPagination } from "../tokens/log-pagination.js";
+import { resolveLogPagination } from "../tokens/log-pagination.js";
 
 const OWNER = "0x00000000000000000000000000000000000000a1";
 const TOKEN = "0x1111111111111111111111111111111111111111";
@@ -143,9 +143,6 @@ test("configuration : nœuds en https, absents de la liste de la chaîne, fenêt
   for (const chain of reserved) {
     const urls = chain.RPC!.LOG_ENDPOINTS as string[];
     assert.ok(urls.length > 0 && urls.every((url) => url.startsWith("https://") && !chain.RPC!.ENDPOINTS!.includes(url)), chain.key);
-    // Sans pagination, le curseur avancerait même après un refus, ou au-delà de la tête d'un nœud en retard.
-    const { paginate, chunkSize } = resolveLogPagination(chain.key);
-    assert.ok(paginate, chain.key);
-    assert.ok(effectiveLogScanWindow(chain as never, undefined) <= LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION * chunkSize!, chain.key);
+    assert.ok(effectiveLogScanWindow(chain as never, undefined) <= resolveLogPagination(chain.key).maxBlocks, chain.key);
   }
 });

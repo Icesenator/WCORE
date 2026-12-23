@@ -17,7 +17,7 @@ import {
 } from "../tokens/index.js";
 import { getCompoundV3Tokens } from "../defi/compound-v3.js";
 import type { DiscoveredToken, TokenDiscovery } from "../tokens/index.js";
-import { LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION, nextDiscoveryCursor, resolveLogPagination, type LogCoverage } from "../tokens/log-pagination.js";
+import { nextDiscoveryCursor, resolveLogPagination, resumeFromCursor, type LogCoverage } from "../tokens/log-pagination.js";
 import {
   GeckoTerminalPriceSource,
   OnchainV3PriceSource,
@@ -72,27 +72,6 @@ export function normalizeBalanceSelectorExtraArgs(args: string[] | undefined): s
     return null;
   }
   return out;
-}
-
-/**
- * Moves the log window forward to the incremental cursor, but only when that actually
- * narrows it.
- *
- * `cappedFromBlock` already accounts for the chain's MAX_LOG_RANGE. Rewriting it to the
- * cursor unconditionally, as this used to, silently WIDENS the window whenever the cursor
- * predates the cap: on a chain that bounds eth_getLogs the RPC then rejects the whole
- * request and discovery finds nothing. Somnia surfaced it, but every capped chain is
- * exposed as soon as a cursor is older than its window.
- *
- * Returns null when the cursor brings nothing, leaving the capped window untouched.
- */
-export function narrowToIncrementalRange(cappedFromBlock: string, cachedLastBlock: number): string | null {
-  const cappedFrom = parseInt(cappedFromBlock, 16);
-  // "latest": the head block was unavailable, so there is no numeric window to narrow.
-  if (!Number.isFinite(cappedFrom)) return null;
-  const incrementalFrom = cachedLastBlock + 1;
-  if (incrementalFrom <= cappedFrom) return null;
-  return `0x${incrementalFrom.toString(16)}`;
 }
 
 export function discoveredTokenVariantKey(token: Pick<DiscoveredToken, "contract" | "balanceSelector" | "balanceSelectorExtraArgs">): string {
@@ -300,11 +279,8 @@ export async function getEvmWalletAssets(
   }
 
   const discoveryStart = Date.now();
-  // Pagination bornée d'eth_getLogs (RPC.PAGINATE_LOGS) : fenêtre complète découpée, couverture
-  // vérifiable ; sans elle, plafond historique MAX_LOG_RANGE inchangé.
-  const logPagination = resolveLogPagination(key);
+  const { chunkSize, maxBlocks } = resolveLogPagination(key);
   let logCoverage: LogCoverage | undefined;
-  let logSearchFailed = false;
   const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number }> = (async () => {
     let discoveredTokens: DiscoveredToken[];
     let usedIncremental = false;
@@ -312,18 +288,13 @@ export async function getEvmWalletAssets(
     if (opts.tokenDiscovery) {
       discoveredTokens = await tokenDiscovery.discoverTokensForWallet(normalizedAddress, key);
     } else {
-      const chainMaxLogRange = typeof chain.RPC?.MAX_LOG_RANGE === "number" ? chain.RPC.MAX_LOG_RANGE : undefined;
-      const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, errors, key,
-        logPagination.paginate ? logPagination.chunkSize! * LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION : chainMaxLogRange);
+      const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, errors, key, maxBlocks);
       currentBlock = parseInt(logRange.toBlock, 16) || 0;
 
-      // Narrow the log range to the unseen delta when a valid cursor exists.
+      // Search the unseen delta, no more and no less, when a valid cursor exists.
       if (cachedLastBlock != null && hasCachedDiscovery && currentBlock > cachedLastBlock) {
-        const narrowed = narrowToIncrementalRange(logRange.fromBlock, cachedLastBlock);
-        if (narrowed) {
-          logRange.fromBlock = narrowed;
-          usedIncremental = true;
-        }
+        logRange.fromBlock = resumeFromCursor(key, cachedLastBlock, currentBlock, maxBlocks);
+        usedIncremental = true;
       }
 
       discoveredTokens = await discoverTokensForWallet(normalizedAddress, key, {
@@ -340,11 +311,10 @@ export async function getEvmWalletAssets(
             rpc,
             fromBlock: logRange.fromBlock,
             toBlock: logRange.toBlock,
-            chunkBlocks: chain.RPC?.LOG_CHUNK_BLOCKS as number | undefined,
-            ...(logPagination.paginate ? { maxBlockRange: logPagination.chunkSize } : {}),
+            maxBlockRange: chunkSize,
+            maxChunksPerDirection: Math.ceil(maxBlocks / chunkSize),
           });
           logCoverage = logs.coverage;
-          logSearchFailed = logs.errors.length > 0;
           return logs;
         },
         explorerDiscovery: () => discoverTokensFromExplorer(normalizedAddress, key, undefined, cache),
@@ -391,11 +361,8 @@ export async function getEvmWalletAssets(
   // every scan response for no benefit.
   if (cache && discoveryKey && !opts.tokenDiscovery) {
     cache.set(discoveryKey, discoveredTokens, DISCOVERY_CACHE_TTL_MS).catch(() => { /* discovery cache write failed */ });
-    // Chaîne paginée : le curseur ne dépasse jamais le dernier bloc couvert sans trou.
-    // Otherwise a search that every node refused leaves it in place: the next reading searches those blocks again.
-    const nextCursor = logSearchFailed && !logPagination.paginate ? undefined : nextDiscoveryCursor({
-      paginated: logPagination.paginate, currentBlock, cachedLastBlock, coverage: logCoverage,
-    });
+    // Le curseur ne dépasse jamais le dernier bloc couvert sans trou : la lecture suivante reprend les autres.
+    const nextCursor = nextDiscoveryCursor({ currentBlock, cachedLastBlock, coverage: logCoverage });
     if (nextCursor !== undefined) {
       cache.set(`${discoveryKey}:block`, nextCursor, DISCOVERY_CACHE_TTL_MS).catch(() => { /* cursor write failed */ });
     }

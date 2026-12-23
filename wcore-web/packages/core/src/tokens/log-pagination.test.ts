@@ -8,8 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { TRANSFER_EVENT_TOPIC } from "./abi.js";
 import { discoverTokensByTransferLogs, topicForAddress } from "./log-discovery.js";
-import { planLogChunks, nextDiscoveryCursor, resolveLogPagination, LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION } from "./log-pagination.js";
-import { chainList, getChain } from "../chains/index.js";
+import { planLogChunks, nextDiscoveryCursor, resolveLogPagination, resumeFromCursor } from "./log-pagination.js";
+import { chainList } from "../chains/index.js";
 import { effectiveLogScanWindow } from "../engines/evm-types.js";
 import { LOG_HEAD_MARGIN_BLOCKS } from "../rpc/endpoints.js";
 
@@ -87,7 +87,7 @@ function assertExactCover(calls: Call[], dir: 1 | 2, from: number, to: number) {
 
 test("planLogChunks : 1 000 blocs = 1 segment, 1 001 = 2, 5 000 = 5, bornes inclusives", () => {
   assert.deepEqual(planLogChunks(BASE, BASE + 999, 1000), [[BASE, BASE + 999]]);
-  assert.deepEqual(planLogChunks(BASE, BASE + 1000, 1000), [[BASE, BASE + 999], [BASE + 1000, BASE + 1000]]);
+  assert.deepEqual(planLogChunks(BASE, BASE + 1000, 1000), [[BASE, BASE], [BASE + 1, BASE + 1000]], "le plus récent est entier");
   const five = planLogChunks(BASE, BASE + 4999, 1000);
   assert.equal(five.length, 5);
   assert.deepEqual(five.at(-1), [BASE + 4000, BASE + 4999]);
@@ -96,7 +96,7 @@ test("planLogChunks : 1 000 blocs = 1 segment, 1 001 = 2, 5 000 = 5, bornes incl
 test("planLogChunks : un écart multiple exact de la taille couvre aussi le dernier bloc (ancienne faille)", () => {
   // Avant le correctif, la boucle `chunkFrom < toNum` sautait toBlock quand to - from était un multiple de la taille.
   const plan = planLogChunks(0, 2000, 1000);
-  assert.deepEqual(plan, [[0, 999], [1000, 1999], [2000, 2000]]);
+  assert.deepEqual(plan, [[0, 0], [1, 1000], [1001, 2000]]);
 });
 
 test("négatif : planLogChunks refuse une taille nulle ou une plage inversée", () => {
@@ -146,18 +146,9 @@ test("un événement dans le segment le plus ancien est découvert", async () =>
   assert.deepEqual([...r.contracts].sort(), [TOKEN_OLD, TOKEN_NEW].sort());
 });
 
-test("comparaison : sans pagination, le nœud refuse la fenêtre de 5 000 blocs (comportement LIVE)", async () => {
-  const f = fakeRpc({ maxSpan: 1000, events: [{ block: BASE + 3, token: TOKEN_OLD, dir: 2 }] });
-  const r = await discover(f.rpc, BASE, BASE + 4999);
-  assert.equal(f.calls.length, 2);
-  assert.deepEqual(r.contracts, []);
-  assert.equal(r.errors.length, 2);
-  assert.equal(r.coverage, undefined, "aucune couverture déclarée hors pagination");
-});
-
 test("comparaison : le plafond seul (1 000 derniers blocs) manque l'événement ancien", async () => {
   const f = fakeRpc({ maxSpan: 1000, events: [{ block: BASE + 3, token: TOKEN_OLD, dir: 2 }] });
-  const r = await discover(f.rpc, BASE + 4000, BASE + 4999);
+  const r = await discover(f.rpc, BASE + 4000, BASE + 4999, { maxBlockRange: 1000 });
   assert.deepEqual(r.contracts, [], "la troncature silencieuse perd le token");
   assert.deepEqual(r.errors, []);
 });
@@ -181,8 +172,8 @@ for (const [label, err] of [
     assert.ok(r.errors.some((e) => e.includes(label.replace("HTTP ", "")) || e.includes("timeout")), "erreur RPC conservée");
     assert.ok(r.errors.some((e) => e.startsWith("[logs] PARTIAL")), "marqueur PARTIAL non bénin");
     assert.ok(r.contracts.includes(TOKEN_OLD), "les tokens déjà trouvés sont conservés");
-    // Arrêt borné : aucun segment lancé après le groupe en échec.
-    assert.ok(f.calls.every((c) => c.from <= failFrom), "aucun segment postérieur lancé après l'échec");
+    // Arrêt borné : aucun segment lancé après le groupe en échec (le plus récent l'a été avant).
+    assert.ok(!f.calls.some((c) => c.from === BASE + 3000), "aucun segment lancé après l'échec");
   });
 }
 
@@ -199,6 +190,21 @@ test("échec du tout premier segment : completeThrough null, rien de déclaré c
   assert.equal(r.coverage?.completeThrough, null);
   assert.equal(r.coverage?.pendingFrom, BASE);
   assert.ok(r.errors.some((e) => e.startsWith("[logs] PARTIAL")));
+});
+
+test("un refus en route ne cache pas ce qui vient d'arriver : le segment le plus récent est lu en premier", async () => {
+  const f = fakeRpc({ maxSpan: 1000, events: [{ block: BASE + 4998, token: TOKEN_NEW, dir: 1 }],
+    failWhen: (c) => (c.from === BASE + 1000 ? new Error("HTTP 429") : null) });
+  const r = await discover(f.rpc, BASE, BASE + 4999, { maxBlockRange: 1000 });
+  assert.deepEqual(r.contracts, [TOKEN_NEW]);
+  assert.equal(r.coverage?.completeThrough, BASE + 999, "le curseur, lui, reste au dernier bloc couvert sans trou");
+});
+
+test("le segment le plus récent refusé (nœud en retard sur la tête) ne retient pas les plus anciens", async () => {
+  const f = fakeRpc({ maxSpan: 1000, failWhen: (c) => (c.from === BASE + 4000 ? new Error("invalid block range params") : null) });
+  const r = await discover(f.rpc, BASE, BASE + 4999, { maxBlockRange: 1000 });
+  assert.equal(r.coverage?.complete, false);
+  assert.equal(r.coverage?.completeThrough, BASE + 3999);
 });
 
 test("une seule direction en échec suffit à rendre la couverture PARTIAL (minimum des deux)", async () => {
@@ -243,46 +249,13 @@ test("concurrence bornée : jamais plus de chunkConcurrency segments par directi
   assert.ok(f.maxActive() <= 4, `au plus 2 par direction (vu ${f.maxActive()})`);
 });
 
-test("régression : sans pagination, un écart multiple de 10 000 blocs couvre aussi toBlock", async () => {
-  const f = fakeRpc({ events: [{ block: BASE + 20_000, token: TOKEN_NEW, dir: 1 }] });
-  const r = await discover(f.rpc, BASE, BASE + 20_000);
-  assertExactCover(f.calls, 1, BASE, BASE + 20_000);
-  assert.deepEqual(r.contracts, [TOKEN_NEW], "le bloc de tête n'est plus sauté");
+// Mesuré le 23/12/2026 : à cinq de front, le nœud d'Etherlink laisse expirer 29 demandes sur 126 ; à deux, aucune.
+test("concurrence par défaut : deux segments par direction en vol", async () => {
+  const f = fakeRpc({ maxSpan: 1000, delayMs: 5 });
+  await discover(f.rpc, BASE, BASE + 9999, { maxBlockRange: 1000 });
+  assert.equal(f.maxActive(), 4);
 });
 
-test("négatif : sans pagination, les grandes fenêtres gardent les segments de 10 000 blocs", async () => {
-  const f = fakeRpc({});
-  await discover(f.rpc, BASE, BASE + 19_999);
-  assert.equal(f.calls.length, 4);
-  assertExactCover(f.calls, 1, BASE, BASE + 19_999);
-});
-
-// ── Coexistence avec RPC.LOG_CHUNK_BLOCKS (taille de découpage par chaîne) ───
-
-test("coexistence : pagination + chunkBlocks plus petit, le plus petit des deux gagne", async () => {
-  const f = fakeRpc({ maxSpan: 1000 });
-  const r = await discover(f.rpc, BASE, BASE + 999, { maxBlockRange: 1000, chunkBlocks: 500 });
-  assert.equal(f.calls.length, 4, "2 segments de 500 par direction");
-  assertExactCover(f.calls, 1, BASE, BASE + 999);
-  assert.equal(r.coverage?.chunkSize, 500);
-  assert.equal(r.coverage?.complete, true);
-});
-
-test("coexistence : pagination + chunkBlocks plus grand, le nœud n'est jamais dépassé", async () => {
-  const f = fakeRpc({ maxSpan: 1000 });
-  const r = await discover(f.rpc, BASE, BASE + 4999, { maxBlockRange: 1000, chunkBlocks: 1_000_000 });
-  assert.equal(f.calls.length, 10, "5 segments de 1 000 par direction");
-  assertExactCover(f.calls, 2, BASE, BASE + 4999);
-  assert.equal(r.coverage?.complete, true);
-  assert.deepEqual(r.errors, []);
-});
-
-test("coexistence : sans pagination, chunkBlocks garde le comportement de master (un appel par direction)", async () => {
-  const f = fakeRpc({});
-  const r = await discover(f.rpc, BASE, BASE + 499_999, { chunkBlocks: 1_000_000 });
-  assert.equal(f.calls.length, 2);
-  assert.equal(r.coverage, undefined, "pas de couverture hors pagination");
-});
 
 // ── Curseur incrémental ──────────────────────────────────────────────────────
 
@@ -291,60 +264,66 @@ const cov = (over: Partial<NonNullable<Awaited<ReturnType<typeof discover>>["cov
   completeThrough: BASE + 4999, complete: true, pendingFrom: null, ...over,
 });
 
-test("curseur : chaîne non paginée, comportement inchangé (tête de fenêtre)", () => {
-  assert.equal(nextDiscoveryCursor({ paginated: false, currentBlock: BASE + 4999 }), BASE + 4999);
-  assert.equal(nextDiscoveryCursor({ paginated: false, currentBlock: 0 }), undefined);
+test("curseur : logs non parcourus (explorateur suffisant), tête de fenêtre ; tête inconnue, rien", () => {
+  assert.equal(nextDiscoveryCursor({ currentBlock: BASE + 4999 }), BASE + 4999);
+  assert.equal(nextDiscoveryCursor({ currentBlock: 0 }), undefined);
 });
 
 test("curseur : couverture complète, avance jusqu'à la marge de tête (blocs relus à la lecture suivante)", () => {
-  assert.equal(nextDiscoveryCursor({ paginated: true, currentBlock: BASE + 4999, coverage: cov({}) }), BASE + 4999 - LOG_HEAD_MARGIN_BLOCKS);
+  assert.equal(nextDiscoveryCursor({ currentBlock: BASE + 4999, coverage: cov({}) }), BASE + 4999 - LOG_HEAD_MARGIN_BLOCKS);
 });
 
 test("curseur : couverture PARTIAL, avance seulement jusqu'au dernier bloc couvert sans trou", () => {
-  assert.equal(nextDiscoveryCursor({ paginated: true, currentBlock: BASE + 4999,
+  assert.equal(nextDiscoveryCursor({ currentBlock: BASE + 4999,
     coverage: cov({ complete: false, completeThrough: BASE + 1999, pendingFrom: BASE + 2000 }) }), BASE + 1999);
 });
 
 test("négatif : rien de couvert, le curseur n'est pas écrit (l'ancien est conservé)", () => {
-  assert.equal(nextDiscoveryCursor({ paginated: true, currentBlock: BASE + 4999, cachedLastBlock: BASE - 10,
+  assert.equal(nextDiscoveryCursor({ currentBlock: BASE + 4999, cachedLastBlock: BASE - 10,
     coverage: cov({ complete: false, completeThrough: null, pendingFrom: BASE }) }), undefined);
 });
 
 test("négatif : le curseur ne recule jamais", () => {
-  assert.equal(nextDiscoveryCursor({ paginated: true, currentBlock: BASE + 4999, cachedLastBlock: BASE + 3000,
+  assert.equal(nextDiscoveryCursor({ currentBlock: BASE + 4999, cachedLastBlock: BASE + 3000,
     coverage: cov({ complete: false, completeThrough: BASE + 1999, pendingFrom: BASE + 2000 }) }), undefined);
 });
 
-test("curseur : chaîne paginée sans parcours de logs (explorateur suffisant), comportement inchangé", () => {
-  assert.equal(nextDiscoveryCursor({ paginated: true, currentBlock: BASE + 4999 }), BASE + 4999);
+test("reprise : juste après le curseur, même plus vieux que la fenêtre, jamais plus loin que la profondeur ni avant le bloc 0", () => {
+  assert.equal(resumeFromCursor("X", BASE, BASE + 100, 40_000), hex(BASE + 1));
+  assert.equal(resumeFromCursor("X", BASE, BASE + 39_999, 40_000), hex(BASE + 1));
+  assert.equal(resumeFromCursor("X", BASE, BASE + 40_000, 40_000), hex(BASE + 1));
+  assert.equal(resumeFromCursor("X", BASE, BASE + 40_001, 40_000), hex(BASE + 2));
+  assert.equal(resumeFromCursor("X", 5, 100, 40_000), hex(6));
 });
 
-// ── Configuration ciblée ─────────────────────────────────────────────────────
+// ── Configuration ───────────────────────────────────────────────────────────
 
 // Plus grande plage acceptée par un nœud de la chaîne, en blocs par appel (mesures des 09/11, 22/12 et 23/12/2026).
-const PAGINATED: Record<string, number> = {
-  ARBITRUM_NOVA: 2000, ASTAR: 1000, B2: 1000, CREDITCOIN: 2000, CYBER: 1000, ETHERLINK: 500, FVM: 2000,
-  ICB_NETWORK: 1000, IOTA_EVM: 1000, LIGHTLINK: 2000, MATCHAIN: 1000, MERLIN: 1000, OPENLEDGER: 1000,
-  SHIDO_NETWORK: 2000, SKALE: 2000, SONEIUM: 1000, STABLE: 1000, ZKLINKNOVA: 1000,
+const MEASURED: Record<string, number> = {
+  ARBITRUM_NOVA: 2000, ASTAR: 1000, B2: 1000, BASE: 5000, CITREA: 1000, CREDITCOIN: 2000, CRONOS: 2000,
+  CYBER: 1000, EDEN: 100_000, ETHERLINK: 500, FVM: 2000, HYPEREVM: 1000, ICB_NETWORK: 1000, IOTA_EVM: 1000,
+  KATANA: 20_000, LIGHTLINK: 2000, MATCHAIN: 1000, MERLIN: 1000, MONAD: 1000, MORPH: 5000, OPBNB: 50_000, OPENLEDGER: 1000,
+  PLAYNANCE_PLAYBLOCK: 50_000, POLYGON: 10_000, REYA: 50_000, SEI: 2000, SHIDO_NETWORK: 2000, SKALE: 2000, SOMNIA: 999,
+  SONEIUM: 1000, STABLE: 1000, ZKLINKNOVA: 1000,
 };
 
-test("hors nœuds réservés (log-endpoints.test.ts), seules les chaînes à limite mesurée sont paginées, chacune à sa limite", () => {
-  const paginated = chainList.filter((c) => !c.RPC?.LOG_ENDPOINTS && resolveLogPagination(c.key).paginate);
-  assert.deepEqual(Object.fromEntries(paginated.map((c) => [c.key, resolveLogPagination(c.key).chunkSize])), PAGINATED);
+test("chaque chaîne est découpée à la limite mesurée de ses nœuds, sinon en segments de 5 000 blocs", () => {
+  for (const [key, range] of Object.entries(MEASURED)) assert.equal(resolveLogPagination(key).chunkSize, range, key);
+  // Le nœud de Flare refusait plus de 30 blocs ; il en accepte 5 000 depuis.
+  for (const key of ["FLARE", "OPTIMISM", "SONIC", "NOT_A_CHAIN"]) assert.equal(resolveLogPagination(key).chunkSize, 5000, key);
 });
 
-test("coexistence : fenêtre des chaînes paginées (plancher MIN_LOG_SCAN_BLOCKS) tenue par le budget de segments", () => {
-  for (const key of Object.keys(PAGINATED)) {
-    const chain = getChain(key);
-    assert.ok(chain, key);
-    const window = effectiveLogScanWindow(chain as never, undefined);
-    const { chunkSize } = resolveLogPagination(key);
-    assert.ok(window <= LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION * chunkSize!, `${key} : ${window} blocs couverts en un scan`);
-  }
+test("profondeur d'une lecture : 40 segments, moins là où les nœuds ne suivent pas, plus sur Somnia", () => {
+  assert.deepEqual(resolveLogPagination("CITREA"), { chunkSize: 1000, maxBlocks: 40_000 });
+  assert.deepEqual(resolveLogPagination("MONAD"), { chunkSize: 1000, maxBlocks: 1000 });
+  assert.deepEqual(resolveLogPagination("BSC"), { chunkSize: 5000, maxBlocks: 9000 });
+  assert.deepEqual(resolveLogPagination("SOMNIA"), { chunkSize: 999, maxBlocks: 100_000 });
 });
 
-test("négatif : les autres chaînes, bornées ou non, ne changent pas de mode", () => {
-  for (const key of ["OPTIMISM", "BASE", "CITREA", "HYPEREVM", "MONAD", "MORPH", "SWAN", "NOT_A_CHAIN"]) {
-    assert.equal(resolveLogPagination(key).paginate, false, key);
+test("toute chaîne EVM : tailles entières et positives, et une lecture ordinaire tient dans la profondeur", () => {
+  for (const chain of chainList.filter((c) => c.vm === "EVM")) {
+    const { chunkSize, maxBlocks } = resolveLogPagination(chain.key);
+    assert.ok(Number.isSafeInteger(chunkSize) && chunkSize > 0 && Number.isSafeInteger(maxBlocks) && maxBlocks >= chunkSize, chain.key);
+    if (chain.key !== "MONAD") assert.ok(effectiveLogScanWindow(chain as never, undefined) <= maxBlocks, chain.key);
   }
 });

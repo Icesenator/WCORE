@@ -19,28 +19,22 @@ export interface TransferLogDiscoveryParams {
   rpc: EvmRpc;
   fromBlock?: string;
   toBlock?: string;
-  /** Blocks per eth_getLogs call (chain RPC.LOG_CHUNK_BLOCKS); invalid or absent = LOG_CHUNK_SIZE. */
-  chunkBlocks?: number;
-  /**
-   * Pagination bornée (chaînes `RPC.PAGINATE_LOGS`) : taille maximale d'un segment eth_getLogs.
-   * Absent : comportement historique (segments de chunkBlocks, sinon 10 000 blocs, au-delà de cette taille).
-   */
+  /** Taille maximale d'un segment eth_getLogs, en blocs. Absent : toute la plage en un appel. */
   maxBlockRange?: number;
-  /** Budget de segments par direction pour ce scan (pagination seulement). */
+  /** Budget de segments par direction pour ce scan. */
   maxChunksPerDirection?: number;
-  /** Segments en vol par direction (pagination seulement) ; défaut LOG_CHUNK_CONCURRENCY. */
+  /** Segments en vol par direction ; défaut LOG_CHUNK_CONCURRENCY. */
   chunkConcurrency?: number;
 }
 
 export interface TransferLogDiscoveryResult {
   contracts: string[];
   errors: string[];
-  /** Couverture vérifiable de la fenêtre, fournie seulement en mode paginé. */
+  /** Couverture vérifiable de la fenêtre, absente quand la tête de chaîne est inconnue. */
   coverage?: LogCoverage;
 }
 
-export const LOG_CHUNK_SIZE = 10_000;
-const LOG_CHUNK_CONCURRENCY = 5;
+const LOG_CHUNK_CONCURRENCY = 2;
 
 async function discoverLogsInRange(
   _dispatcher: RpcDispatcher,
@@ -86,26 +80,12 @@ export async function discoverTokensByTransferLogs(params: TransferLogDiscoveryP
 
   const fromNum = parseInt(String(fromBlock), 16);
   const toNum = parseInt(String(toBlock), 16);
+  // « latest » : la tête de chaîne est inconnue, un seul appel, sans découpage ni couverture.
   const numeric = !isNaN(fromNum) && !isNaN(toNum) && toNum >= fromNum;
-  // Taille de segment par chaîne (RPC.LOG_CHUNK_BLOCKS), sinon LOG_CHUNK_SIZE.
-  const baseChunkSize = typeof params.chunkBlocks === "number" && Number.isSafeInteger(params.chunkBlocks) && params.chunkBlocks > 0
-    ? params.chunkBlocks
-    : LOG_CHUNK_SIZE;
-  const paginate = numeric && typeof params.maxBlockRange === "number"
-    && Number.isInteger(params.maxBlockRange) && params.maxBlockRange > 0;
-  // Pagination bornée : jamais un segment plus large que ce que le nœud accepte.
-  const chunkSize = paginate ? Math.min(params.maxBlockRange!, baseChunkSize) : baseChunkSize;
-  // If block range is numeric and large, chunk it to avoid RPC rejection.
-  const shouldChunk = paginate || (numeric && toNum - fromNum >= chunkSize);
-  // Segments inclusifs et contigus : l'ancienne boucle `chunkFrom < toNum` sautait toBlock
-  // quand l'écart était un multiple exact de la taille de segment.
-  const plan = shouldChunk ? planLogChunks(fromNum, toNum, chunkSize) : [];
-  const budget = paginate
-    ? Math.max(1, Math.min(params.maxChunksPerDirection ?? LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION, plan.length))
-    : plan.length;
-  const concurrency = paginate
-    ? Math.max(1, Math.min(params.chunkConcurrency ?? LOG_CHUNK_CONCURRENCY, LOG_CHUNK_CONCURRENCY))
-    : LOG_CHUNK_CONCURRENCY;
+  const chunkSize = params.maxBlockRange ?? toNum - fromNum + 1;
+  const plan = numeric ? planLogChunks(fromNum, toNum, chunkSize) : [];
+  const budget = Math.max(1, Math.min(params.maxChunksPerDirection ?? LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION, plan.length));
+  const concurrency = Math.max(1, Math.min(params.chunkConcurrency ?? LOG_CHUNK_CONCURRENCY, LOG_CHUNK_CONCURRENCY));
 
   async function discoverForTopicIndex(topicIndex: 1 | 2): Promise<{ contracts: string[]; errors: string[]; ok: boolean[]; attempted: number }> {
     const topicFound = new Set<string>();
@@ -116,25 +96,27 @@ export async function discoverTokensByTransferLogs(params: TransferLogDiscoveryP
     const ok: boolean[] = [];
     let attempted = 0;
 
-    if (shouldChunk) {
-      const chunks = plan.slice(0, budget);
-      // Process chunks in parallel groups, oldest first, so the covered prefix stays contiguous.
-      for (let i = 0; i < chunks.length; i += concurrency) {
-        const group = chunks.slice(i, i + concurrency);
+    if (numeric) {
+      const newest = Math.min(budget, plan.length) - 1;
+      // The newest chunk first: a refusal on the way must not hide what was just received. Then parallel groups,
+      // oldest first, so the covered prefix stays contiguous.
+      const order = [newest, ...plan.keys()].slice(0, newest + 1);
+      for (let i = 0; i < order.length; i += concurrency) {
+        const group = order.slice(i, i + concurrency);
         attempted += group.length;
-        const results = await Promise.all(group.map(([from, to]) =>
-          discoverLogsInRange(params.dispatcher, params.endpoints, params.rpc, topics, toHex(from), toHex(to)),
+        const results = await Promise.all(group.map((index) =>
+          discoverLogsInRange(params.dispatcher, params.endpoints, params.rpc, topics, toHex(plan[index]![0]), toHex(plan[index]![1])),
         ));
         let groupFailed = false;
-        for (const result of results) {
+        results.forEach((result, j) => {
           topicErrors.push(...result.errors);
           for (const c of result.contracts) topicFound.add(c);
-          ok.push(result.ok);
-          if (!result.ok) groupFailed = true;
-        }
-        // Pagination : un groupe en échec arrête le parcours (pas de rafale contre un nœud
-        // en 400/429/502) ; la suite est reportée au scan suivant via le curseur.
-        if (paginate && groupFailed) break;
+          ok[group[j]!] = result.ok;
+          if (!result.ok && group[j] !== newest) groupFailed = true;
+        });
+        // Un groupe en échec arrête le parcours (pas de rafale contre un nœud en 400/429/502) ;
+        // la suite est reportée au scan suivant via le curseur.
+        if (groupFailed) break;
       }
     } else {
       attempted = 1;
@@ -154,7 +136,7 @@ export async function discoverTokensByTransferLogs(params: TransferLogDiscoveryP
     for (const c of result.contracts) found.add(c);
   }
 
-  if (!paginate) return { contracts: [...found], errors };
+  if (!numeric) return { contracts: [...found], errors };
 
   // Préfixe contigu réussi par direction, puis minimum des deux directions.
   const prefixEnd = (ok: boolean[]): number | null => {

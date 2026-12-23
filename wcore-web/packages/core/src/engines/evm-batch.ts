@@ -14,10 +14,9 @@ import {
   getDiscoveryCacheKey,
   getKnownTokensForChain,
   hasExplorerDiscovery,
-  LOG_CHUNK_SIZE,
 } from "../tokens/index.js";
 import type { DiscoveredToken, TokenDiscovery } from "../tokens/index.js";
-import { LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION, nextDiscoveryCursor, resolveLogPagination, type LogCoverage } from "../tokens/log-pagination.js";
+import { nextDiscoveryCursor, resolveLogPagination, resumeFromCursor, type LogCoverage } from "../tokens/log-pagination.js";
 import { getCompoundV3Tokens } from "../defi/index.js";
 import {
   type IntraScanCache,
@@ -142,15 +141,12 @@ export async function getEvmWalletsAssets(
     }
   }
 
-  // Compute log range respecting chain's MAX_LOG_RANGE (e.g. BASE=2000 blocks).
+  // Usual log window, within what one reading may search on this chain (resolveLogPagination).
   // Called once per chain ÔÇö the block number is cached for 30s across wallets.
   const logBlockWindow = effectiveLogScanWindow(chain, opts.logBlockRange);
-  const chainMaxLogRange = typeof chain.RPC?.MAX_LOG_RANGE === "number" ? chain.RPC.MAX_LOG_RANGE : undefined;
-  // Pagination bornée (RPC.PAGINATE_LOGS) : fenêtre complète conservée, découpée à la découverte.
-  const logPagination = resolveLogPagination(key);
+  const { chunkSize, maxBlocks } = resolveLogPagination(key);
   const logRangeErrors: string[] = [];
-  const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, logRangeErrors, key,
-    logPagination.paginate ? logPagination.chunkSize! * LOG_PAGINATION_MAX_CHUNKS_PER_DIRECTION : chainMaxLogRange);
+  const logRange = await getRecentLogRange(dispatcher, rpc, effectiveEndpoints, logBlockWindow, logRangeErrors, key, maxBlocks);
   const currentBlock = parseInt(logRange.toBlock, 16) || 0;
   const pricingErrors: string[] = [];
   const walletErrors: Map<string, string[]> = new Map();
@@ -208,30 +204,22 @@ export async function getEvmWalletsAssets(
       }
       const hasCachedDiscovery = Array.isArray(cachedTokens);
 
-      // Narrow log range to the unseen delta when a valid cursor exists
-      let fromBlock = logRange.fromBlock;
-      if (cachedBlock != null && hasCachedDiscovery && currentBlock > cachedBlock) {
-        if (logPagination.paginate || chainMaxLogRange !== undefined) {
-          // Les nœuds bornent la plage : le curseur ne peut que resserrer la fenêtre, jamais l'élargir.
-          const windowFrom = parseInt(logRange.fromBlock, 16);
-          if (Number.isFinite(windowFrom) && cachedBlock + 1 > windowFrom) fromBlock = `0x${(cachedBlock + 1).toString(16)}`;
-        } else {
-          fromBlock = `0x${(cachedBlock + 1).toString(16)}`;
-        }
-      }
+      // Search the unseen delta, no more and no less, when a valid cursor exists
+      const fromBlock = cachedBlock != null && hasCachedDiscovery && currentBlock > cachedBlock
+        ? resumeFromCursor(key, cachedBlock, currentBlock, maxBlocks)
+        : logRange.fromBlock;
       let logCoverage: LogCoverage | undefined;
-      let logSearchFailed = false;
 
       // Fire-and-forget: write discovery cache + cursor in background.
       // Only when NOT using tokenDiscovery (aligned with single-wallet path guard).
       const writeDiscoveryCache = (finalTokens: DiscoveredToken[], discoveryFailed = false) => {
         if (opts.cache && discoveryCacheKey && !opts.tokenDiscovery) {
           opts.cache.set(discoveryCacheKey, finalTokens, DISCOVERY_CACHE_TTL_MS).catch(() => {});
-          // Chaîne paginée : jamais au-delà du dernier bloc couvert sans trou. Sur toute chaîne, rien après un
-          // échec : la lecture suivante reprend les blocs que personne n'a parcourus.
-          const nextCursor = discoveryFailed || (logSearchFailed && !logPagination.paginate)
+          // Jamais au-delà du dernier bloc couvert sans trou, rien après un échec : la lecture suivante reprend
+          // les blocs que personne n'a parcourus.
+          const nextCursor = discoveryFailed
             ? undefined
-            : nextDiscoveryCursor({ paginated: logPagination.paginate, currentBlock, cachedLastBlock: cachedBlock, coverage: logCoverage });
+            : nextDiscoveryCursor({ currentBlock, cachedLastBlock: cachedBlock, coverage: logCoverage });
           if (nextCursor !== undefined) {
             opts.cache.set(`${discoveryCacheKey}:block`, nextCursor, DISCOVERY_CACHE_TTL_MS).catch(() => {});
           }
@@ -253,13 +241,10 @@ export async function getEvmWalletsAssets(
                   rpc,
                   fromBlock,
                   toBlock: logRange.toBlock,
-                  // An old cursor widens the range: read it in pieces of the usual window, which the nodes
-                  // accept. Several refuse 10,000 blocks, and a failed search now leaves the cursor behind.
-                  chunkBlocks: (chain.RPC?.LOG_CHUNK_BLOCKS as number | undefined) ?? Math.min(logBlockWindow, LOG_CHUNK_SIZE),
-                  ...(logPagination.paginate ? { maxBlockRange: logPagination.chunkSize } : {}),
+                  maxBlockRange: chunkSize,
+                  maxChunksPerDirection: Math.ceil(maxBlocks / chunkSize),
                 });
                 logCoverage = logs.coverage;
-                logSearchFailed = logs.errors.length > 0;
                 return logs;
               },
               explorerDiscovery: () => discoverTokensFromExplorer(addr, key, undefined, opts.cache),

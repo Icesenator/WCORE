@@ -53,11 +53,14 @@ export async function discoverTokensForWallet(
 
   const tokens = await getKnownTokensForChain(chainKey);
   const seen = new Set(tokens.map((token) => token.contract.toLowerCase()));
-  let explorerAdded = 0;
   let explorerHadErrors = false;
 
-  if (context.explorerDiscovery) {
-    const explorer = await context.explorerDiscovery();
+  // Un explorateur auquel on ne se fie pas seul complète la recherche dans les blocs : les deux partent ensemble.
+  const [explorer, earlyLogs] = await Promise.all([
+    context.explorerDiscovery?.(),
+    context.trustExplorerWhenClean ? undefined : context.logDiscovery?.(),
+  ]);
+  if (explorer) {
     explorerHadErrors = explorer.errors.length > 0;
     context.errors?.push(...explorer.errors);
     for (const token of explorer.tokens) {
@@ -65,19 +68,10 @@ export async function discoverTokensForWallet(
       if (seen.has(key)) continue;
       tokens.push(token);
       seen.add(key);
-      explorerAdded++;
     }
   }
 
-  // Si l'explorer a trouvé des tokens → on skip eth_getLogs pour ne pas gaspiller de RPC calls.
-  if (explorerAdded > 0) {
-    if (cache && cacheKey) {
-      try { await cache.set(cacheKey, tokens, DISCOVERY_CACHE_TTL_MS); } catch { /* noop */ }
-    }
-    return tokens;
-  }
-
-  // Si trustExplorerWhenClean et l'explorer a répondu sans erreur → on trust la réponse vide.
+  // Si trustExplorerWhenClean et l'explorer a répondu sans erreur → sa réponse suffit, pleine ou vide : pas d'eth_getLogs.
   if (context.trustExplorerWhenClean && !explorerHadErrors) {
     if (cache && cacheKey) {
       try { await cache.set(cacheKey, tokens, DISCOVERY_CACHE_TTL_MS); } catch { /* noop */ }
@@ -92,7 +86,7 @@ export async function discoverTokensForWallet(
     return tokens;
   }
 
-  const logs = await context.logDiscovery();
+  const logs = earlyLogs ?? await context.logDiscovery();
   context.errors?.push(...logs.errors);
 
   if (!context.metadata) {

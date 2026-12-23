@@ -1,7 +1,7 @@
 // Run: node --import tsx --test packages/core/src/tokens/explorer-discovery.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { discoverTokensFromExplorer, resetBlockscoutExplorerStateForTests } from "./explorer-discovery.js";
+import { discoverTokensFromExplorer, hasExplorerDiscovery, resetBlockscoutExplorerStateForTests } from "./explorer-discovery.js";
 
 const OLD_ENV = { ...process.env };
 
@@ -209,4 +209,62 @@ test("discoverTokensFromExplorer filters spam tokens", async () => {
 
   assert.equal(result.tokens.length, 1);
   assert.equal(result.tokens[0]!.symbol, "REALTOKEN-S-1234567890-Example");
+});
+
+// 2026-12-23 : quatorze chaînes ont leur propre explorateur Blockscout, sans clé. Il complète la recherche dans
+// les blocs récents, il ne la remplace jamais.
+const HOLDER = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+const answer = (body: unknown, status = 200) => (async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status })) as typeof fetch;
+
+test("explorateur tenu par la chaîne : interrogé sans clé ni numéro de chaîne, seuls les jetons ERC-20 lisibles sont gardés", async () => {
+  delete process.env.BLOCKSCOUT_API_KEY;
+  const urls: string[] = [];
+  const listed = [["ERC-20", "18"], ["ERC-20", "0"], ["ERC-20", ""], ["ERC-20", null], ["ERC-721", ""], ["ERC-1155", "0"], ["ERC-404", "18"], [undefined, "18"]];
+  const fetchImpl = (async (url: string) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({ status: "1", message: "OK", result: listed.map(([type, decimals], i) => ({ contractAddress: `0x${String(i + 1).repeat(40)}`, symbol: `TK${i}`, name: `Token ${i}`, decimals, type })) }), { status: 200 });
+  }) as typeof fetch;
+
+  const { tokens, errors } = await discoverTokensFromExplorer(HOLDER, "FLARE", fetchImpl);
+
+  assert.equal(urls[0], `https://flare-explorer.flare.network/api?module=account&action=tokenlist&address=${HOLDER.toLowerCase()}`);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(tokens.map((token) => [token.symbol, token.decimals]), [["TK0", 18], ["TK1", 0]]);
+});
+
+test("explorateur tenu par la chaîne : une adresse sans jeton n'est pas une panne", async () => {
+  const result = await discoverTokensFromExplorer(HOLDER, "METIS", answer({ status: "0", message: "No tokens found", result: [] }));
+  assert.deepEqual(result, { tokens: [], errors: [] });
+});
+
+test("Pro API : « aucun jeton » reste signalé, pour que la recherche dans les blocs suive", async () => {
+  process.env.BLOCKSCOUT_API_KEY = "test-key";
+  const result = await discoverTokensFromExplorer(HOLDER, "ETHEREUM", answer({ status: "0", message: "No tokens found", result: [] }));
+  assert.deepEqual(result, { tokens: [], errors: ["explorer API No tokens found for ETHEREUM"] });
+});
+
+test("une réponse illisible de l'explorateur est une panne, jamais une adresse vide", async () => {
+  process.env.BLOCKSCOUT_API_KEY = "test-key";
+  for (const chain of ["METIS", "ETHEREUM"]) {
+    for (const [name, body, status] of [["objet vide", {}, 200], ["sans liste", { status: "1", message: "OK" }, 200], ["liste absente", { status: "1", result: "x" }, 200], ["pas du JSON", "<html>", 200], ["refus", { status: "0", message: "NOTOK", result: null }, 200], ["500", "x", 500]] as const) {
+      resetBlockscoutExplorerStateForTests();
+      const { tokens, errors } = await discoverTokensFromExplorer(HOLDER, chain, answer(body, status));
+      assert.deepEqual(tokens, [], `${chain} ${name}`);
+      assert.equal(errors.length, 1, `${chain} ${name} : ${errors.join(" | ")}`);
+    }
+  }
+});
+
+test("explorateur tenu par la chaîne : un refus met cette chaîne en pause, pas les autres", async () => {
+  await discoverTokensFromExplorer(HOLDER, "METIS", answer("rate limited", 429));
+  const paused = await discoverTokensFromExplorer(HOLDER, "METIS", answer({ status: "0", message: "No tokens found", result: [] }));
+  assert.deepEqual(paused.errors, ["explorer cooldown active for METIS"]);
+  const other = await discoverTokensFromExplorer(HOLDER, "FLARE", answer({ status: "0", message: "No tokens found", result: [] }));
+  assert.deepEqual(other.errors, []);
+});
+
+test("explorateur tenu par la chaîne : coupé par le même réglage, et jamais cru seul", async () => {
+  process.env.BLOCKSCOUT_DISABLE = "1";
+  assert.deepEqual((await discoverTokensFromExplorer(HOLDER, "FLARE", answer({}))).errors, ["explorer disabled for FLARE"]);
+  assert.deepEqual([hasExplorerDiscovery("FLARE"), hasExplorerDiscovery("ETHEREUM")], [false, true]);
 });

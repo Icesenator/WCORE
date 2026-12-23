@@ -68,12 +68,36 @@ const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
 
 const BLOCKSCOUT_PRO_URL = "https://api.blockscout.com/v2/api";
 
+// Explorateurs Blockscout tenus par les chaînes elles-mêmes, sans clé, absents de la Pro API. Chacun a répondu le
+// 2026-12-23 à une adresse active et à une adresse vide. Ils voient les jetons reçus il y a longtemps, hors de portée de
+// la recherche dans les blocs récents, mais peuvent être en retard : ils la complètent sans la remplacer
+// (hasExplorerDiscovery reste faux pour eux).
+// Volontairement absents : Merlin, dont l'explorateur refuse au bout de trois demandes (429), puis ses nœuds aussi ; Shido,
+// Somnia et Vana, sans Multicall3 : chaque jeton de plus coûte une demande, et les nœuds de Shido ne suivent plus.
+const HOSTED_BLOCKSCOUT_HOSTS: Record<string, string> = {
+  AURORA: "explorer.aurora.dev",
+  B2: "backend-blockscout.bsquared.network",
+  CYBER: "cyberscan.co",
+  FLARE: "flare-explorer.flare.network",
+  HEMI: "explorer.hemi.xyz",
+  LENS: "explorer.lens.xyz",
+  METIS: "andromeda-explorer.metis.io",
+  MEZO: "api.explorer.mezo.org",
+  MOCA: "scan.mocachain.org",
+  MORPH: "explorer-api.morph.network",
+  OPENLEDGER: "scan.openledger.xyz",
+  ROLLUX: "explorer.rollux.com",
+  SKALE: "elated-tan-skat.explorer.mainnet.skalenodes.com",
+  XRPLEVM: "explorer.xrplevm.org",
+};
+
 const blockscoutCooldownUntil = new Map<string, number>();
 
 export function resetBlockscoutExplorerStateForTests(): void {
   blockscoutCooldownUntil.clear();
 }
 
+/** Vrai si la réponse de l'explorateur suffit, sans recherche dans les blocs : Pro API seulement. */
 export function hasExplorerDiscovery(chainKey: string): boolean {
   return Boolean(BLOCKSCOUT_CHAIN_IDS[chainKey.toUpperCase()]);
 }
@@ -84,16 +108,17 @@ export async function discoverTokensFromExplorer(
   fetchImpl: typeof fetch = fetch,
   cache?: CacheStore,
 ): Promise<ExplorerTokenResult> {
-  const chainId = BLOCKSCOUT_CHAIN_IDS[chainKey.toUpperCase()];
-  if (!chainId) return { tokens: [], errors: [] };
-
   const normalizedChain = chainKey.toUpperCase();
+  const chainId = BLOCKSCOUT_CHAIN_IDS[normalizedChain];
+  const hostedHost = chainId ? undefined : HOSTED_BLOCKSCOUT_HOSTS[normalizedChain];
+  if (!chainId && !hostedHost) return { tokens: [], errors: [] };
+
   if (getEnv("BLOCKSCOUT_DISABLE") === "1") {
     return { tokens: [], errors: [`explorer disabled for ${normalizedChain}`] };
   }
 
   const apiKey = getEnv("BLOCKSCOUT_API_KEY");
-  if (!apiKey) return { tokens: [], errors: [`no BLOCKSCOUT_API_KEY for ${normalizedChain}`] };
+  if (!apiKey && !hostedHost) return { tokens: [], errors: [`no BLOCKSCOUT_API_KEY for ${normalizedChain}`] };
 
   const cooldownUntil = blockscoutCooldownUntil.get(normalizedChain) ?? 0;
   if (cooldownUntil > Date.now()) {
@@ -106,8 +131,9 @@ export async function discoverTokensFromExplorer(
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const url = `${BLOCKSCOUT_PRO_URL}?module=account&action=tokenlist&address=${address.toLowerCase()}&chain_id=${chainId}&apikey=${apiKey}`;
-    console.log(`[Blockscout] Calling ${normalizedChain} (chain_id=${chainId})`);
+    const query = `module=account&action=tokenlist&address=${address.toLowerCase()}`;
+    const url = hostedHost ? `https://${hostedHost}/api?${query}` : `${BLOCKSCOUT_PRO_URL}?${query}&chain_id=${chainId}&apikey=${apiKey}`;
+    console.log(`[Blockscout] Calling ${normalizedChain} (${hostedHost ?? `chain_id=${chainId}`})`);
     const res = await fetchImpl(url, { headers: { accept: "application/json" }, signal: controller.signal });
     console.log(`[Blockscout] ${normalizedChain} response: ${res.status}`);
     if (!res.ok) {
@@ -130,15 +156,16 @@ export async function discoverTokensFromExplorer(
       }>;
     };
 
-    if (data.status !== "1" || !data.result) {
-      const msg = data.message || "unknown";
-      if (msg === "NOTOK" || data.status === "0") {
-        errors.push(`explorer API ${msg} for ${normalizedChain}`);
-        return { tokens: [], errors };
-      }
+    // Une réponse sans liste n'est jamais une adresse vide : la lecture passerait pour complète. Blockscout dit « No tokens
+    // found » (status "0") quand il n'y a rien. Pour la Pro API, dont la réponse propre dispense de chercher dans les blocs,
+    // ce message reste signalé : la recherche suit alors (fiabilité mesurée par [explorer-check], evm-scan.ts).
+    const noTokens = hostedHost !== undefined && data.status === "0" && data.message === "No tokens found";
+    if (!noTokens && (data.status !== "1" || !Array.isArray(data.result))) {
+      errors.push(`explorer API ${data.message || "unreadable answer"} for ${normalizedChain}`);
+      return { tokens: [], errors };
     }
 
-    const result = data.result ?? [];
+    const result = noTokens ? [] : data.result!;
     const maxTokenlist = getPositiveEnvNumber("BLOCKSCOUT_MAX_TOKENLIST", 500);
     if (result.length > maxTokenlist) {
       errors.push(`explorer tokenlist too large for ${normalizedChain}: ${result.length}`);
@@ -149,7 +176,10 @@ export async function discoverTokensFromExplorer(
     for (const item of result) {
       const contract = (item.contractAddress ?? "").toLowerCase();
       if (!contract || !/^0x[0-9a-f]{40}$/.test(contract)) continue;
-      const decimals = Number(item.tokenDecimal ?? item.decimals ?? 18);
+      const listedDecimals = item.tokenDecimal ?? item.decimals;
+      // Sans clé ni type certain, seuls les ERC-20 aux décimales connues : 18 par défaut fausserait le solde d'un facteur énorme.
+      if (hostedHost && (item.type !== "ERC-20" || !/^\d+$/.test(String(listedDecimals ?? "")))) continue;
+      const decimals = Number(listedDecimals ?? 18);
       const symbol = String(item.tokenSymbol ?? item.symbol ?? "");
       const name = String(item.tokenName ?? item.name ?? "");
       if (!symbol || symbol.length < 2) { console.log(`[Blockscout] Skip ${normalizedChain}: empty symbol for ${contract}`); continue; }

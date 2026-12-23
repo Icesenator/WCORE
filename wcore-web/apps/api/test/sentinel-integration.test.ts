@@ -225,14 +225,21 @@ describe("Chain Sentinel — PostgreSQL + Redis reels", () => {
 
   test("planificateur reel : passes periodiques sans session ni navigateur", async () => {
     fetchCalls = []; fetchMode = "ok";
-    const sched = startSentinelScheduler({ store: ctx.store, fetchText, intervalMs: 400, watchSources: [] }, { warn: () => {} }, 20);
-    await new Promise((r) => setTimeout(r, 1500));
-    sched.stop();
     const perPass = VERIFIED_LIFECYCLE_REGISTRY.flatMap((rec) => Object.values(rec.sources).filter((s) => s.official)).length;
-    assert.ok(fetchCalls.length >= perPass * 3, `au moins 3 passes (${fetchCalls.length / perPass})`);
-    const n = fetchCalls.length;
-    await new Promise((r) => setTimeout(r, 600));
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // La duree d'une passe depend de la machine : on attend un etat (30 s au plus), jamais un temps fixe.
+    const until = async (done: () => boolean | Promise<boolean>) => { for (let i = 0; i < 300 && !(await done()); i++) await pause(100); };
+    const sched = startSentinelScheduler({ store: ctx.store, fetchText, intervalMs: 400, watchSources: [] }, { warn: () => {} }, 20);
+    await until(() => fetchCalls.length >= perPass * 3);
+    sched.stop();
+    const atStop = fetchCalls.length;
+    assert.ok(atStop >= perPass * 3, `au moins 3 passes (${atStop / perPass})`);
+    // La passe deja partie se termine (verrou rendu, plus aucune lecture) ; aucune autre ne suit.
+    let n = -1;
+    await until(async () => { const still = n === fetchCalls.length && !(await ctx.store.get(SENTINEL_KEYS.lock)); n = fetchCalls.length; return still; });
+    await pause(1200);
     assert.equal(fetchCalls.length, n, "arret effectif");
+    assert.ok(n - atStop <= perPass, "au plus la passe deja partie");
   });
 
   test("source modifiee : proposition dedupliquee, registre inchange sans validation admin", async () => {

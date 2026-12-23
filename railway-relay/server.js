@@ -295,9 +295,9 @@ function normalizeCoinbasePrivateKeyPem(value) {
     pem = pem.slice(1, -1).trim();
   }
   pem = pem.replace(/\\n/g, "\n").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const singleLine = pem.match(/^(-----BEGIN [^-]+-----)\s+([A-Za-z0-9+/=\s]+?)\s+(-----END [^-]+-----)$/);
-  if (singleLine && !pem.includes("\n")) {
-    const body = singleLine[2].replace(/\s+/g, "");
+  const singleLine = pem.includes("\n") ? null : pem.replace(/\s+/g, " ").match(/^(-----BEGIN [^-]+-----) ([A-Za-z0-9+/= ]+) (-----END [^-]+-----)$/);
+  if (singleLine) {
+    const body = singleLine[2].replace(/ /g, "");
     const chunks = body.match(/.{1,64}/g) || [];
     pem = [singleLine[1]].concat(chunks, [singleLine[3]]).join("\n");
   }

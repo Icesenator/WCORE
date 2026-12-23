@@ -20,6 +20,10 @@ function assets(overrides: Partial<WalletAssets>): WalletAssets {
 describe("scan result cache policy", () => {
   test("uses a semantic scan-result cache namespace", () => {
     assert.equal(getScanResultCacheKey("0xABC", "GNOSIS"), "scan:result:0xabc:gnosis");
+    // Base58 and base64url tell upper from lower case: two spellings are two wallets.
+    for (const [address, chain] of [["AxU68jEGjXMj3YGRPSPVXg4qpYmUWhoBUfsbuhrFyDe4", "SOLANA"], ["EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c", "TON"]] as const) {
+      assert.equal(getScanResultCacheKey(address, chain), `scan:result:${address}:${chain.toLowerCase()}`);
+    }
   });
 
   test("keeps engine fallback cache when forceRefresh is not requested", () => {

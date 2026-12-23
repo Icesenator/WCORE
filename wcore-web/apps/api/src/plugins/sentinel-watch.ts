@@ -60,28 +60,82 @@ const DOWN_SAID = `(?:is|are|has|will)${SEP}(?:be(?:en)?${SEP})?(?:\\w+${SEP})?$
 const STRICT_KEYWORDS = new RegExp(
   `\\b(${STOP}|${BRIDGE}|${DOWN_SAID}|will${SEP}be${SEP}(?:deprecated|retired|decommissioned)|(?:${NET})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${END})|(?:${END})\\b(?:[^.\\n]|\\.(?=\\d)){0,80}\\b(?:${NET}))\\b`, "gi");
 
+/** Position du prochain motif, relue seulement quand la lecture l'a depassee : le texte n'est parcouru qu'une fois. */
+function nextOf(text: string, pattern: RegExp): (from: number) => number {
+  const re = new RegExp(pattern.source, pattern.flags.replace("g", "") + "g");
+  let at = -1;
+  return (from) => {
+    if (at < from && at !== Infinity) { re.lastIndex = from; at = re.exec(text)?.index ?? Infinity; }
+    return at;
+  };
+}
+
+/**
+ * Remplace chaque passage qui commence par `open` ; `endOf` donne sa fin, `null` s'il ne se ferme pas (il reste tel quel).
+ * Meme resultat qu'une expression « ouverture, contenu, fermeture », en un seul parcours quelle que soit la page.
+ */
+function replaceSpans(text: string, open: RegExp, endOf: (m: RegExpExecArray, from: number) => number | null, by: (from: number, end: number) => string): string {
+  let out = "", done = 0;
+  for (let m = open.exec(text); m; m = open.exec(text)) {
+    const end = endOf(m, open.lastIndex);
+    if (end === null) continue;
+    out += text.slice(done, m.index) + by(open.lastIndex, end);
+    done = open.lastIndex = end;
+  }
+  return out + text.slice(done);
+}
+
+const endAfter = (at: number, length: number): number | null => at === Infinity ? null : at + length;
+
+/** Retire les elements `names` avec leur contenu, sauf un gabarit declaratif (`shadowroot`), que le navigateur affiche. */
+function dropElements(text: string, names: string, firstOnly = false): string {
+  const closers = new Map<string, (from: number) => number>();
+  const tagEnd = nextOf(text, />/), shadow = nextOf(text, /\bshadowroot/i);
+  let dropped = false;
+  return replaceSpans(text, new RegExp(`<(${names})\\b`, "gi"), (m, from) => {
+    const name = m[1]!.toLowerCase();
+    if (firstOnly && dropped) return null;
+    if (name === "template" && shadow(from) < tagEnd(from)) return null;
+    if (!closers.has(name)) closers.set(name, nextOf(text, new RegExp(`</${name}>`, "i")));
+    const end = endAfter(closers.get(name)!(from), name.length + 3);
+    dropped ||= end !== null;
+    return end;
+  }, () => " ");
+}
+
+function replaceTags(text: string, open: RegExp, by: string): string {
+  const tagEnd = nextOf(text, />/);
+  return replaceSpans(text, open, (_m, from) => endAfter(tagEnd(from), 1), () => by);
+}
+
 // Contenu HTML echappe d'un flux : seules les balises (&lt;p&gt;...) sont decodees ; un « &lt; » de texte brut
 // (« versions < 2.0 ») reste echappe, pour ne pas etre pris pour le debut d'une balise.
-const unescapeFeed = (s: string) => s
-  .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
-  .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&")
-  .replace(/&lt;(\/?[a-zA-Z][^<>]*?)&gt;/g, "<$1>");
+function unescapeFeed(s: string): string {
+  const cdataEnd = nextOf(s, /\]\]>/);
+  const text = replaceSpans(s, /<!\[CDATA\[/g, (_m, from) => endAfter(cdataEnd(from), 3), (from, end) => s.slice(from, end - 3))
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&");
+  const tagEnd = nextOf(text, /&gt;/), bracket = nextOf(text, /[<>]/);
+  return replaceSpans(text, /&lt;(?=\/?[a-zA-Z])/g, (_m, from) => {
+    const at = tagEnd(from);
+    return bracket(from) < at ? null : endAfter(at, 4);
+  }, (from, end) => `<${text.slice(from, end - 4)}>`);
+}
 
 /** Texte lisible d'une page : sans commentaire, script, style, gabarit inerte (<template>) ni balises, espaces normalises. Un flux Atom/RSS a son contenu HTML echappe : il est d'abord decode. */
 export function visibleText(html: string): string {
   const src = html.slice(0, MAX_TEXT);
-  return (/<(?:feed|rss)\b/i.test(src.slice(0, 2000)) ? unescapeFeed(src) : src)
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|template(?![^>]*\bshadowroot))\b[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<\/?(?:p|div|article|section|li|ul|ol|h[1-6]|tr|td|th|br|a|nav|header|footer|time|span)\b[^>]*>/gi, " | ")
-    .replace(/<[^>]*>/g, " ")
+  const raw = /<(?:feed|rss)\b/i.test(src.slice(0, 2000)) ? unescapeFeed(src) : src;
+  const commentEnd = nextOf(raw, /-->/);
+  const shown = dropElements(replaceSpans(raw, /<!--/g, (_m, from) => endAfter(commentEnd(from), 3), () => " "), "script|style|noscript|template");
+  const blocks = replaceTags(shown, /<\/?(?:p|div|article|section|li|ul|ol|h[1-6]|tr|td|th|br|a|nav|header|footer|time|span)\b/gi, " | ");
+  return replaceTags(blocks, /</g, " ")
     .replace(/&nbsp;|&#160;/g, " ")
     .replace(/[ \t\r\n]+/g, " ")
     .trim();
 }
 
 /** Page dont le corps ne porte aucun texte (au plus un titre) : JavaScript la dessine, la veille n'en lit rien. La compter comme lue serait un faux succes. */
-export const hasNoText = (html: string): boolean => !/[^|\s]/.test(visibleText(html.replace(/<head\b[\s\S]*?<\/head>/i, " ")));
+export const hasNoText = (html: string): boolean => !/[^|\s]/.test(visibleText(dropElements(html, "head", true)));
 
 /** Passages (mot cle + contexte d'affichage) et leur empreinte stable. */
 export function keywordSnippets(text: string, strict = false): Array<{ hash: string; snippet: string }> {

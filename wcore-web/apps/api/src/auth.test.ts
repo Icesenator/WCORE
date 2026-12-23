@@ -271,6 +271,26 @@ describe("auth nonce/login flow", () => {
     }
   });
 
+  test("a first sign-in succeeds whatever referral codes the other accounts hold", async () => {
+    const account = privateKeyToAccount(`0x${"5a".repeat(32)}`);
+    const address = account.address.toLowerCase();
+    const other = "0x3700000000000000000000000000000000000003";
+    await prisma.user.deleteMany({ where: { OR: [{ address: { in: [address, other] } }, { referralCode: address.slice(2, 10) }] } });
+    await prisma.user.create({ data: { address: other, referralCode: address.slice(2, 10) } });
+    try {
+      const { message } = JSON.parse((await app.inject({ method: "GET", url: `/api/auth/nonce?address=${address}&chainId=1` })).payload) as { message: string };
+      const res = await app.inject({ method: "POST", url: "/api/auth/login", payload: { message, signature: await account.signMessage({ message }), address } });
+      const body = JSON.parse(res.payload) as { error?: string; user?: { address?: string } };
+      assert.equal(body.error, undefined);
+      assert.equal(body.user?.address, address);
+      const created = await prisma.user.findUnique({ where: { address } });
+      assert.match(created?.referralCode ?? "", /^[0-9a-f]{8}$/);
+      assert.notEqual(created?.referralCode, address.slice(2, 10));
+    } finally {
+      await prisma.user.deleteMany({ where: { address: { in: [address, other] } } });
+    }
+  });
+
   test("two simultaneous sign-ins with the same nonce: only one succeeds", async () => {
     const url = `/api/auth/nonce?address=${TEST_ACCOUNT.address}&chainId=1`;
     const { message } = JSON.parse((await app.inject({ method: "GET", url })).payload) as { message: string };

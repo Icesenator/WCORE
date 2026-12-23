@@ -58,7 +58,7 @@ export interface ScannedWallet {
 }
 
 // Une adresse EVM ne depend pas de la casse ; les autres formats (base58, bech32) restent tels quels.
-function walletIdentity(address: string): string {
+export function walletIdentity(address: string): string {
   return /^0x[0-9a-f]+$/i.test(address) ? address.toLowerCase() : address;
 }
 

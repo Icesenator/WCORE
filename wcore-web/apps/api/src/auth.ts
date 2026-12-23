@@ -179,6 +179,18 @@ export function profileView(user: Record<string, unknown> & { address: string },
   };
 }
 
+/** Creates the account with a random referral code. A code already taken is drawn again, and never prevents the sign-in. */
+async function signInUser<T>(upsert: (referralCode: string | null) => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await upsert(randomBytes(4).toString("hex"));
+    } catch (error) {
+      if ((error as { code?: string }).code !== "P2002") throw error;
+    }
+  }
+  return upsert(null);
+}
+
 /** The nonce a sign-in or link message carries on its own "Nonce:" line (32 hex characters). */
 export function messageNonceOf(message: string): string | null {
   return /^Nonce: ([0-9a-f]{32})\r?$/m.exec(message)?.[1] ?? null;
@@ -351,7 +363,7 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
       // Check for referral code (passed as query param during signup)
       const referralCode = body.ref?.trim()?.toLowerCase();
       
-      const user = await prisma.user.upsert({
+      const user = await signInUser((ownReferralCode) => prisma.user.upsert({
         where: { address: normalizedAddress },
         update: { 
           lastLoginAt: new Date(), 
@@ -361,9 +373,9 @@ export async function authPlugin(app: FastifyInstance, prisma: PrismaClient, cac
           address: normalizedAddress, 
           lastLoginAt: new Date(), 
           ...(isPlatformOwner ? { plan: "admin" } : {}),
-          referralCode: normalizedAddress.substring(2, 10), // short code from address
+          referralCode: ownReferralCode,
         },
-      });
+      }));
 
       // Handle referral: auto-assign platform owner if no referral code or referrer not found
       if (!user.referredById) {

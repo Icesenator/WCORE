@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryCacheStore, type CacheStore } from "@wcore/core";
-import { consumeScanBudget, DEEP_SCAN_COST_FACTOR, scanRequestCost } from "./server-helpers.js";
+import { chargeScanWork, consumeScanBudget, SCAN_HISTORY_DAILY_ITEMS, SCAN_IP_LIMIT_FACTOR, scanHistoryHasRoom, DEEP_SCAN_COST_FACTOR, scanRequestCost } from "./server-helpers.js";
 
 test("scanRequestCost counts chain-checks, not requests", () => {
   assert.equal(scanRequestCost(1), 1);
@@ -58,4 +58,28 @@ test("consumeScanBudget fails closed when atomic consume is unavailable or error
   assert.equal(await consumeScanBudget({} as CacheStore, "k", 1, 10), false);
   const failing = { consume: async () => { throw new Error("cache down"); } } as unknown as CacheStore;
   assert.equal(await consumeScanBudget(failing, "k", 1, 10), false);
+});
+
+test("chargeScanWork counts the work of every account behind the same address", async () => {
+  const cache = new MemoryCacheStore();
+  const limits = { signedIn: 5000, anonymous: 1000 };
+  const spend = (userId: string | undefined, ip: string) => chargeScanWork(cache, { userId, ip }, 5000, limits);
+  for (let i = 0; i < SCAN_IP_LIMIT_FACTOR; i++) assert.equal(await spend(`user-${i}`, "203.0.113.7"), true);
+  assert.equal(await spend("one-more", "203.0.113.7"), false);
+
+  assert.equal(await spend("greedy", "203.0.113.8"), true);
+  for (let i = 0; i < 10; i++) assert.equal(await spend("greedy", "203.0.113.8"), false);
+  assert.equal(await spend("neighbour", "203.0.113.8"), true, "refused scans of one account leave the address's budget to the others");
+  assert.equal(await chargeScanWork(cache, { ip: "203.0.113.9" }, 1000, limits), true);
+  assert.equal(await chargeScanWork(cache, { ip: "203.0.113.9" }, 1, limits), false);
+});
+
+test("scanHistoryHasRoom bounds what one account, and one address, store in a day", async () => {
+  const cache = new MemoryCacheStore();
+  const half = SCAN_HISTORY_DAILY_ITEMS / 2;
+  const room = (userId: string, ip = "203.0.113.7") => scanHistoryHasRoom(cache, { userId, ip }, half);
+  assert.deepEqual([await room("a"), await room("a"), await room("a")], [true, true, false]);
+  assert.equal(await room("a", "203.0.113.8"), false, "the account's limit follows it");
+  for (let i = 0; i < 4; i++) await room(`other-${i}`);
+  assert.equal(await room("late"), false, "the address has its own limit");
 });

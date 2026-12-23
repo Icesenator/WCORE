@@ -357,6 +357,36 @@ export async function consumeScanBudget(
   }
 }
 
+/** Several people share one address (home, office): it gets a few times one account's budget. */
+export const SCAN_IP_LIMIT_FACTOR = 3;
+
+/** Charges a scan's work to the account, then to its address: refused scans of one account take nothing from its neighbours. */
+export async function chargeScanWork(
+  sharedCache: CacheStore,
+  caller: { userId?: string; ip: string },
+  cost: number,
+  limits: { signedIn: number; anonymous: number },
+): Promise<boolean> {
+  const key = (identity: string) => `rate_limit:scan_chain_checks:${identity}`;
+  if (!caller.userId) return consumeScanBudget(sharedCache, key(caller.ip), cost, limits.anonymous);
+  if (!await consumeScanBudget(sharedCache, key(caller.userId), cost, limits.signedIn)) return false;
+  return consumeScanBudget(sharedCache, key(`accounts:${caller.ip}`), cost, limits.signedIn * SCAN_IP_LIMIT_FACTOR);
+}
+
+/** Chains and tokens one account may add to its scan history per day: about a hundred full scans. */
+export const SCAN_HISTORY_DAILY_ITEMS = 50_000;
+
+/** Whether this scan still fits in the day's history, for the account and for the address. The scan itself is always served. */
+export async function scanHistoryHasRoom(sharedCache: CacheStore, caller: { userId: string; ip: string }, items: number): Promise<boolean> {
+  if (typeof sharedCache.consume !== "function") return false;
+  const take = (identity: string, limit: number) => sharedCache.consume!(`scan_history:${identity}`, items, limit, 86_400);
+  try {
+    return await take(`user:${caller.userId}`, SCAN_HISTORY_DAILY_ITEMS) && await take(`ip:${caller.ip}`, SCAN_HISTORY_DAILY_ITEMS * SCAN_IP_LIMIT_FACTOR);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Plafond global par IP des demandes de nonce, toutes cibles confondues, en multiple du plafond
  * par cible. Sans lui, changer d'adresse cible a chaque appel contournait la limite (audit du

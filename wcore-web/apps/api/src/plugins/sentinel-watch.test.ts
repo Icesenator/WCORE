@@ -2,7 +2,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { MemoryCacheStore } from "@wcore/core";
-import { runAnnouncementWatch, saveWatchState, keywordSnippets, visibleText, type WatchSource } from "./sentinel-watch.js";
+import { runAnnouncementWatch, saveWatchState, keywordSnippets, visibleText, hasNoText, type WatchSource } from "./sentinel-watch.js";
 import { runSentinelCheck, SENTINEL_KEYS, type Proposal } from "./sentinel.js";
 
 const NOW = Date.parse("2026-07-01T09:00:00Z");
@@ -229,3 +229,25 @@ describe("robustesse (relecture PR 182)", () => {
     assert.ok(order[0]!.endsWith("/b"), order.join(","));
     assert.equal(r2.proposals.length, 0, "premiere lecture reussie apres un echec = ligne de base, aucune proposition");
   });});
+
+describe("lecture d'une page en temps borne", () => {
+  const N = 150_000;
+  for (const [name, html] of [
+    ["chevrons seuls", "<".repeat(N)],
+    ["commentaires jamais fermes", "<!--".repeat(N / 4)],
+    ["scripts jamais fermes", "<script>".repeat(N / 8)],
+    ["gabarits sans fin de balise", "<template ".repeat(N / 10)],
+    ["paragraphes sans fin de balise", "<p ".repeat(N / 3)],
+    ["en-tetes jamais fermes", "<head>".repeat(N / 6)],
+    ["flux, CDATA jamais ferme", "<rss>" + "<![CDATA[".repeat(N / 9)],
+    ["flux, balises echappees jamais fermees", "<rss>" + "&lt;a".repeat(N / 5)],
+  ] as const) {
+    test(name, () => {
+      const start = performance.now();
+      visibleText(html);
+      hasNoText(html);
+      const ms = performance.now() - start;
+      assert.ok(ms < 400, `${Math.round(ms)} ms`);
+    });
+  }
+});

@@ -13,7 +13,7 @@ import {
 } from "@wcore/shared";
 
 import { getApiUrl } from "../../lib/api";
-import { formatReceived, minutesLabel, noKnownRoute, quoteKey, statusMessage, visibleResults } from "../../lib/bridge";
+import { formatReceived, minutesLabel, noKnownRoute, quoteKey, sameTicker, statusMessage, tokenLabel, visibleResults } from "../../lib/bridge";
 import type { PendingBridge } from "../../lib/bridge-pending";
 import { BridgeExecute, BridgeTracker, loadTracked } from "./BridgeExecute";
 
@@ -106,8 +106,7 @@ function TokenSelect({ label, list, value, onChange }: { label: string; list: Re
     <select className={FIELD} aria-label={`${label} token`} value={value} onChange={(e) => onChange(e.target.value)}>
       {list.tokens.map((t) => (
         <option key={t.address} value={t.address}>
-          {t.symbol}
-          {t.native ? " (native)" : ""}
+          {tokenLabel(t)}
         </option>
       ))}
     </select>
@@ -221,7 +220,7 @@ export function BridgeClient() {
   const from = chains.find((c) => c.chainId === fromId);
   const to = chains.find((c) => c.chainId === toId);
   const fromToken = fromTokens.tokens.find((t) => t.address === fromPick) ?? fromTokens.tokens[0];
-  const toToken = toTokens.tokens.find((t) => t.address === toPick) ?? toTokens.tokens.find((t) => t.symbol === fromToken?.symbol) ?? toTokens.tokens[0];
+  const toToken = toTokens.tokens.find((t) => t.address === toPick) ?? sameTicker(toTokens.tokens, fromToken) ?? toTokens.tokens[0];
   const amountRaw = fromToken ? parseBridgeAmount(amount, fromToken.decimals) : null;
   const request: BridgeQuoteRequest | null =
     from && to && from !== to && fromToken && toToken && amountRaw

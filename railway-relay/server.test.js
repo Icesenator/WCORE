@@ -1129,3 +1129,11 @@ test("a throttled caller is refused before its body is parsed", async () => {
     else process.env.RELAY_RATE_LIMIT = previousLimit;
   }
 });
+
+test("normalizeCoinbasePrivateKeyPem answers at once whatever the input", () => {
+  const start = performance.now();
+  normalizeCoinbasePrivateKeyPem("-----BEGIN A-----" + " ".repeat(1500) + "x");
+  normalizeCoinbasePrivateKeyPem("-----BEGIN A-----" + " a".repeat(100000));
+  const ms = performance.now() - start;
+  assert.ok(ms < 200, `${Math.round(ms)} ms`);
+});

@@ -76,10 +76,10 @@ test("relay lists chains and skips disabled ones", async () => {
 });
 
 test("relay lists the default tokens of one chain", async () => {
-  const f = reply(200, [{ symbol: "USDC", address: "0x3", decimals: 6 }, { symbol: "ETH", address: ZERO, decimals: 18 }]);
+  const f = reply(200, [{ symbol: "USDC", address: `0x${"3".repeat(40)}`, decimals: 6 }, { symbol: "ETH", address: ZERO, decimals: 18 }]);
   const tokens = await createRelayAdapter({ fetch: f, apiKey: undefined }).listTokens(8453, signal());
   assert.deepEqual(f.body(), { chainIds: [8453], defaultList: true, limit: 100 });
-  assert.deepEqual(tokens.map((t) => t.symbol), ["ETH", "USDC"]);
+  assert.deepEqual(tokens.map((t) => t.symbol), ["USDC", "ETH"]);
 });
 
 // ---- Lot 2: executable quotes and status ------------------------------------------------------------------

@@ -49,6 +49,18 @@ interface Props {
   onTracked: (entries: PendingBridge[]) => void;
 }
 
+/** The contract behind a ticker, in full, with a warning when WCORE does not know it. */
+function TokenContract({ token, base }: { token: BridgeToken; base: Parameters<typeof explorerAddressUrl>[0] }) {
+  if (token.native) return null;
+  const url = explorerAddressUrl(base, token.address);
+  return (
+    <span className="mt-1 block break-all text-muted">
+      Token contract {url ? <a className="underline" href={url} target="_blank" rel="noopener noreferrer">{token.address}</a> : token.address}
+      {!token.verified && <span className="block font-semibold">WCORE does not know this contract: check it before you sign.</span>}
+    </span>
+  );
+}
+
 async function askPrepare(props: Props, user: string): Promise<{ prepared: PreparedBridge } | { blocked: string[] }> {
   try {
     const res = await fetch(`${getApiUrl()}/api/bridge/prepare`, {
@@ -260,9 +272,9 @@ export function BridgeExecute(props: Props) {
       {phase.notice && <p className="text-xs font-semibold">{phase.notice}</p>}
       <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted">You send</dt>
-        <dd>{amountText} {fromToken.symbol} on chain {p.fromChainId}</dd>
+        <dd>{amountText} {fromToken.symbol} on chain {p.fromChainId}<TokenContract token={fromToken} base={wallet.explorerBase(p.fromChainId)} /></dd>
         <dt className="text-muted">You receive about</dt>
-        <dd>{formatReceived(p.toAmountRaw, toToken.decimals)} {toToken.symbol} on chain {p.toChainId}</dd>
+        <dd>{formatReceived(p.toAmountRaw, toToken.decimals)} {toToken.symbol} on chain {p.toChainId}<TokenContract token={toToken} base={wallet.explorerBase(p.toChainId)} /></dd>
         <dt className="text-muted">Minimum received</dt>
         <dd className="font-semibold">
           {formatReceived(p.toAmountMinRaw, toToken.decimals)} {toToken.symbol}

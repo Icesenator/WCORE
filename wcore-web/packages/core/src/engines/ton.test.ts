@@ -238,3 +238,24 @@ it("prices the official USDT by its contract, never a jetton that only borrows i
   assert.equal(valueOf(fake), null);
   assert.equal(asked, 0);
 });
+
+it("keeps the precision of a unit price, for the native coin and for a jetton", async () => {
+  const miss = async () => null;
+  const sources = {
+    defillama: { getTokenPriceUsd: async () => 0.9987, getNativePriceUsd: async () => 0.0043 },
+    dexscreener: { getTokenPriceUsd: miss },
+    geckoterminal: { getTokenPriceUsd: miss },
+    coingecko: { getNativePriceUsd: miss, getTokenPriceUsd: miss },
+    jupiter: { getTokenPriceUsd: miss },
+    onchainV3: { getTokenPriceUsd: miss },
+  };
+  const usdt = "0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe";
+  const { fetch: fetchImpl } = makeFetch({ balance: "1000000000000" }, { balances: [{ balance: "1000000000", jetton: { address: usdt, decimals: 6, symbol: "USD₮", name: "Tether USD" } }] });
+
+  const result = await getTonWalletAssets("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "TON", { fetchImpl, fxRate: 1, sources: sources as never, sharedPriceCache: new MemoryPricingCache() });
+
+  assert.equal(result.native.priceEur, 0.0043);
+  assert.equal(result.native.valueEur, 4.3);
+  assert.equal(result.tokens[0]?.priceEur, 0.9987);
+  assert.equal(result.tokens[0]?.valueEur, 998.7);
+});

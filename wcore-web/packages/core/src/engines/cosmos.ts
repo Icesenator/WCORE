@@ -18,6 +18,7 @@ import {
 } from "../pricing/index.js";
 import type { WalletAssetsCommon, WalletAssetProvenance, ScanPhases } from "./types.js";
 import type { WalletAssetPrice } from "./evm.js";
+import { roundUnitPrice } from "../pricing/rounding.js";
 
 export interface CosmosWalletToken extends WalletAssetPrice, WalletAssetProvenance {
   [key: string]: unknown;
@@ -530,7 +531,7 @@ async function priceCosmosNative(
   return {
     symbol: token.symbol ?? "NATIVE",
     balance,
-    priceEur: priced.priceEur == null ? null : roundMoney(priced.priceEur),
+    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
     valueEur,
   };
 }
@@ -564,7 +565,7 @@ async function priceCosmosToken(
     name: symbol,
     decimals,
     balance,
-    priceEur: priced.priceEur == null ? null : roundMoney(priced.priceEur),
+    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
     valueEur: priced.priceEur == null ? null : roundMoney(balance * priced.priceEur),
   };
 }

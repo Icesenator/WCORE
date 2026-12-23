@@ -169,3 +169,21 @@ test("un prix ATLAS repris du cache périmé reste marqué périmé (STALE_IS_NO
   assert.equal(assets.native.priceStale, true);
   assert.equal(assets.native.priceTs, observedAt);
 });
+
+test("un prix unitaire garde sa précision, il n'est pas arrondi au centime", async () => {
+  const { impl } = rpcFetch({ jsonrpc: "2.0", id: 1, result: [
+    { place: "staked", asset: "ZRO", assetId: 0, total: "1000", available: "1000", held: "0" },
+    { place: "cross", asset: "USDT", assetId: 1, total: "1000", available: "1000", held: "0" },
+  ] });
+  const assets = await getAtlasWalletAssets(ACCOUNT, "zero_atlas", {
+    fetchImpl: impl,
+    fxRate: 1,
+    sources: stubSources({ "coingecko:layerzero": 0.0043, "coingecko:tether": 0.9987 }),
+    sharedPriceCache: new MemoryPricingCache(),
+  });
+
+  assert.equal(assets.native.priceEur, 0.0043);
+  assert.equal(assets.native.valueEur, 4.3);
+  assert.equal(assets.tokens[0]?.priceEur, 0.9987);
+  assert.equal(assets.tokens[0]?.valueEur, 998.7);
+});

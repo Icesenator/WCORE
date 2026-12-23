@@ -32,6 +32,7 @@ import {
   type PricingToken,
 } from "../pricing/index.js";
 import type { EvmWalletAssets, EvmWalletToken, WalletAssetPrice } from "./evm-types.js";
+import { roundUnitPrice } from "../pricing/rounding.js";
 
 export const ATLAS_UNKNOWN_ACCOUNT = -12015;
 /** Budget court : un scan groupé attend ATLAS après le lot EVM, sans nouvelle tentative (scan.ts). */
@@ -260,7 +261,7 @@ async function priceAtlasAsset(
   return {
     symbol,
     balance,
-    priceEur: priced.priceEur == null ? null : roundMoney(priced.priceEur),
+    priceEur: priced.priceEur == null ? null : roundUnitPrice(priced.priceEur),
     valueEur: priced.priceEur == null ? null : roundMoney(balance * priced.priceEur),
     priceSource: priced.source ?? null,
     // STALE_IS_NOT_FRESH : un prix repris du cache périmé le reste, comme dans le moteur EVM.

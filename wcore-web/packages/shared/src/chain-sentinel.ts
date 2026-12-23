@@ -53,9 +53,12 @@ export interface DeadlineFact {
   approximate?: boolean;
 }
 
+/** Identifiant de reseau : nombre pour une chaine EVM, texte pour une chaine Cosmos (« stride-1 »). */
+export type SentinelChainId = number | string;
+
 export interface ChainLifecycleRecord {
   chainKey: string;
-  chainId: number;
+  chainId: SentinelChainId;
   name: string;
   status: LifecycleStatus;
   /** Reseau successeur eventuel : jamais fusionne automatiquement. */
@@ -569,6 +572,73 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     recoveryNoteEn: "Network halted: last block observed on 2026-09-10, no shutdown date published. Harmony replaces ONE with an ERC-20 token on Ethereum, sent to the same address from a balance snapshot dated 2026-09-11: nothing to claim. The official repository limits this distribution to wallets holding at least 1 ONE and to their non-“vault” balance. As of 2026-12-22 only some of the addresses checked had received it: check yours on Ethereum. Nothing guarantees a later transfer to the others; the repository says nothing about other tokens on the network.",
     lastVerifiedAt: "2026-12-22T17:15:00Z",
   },
+  {
+    chainKey: "stride",
+    chainId: "stride-1",
+    name: "Stride",
+    status: "RETIRED",
+    // 2026-12-23 : premiere chaine Cosmos du registre (identifiant en texte). Site officiel, rubrique « Stride is winding down »
+    // (proposition 286) : arret « By Nov 20, 2026 », sans heure ; rachats sur Osmosis a taux fixe, « there is no deadline to redeem » ;
+    // « Once the chain halts, tokens left on Stride will not be recoverable ». La page n'a pas ete mise a jour depuis l'arret.
+    // Observations WCORE du 23/12, hors source officielle : aucun des neuf noeuds publics ne repond ; derniere heure de bloc relayee a
+    // une autre chaine 2026-11-13 16:30:59 UTC (client IBC de Celestia) ; sur Osmosis, un pool a taux fixe repond pour stATOM (3634),
+    // stTIA (3628), stOSMO (3647), stDYDX (3639), stINJ (3642), stLUNA (3650), stJUNO (3644), stSAGA (3653), stSOMM (3652), stISLM (3641).
+    // Envoi des soldes vers Osmosis : annonce « our best », execution non verifiable (noeuds eteints).
+    deadlines: [
+      { kind: "NETWORK_SHUTDOWN", at: "2026-11-20T00:00:00Z", sourceIds: ["stride-wind-down"], approximate: true },
+    ],
+    sources: {
+      "stride-wind-down": { url: "https://app.stride.zone/", publisher: "Stride (site officiel, rubrique « Stride is winding down »)", publisherEn: "Stride (official site, “Stride is winding down” section)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
+      "stride-v35": { url: "https://github.com/Stride-Labs/stride/releases/tag/v35.0.0", publisher: "Stride Labs (notes de la version v35.0.0, 06/10/2026)", publisherEn: "Stride Labs (v35.0.0 release notes, 2026-10-06)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
+    },
+    recoveryAfterShutdown: "AVAILABLE",
+    recoveryNote: "Réseau arrêté : dernier bloc relayé constaté le 13/11/2026. Les stTokens (stATOM, stTIA, stOSMO, stDYDX, stINJ, stLUNA…) s'échangent contre le jeton d'origine sur Osmosis, à taux fixe et sans date limite ; les pools de dix d'entre eux répondent au 23/12/2026. Stride disait faire de son mieux pour envoyer les STRD et stTokens restés sur Stride à l'adresse Osmosis correspondante avant l'arrêt : à vérifier sur Osmosis. Ce qui est resté sur Stride n'est pas récupérable.",
+    recoveryNoteEn: "Network halted: last relayed block observed on 2026-11-13. stTokens (stATOM, stTIA, stOSMO, stDYDX, stINJ, stLUNA…) can be swapped for the original token on Osmosis, at a fixed rate and with no deadline; the pools for ten of them respond as of 2026-12-23. Stride said it would do its best to send STRD and stTokens left on Stride to the matching Osmosis address before the halt: check on Osmosis. Whatever stayed on Stride is not recoverable.",
+    lastVerifiedAt: "2026-12-23T03:50:00Z",
+  },
+  {
+    chainKey: "bob",
+    chainId: 60808,
+    name: "BOB",
+    status: "WINDING_DOWN",
+    // 2026-12-23 : deux articles officiels du 17/12/2026 relus (alerte de la veille du 17/12). « planned to halt on 20 March 2027 », heure
+    // non precisee : debut de journee UTC retenu (lecture la plus prudente). Apres l'arret, seuls les actifs venus par le bridge natif se
+    // reclament sur Ethereum, pendant 12 mois : annonce, pas encore ouvert (PLANNED). Les autres doivent sortir avant. Le jeton BOB sera
+    // recree sur Ethereum a la meme adresse, a une date encore a annoncer.
+    deadlines: [
+      { kind: "WITHDRAW_LAST", at: "2027-03-20T00:00:00Z", sourceIds: ["bob-migration-guide"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-03-20T00:00:00Z", sourceIds: ["bob-migration-guide", "bob-announcement"], approximate: true },
+    ],
+    sources: {
+      "bob-migration-guide": { url: "https://www.gobob.xyz/en/blog/asset-migration-guide", publisher: "BOB (blog officiel, guide de migration du 17/12/2026)", publisherEn: "BOB (official blog, migration guide of 2026-12-17)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
+      "bob-announcement": { url: "https://www.gobob.xyz/en/blog/doubling-down-on-bob-gateway", publisher: "BOB (blog officiel, annonce du 17/12/2026)", publisherEn: "BOB (official blog, announcement of 2026-12-17)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
+    },
+    recoveryAfterShutdown: "PLANNED",
+    recoveryNote: "Actifs venus par le bridge natif (ETH, WBTC, USDT, LBTC, DAI…) : à retirer vers Ethereum avant l'arrêt ; ce qui restera se réclamera sur Ethereum pendant 12 mois, d'après l'annonce. Actifs venus autrement (CCIP dont SolvBTC, uniBTC, USDC.e et tBTC, LayerZero dont satUSD, wstETH de Lido…) : à sortir avant le 20/03/2027, aucune réclamation ensuite. Jeton BOB : recréé sur Ethereum à la même adresse, à une date encore à annoncer, s'il est dans un portefeuille classique ; à retirer avant cette date s'il est en staking, dans un pool ou dans un portefeuille-contrat.",
+    recoveryNoteEn: "Assets that came through the native bridge (ETH, WBTC, USDT, LBTC, DAI…): withdraw them to Ethereum before the halt; whatever is left will be claimable on Ethereum for 12 months, according to the announcement. Assets that came another way (CCIP including SolvBTC, uniBTC, USDC.e and tBTC, LayerZero including satUSD, Lido wstETH…): move them out before 2027-03-20, no claim afterwards. BOB token: recreated on Ethereum at the same address, on a date yet to be announced, when held in a regular wallet; withdraw it before that date when staked, in a pool or in a smart contract wallet.",
+    lastVerifiedAt: "2026-12-23T03:50:00Z",
+  },
+  {
+    chainKey: "fantom",
+    chainId: 250,
+    name: "Fantom Opera",
+    status: "WINDING_DOWN",
+    // 2026-12-23 : Sonic Labs a annonce le 07/04/2026 l'arret d'Opera (transferts avant le 30/06/2026 17:00 GMT), puis l'a reporte le
+    // 23/06/2026 : « It will stay live until at least the end of the year ». Le 20/11/2026, au sujet des ponts FTM vers S : « we are
+    // working toward closing them. We will announce a final conversion deadline in advance ». Aucune date publiee (flux du blog relu le
+    // 23/12) : pas d'echeance, la fin d'annee est un minimum annonce et non un arret. Observation WCORE du 23/12, hors source
+    // officielle : le reseau produit des blocs.
+    deadlines: [],
+    sources: {
+      "sonic-bridges-closing": { url: "https://www.soniclabs.com/blog/s-supply-statement/", publisher: "Sonic Labs (blog officiel, 20/11/2026)", publisherEn: "Sonic Labs (official blog, 2026-11-20)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
+      "sonic-opera-stays": { url: "https://www.soniclabs.com/blog/the-first-1/", publisher: "Sonic Labs (blog officiel, 23/06/2026)", publisherEn: "Sonic Labs (official blog, 2026-06-23)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
+      "sonic-opera-sunset": { url: "https://www.soniclabs.com/blog/sonics-successful-network-migration-what-this-means-for-fantom-opera/", publisher: "Sonic Labs (blog officiel, 07/04/2026)", publisherEn: "Sonic Labs (official blog, 2026-04-07)", official: true, retrievedAt: "2026-12-23T03:50:00Z" },
+    },
+    recoveryAfterShutdown: "UNKNOWN",
+    recoveryNote: "Réseau encore en service, sans date d'arrêt : l'arrêt prévu le 30/06/2026 a été reporté à « at least the end of the year ». Sonic Labs prépare la fermeture des ponts FTM vers S et annoncera la date limite à l'avance. Convertir les FTM en S par le portail officiel (my.soniclabs.com/upgrade) et sortir les autres actifs sans attendre cette date. Aucune récupération après l'arrêt n'est décrite.",
+    recoveryNoteEn: "Network still running, with no shutdown date: the halt planned for 2026-06-30 was postponed to “at least the end of the year”. Sonic Labs is preparing to close the FTM to S bridges and will announce the deadline in advance. Convert FTM to S through the official portal (my.soniclabs.com/upgrade) and move other assets out without waiting for that date. No recovery after the halt is described.",
+    lastVerifiedAt: "2026-12-23T03:50:00Z",
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -704,7 +774,7 @@ export type AlertCode =
 export interface SentinelAlert {
   id: string;
   chainKey: string;
-  chainId: number;
+  chainId: SentinelChainId;
   code: AlertCode;
   severity: AlertSeverity;
   actionByMs: number | null;

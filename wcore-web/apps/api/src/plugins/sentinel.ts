@@ -6,9 +6,9 @@ import {
   type ChainLifecycleRecord, type RecoveryGuideItem, type SourceRef, type ExposureInput, type SentinelAlert,
 } from "@wcore/shared";
 import { isPublicHttp } from "../lib/safe-http.js";
-import { keywordSnippets, runAnnouncementWatch, saveWatchState, type WatchSource, type WatchStateMap } from "./sentinel-watch.js";
+import { hasNoText, keywordSnippets, runAnnouncementWatch, saveWatchState, type WatchSource, type WatchStateMap } from "./sentinel-watch.js";
 import { WATCH_SOURCES } from "./sentinel-watch-sources.js";
-import { analyzeChange, analyzeSnippet, expiryMs, normalizeSnapshot, publicOfficialChanges, type ChangeAnalysis } from "./sentinel-analysis.js";
+import { analyzeChange, analyzeSnippet, expiryMs, normalizeSnapshot, publicOfficialChanges, SNAPSHOT_MAX, type ChangeAnalysis } from "./sentinel-analysis.js";
 
 /**
  * Chain Sentinel — API.
@@ -54,6 +54,9 @@ export interface SentinelDeps {
 }
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
+/** Publication X : elle ne change pas, et sa page ne rend plus de texte sans JavaScript (depuis le 19/12/2026). L'API oEmbed publique, sans compte, dit si elle est toujours en ligne. */
+const X_POST = /^https:\/\/x\.com\/\w+\/status\/(\d+)$/;
 
 /** Bail du verrou de collecte et de decision (une passe normale dure bien moins). */
 const LOCK_TTL_MS = 20 * 60 * 1000;
@@ -173,23 +176,39 @@ export async function runSentinelCheck(deps: SentinelDeps): Promise<{ ran: boole
         // Budget de temps : la passe reste largement sous le bail du verrou ; le reste est releve a la passe suivante.
         if (Date.now() - t0 > PASS_BUDGET_MS) continue;
         health.sourcesChecked++;
-        let res: { status: number; text: string } | null = null;
-        try { res = await fetchText(src.url); } catch (e) { res = null; sources[key] = { url: src.url, sha256: sources[key]?.sha256 ?? null, checkedAt: iso(now), status: "CHECK_FAILED", error: e instanceof Error ? e.message.slice(0, 120) : "fetch_failed" }; }
-        if (!res) { health.sourcesFailed++; continue; }
-        if (res.status < 200 || res.status >= 300) { health.sourcesFailed++; sources[key] = { url: src.url, sha256: sources[key]?.sha256 ?? null, checkedAt: iso(now), status: "CHECK_FAILED", httpStatus: res.status }; continue; }
-        const h = sha(res.text);
-        const prev = sources[key]?.sha256 ?? null;
-        const changed = prev !== null && prev !== h;
+        const post = X_POST.exec(src.url);
+        // Adresse corrigee dans la fiche : deux pages differentes ne se comparent pas, la nouvelle fait sa propre base.
+        const prev = sources[key]?.url === src.url ? sources[key]!.sha256 : null;
+        const failed = (why: Partial<SourceState>) => { health.sourcesFailed++; sources[key] = { url: src.url, sha256: prev, checkedAt: iso(now), status: "CHECK_FAILED", ...why }; };
+        let res: { status: number; text: string };
+        try { res = await fetchText(post ? `https://publish.x.com/oembed?omit_script=1&url=${encodeURIComponent(src.url)}` : src.url); }
+        catch (e) { failed({ error: e instanceof Error ? e.message.slice(0, 120) : "fetch_failed" }); continue; }
+        if (res.status < 200 || res.status >= 300) { failed({ httpStatus: res.status }); continue; }
+        if (post) {
+          if (res.text.includes(post[1]!)) sources[key] = { url: src.url, sha256: null, checkedAt: iso(now), status: "OK", httpStatus: res.status };
+          else failed({ httpStatus: res.status, error: "NO_TEXT" });
+          continue;
+        }
         const snapKey = SENTINEL_KEYS.snap(key);
         // Le dernier texte conserve (meme s'il date d'une passe dont l'empreinte n'a pas pu etre ecrite) reste une version
         // anterieure de CETTE source : base de comparaison valide, qui garde l'extrait d'une fermeture apparue entre-temps.
         const savedSnap = (await deps.store.get<SourceSnapshot>(snapKey)) ?? null;
         const prevText = savedSnap && prev !== null && typeof savedSnap.text === "string" ? savedSnap.text : null;
-        const newText = normalizeSnapshot(res.text);
+        const fullText = normalizeSnapshot(res.text, Infinity);
+        const newText = fullText.slice(0, SNAPSHOT_MAX);
+        if (hasNoText(res.text)) {
+          // Le dernier texte lu reste la base ; s'il n'etait que cette coquille, la premiere vraie lecture en fera une.
+          failed({ httpStatus: res.status, error: "NO_TEXT", ...(prevText === newText ? { sha256: null } : {}) });
+          continue;
+        }
+        // Seul le texte compte : le code d'une page (jetons, version du site) change a chaque passe. Une empreinte d'avant le
+        // 23/12/2026 portait sur le code : a texte egal, rien n'a change.
+        const h = sha(fullText);
+        const changed = prev !== null && prev !== h && prevText !== fullText;
         sources[key] = { url: src.url, sha256: h, checkedAt: iso(now), status: changed ? "CHANGED" : "OK", httpStatus: res.status };
         if (changed && !proposals.some((p) => p.chainKey === rec.chainKey && p.sourceId === sourceId && p.newSha256 === h)) {
           // Traitement automatique : aucune validation humaine requise ; l'analyse locale classe le changement.
-          proposals.push({ id: `${key}:${h.slice(0, 12)}`, chainKey: rec.chainKey, sourceId, url: src.url, previousSha256: prev, newSha256: h, detectedAt: iso(now), status: "AUTO_PUBLISHED", kind: "SOURCE_CHANGED", analysis: analyzeChange(prevText, newText, now) });
+          proposals.push({ id: `${key}:${h.slice(0, 12)}`, chainKey: rec.chainKey, sourceId, url: src.url, previousSha256: prev, newSha256: h, detectedAt: iso(now), status: "AUTO_PUBLISHED", kind: "SOURCE_CHANGED", analysis: analyzeChange(prevText, newText, now, rec.recoveryAfterShutdown !== "AVAILABLE") });
           health.proposalsCreated++;
         }
         if (changed) snapBefore.set(snapKey, { sha: h, text: newText });
@@ -220,11 +239,14 @@ export async function runSentinelCheck(deps: SentinelDeps): Promise<{ ran: boole
       p.analysis = analyzeSnippet(p.snippet, Date.parse(p.detectedAt) || now);
       if (strictUrls.has(p.url) && !p.id.includes(":watch:more:") && keywordSnippets(p.snippet, true).length === 0) outdated.add(p.id);
     }
+    // Rien a montrer : meme texte, version precedente perdue, ou publication X (elle ne change pas).
+    const empty = (p: Proposal) => p.kind !== "ANNOUNCEMENT_KEYWORD" && !!p.analysis && (p.analysis.detail === "UNAVAILABLE" || X_POST.test(p.url)
+      || (p.analysis.level === "MINEUR" && p.analysis.addedCount + p.analysis.removedCount === 0));
     // Les traitements automatiques expires depuis longtemps sont retires (la liste ne grossit pas sans fin).
     const DECIDED_KEEP_MS = 180 * 86_400_000;
     const kept = proposals.filter((p) => {
       if (outdated.has(p.id)) return false;
-      if (p.status === "AUTO_PUBLISHED" && p.analysis) return Date.parse(p.detectedAt) + 2 * expiryMs(p.analysis.level) >= now;
+      if (p.status === "AUTO_PUBLISHED" && p.analysis) return !empty(p) && Date.parse(p.detectedAt) + 2 * expiryMs(p.analysis.level) >= now;
       if (p.status === "APPROVED" || p.status === "REJECTED") return (Date.parse(p.decidedAt || p.detectedAt) || 0) + DECIDED_KEEP_MS >= now;
       return true;
     });

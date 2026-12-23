@@ -32,9 +32,9 @@ const LINES_MAX = 10_000;
 const DAY = 86_400_000;
 
 /** Texte normalise et borne d'une page : une ligne par bloc, sans HTML ni script. */
-export function normalizeSnapshot(html: string): string {
+export function normalizeSnapshot(html: string, max = SNAPSHOT_MAX): string {
   const lines = visibleText(html).split("|").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l.length >= 3);
-  return lines.join("\n").slice(0, SNAPSHOT_MAX);
+  return lines.join("\n").slice(0, max);
 }
 
 const NEGATION = /\b(no|not|never|cannot|aucun\w*|pas|jamais|sans)\b/;
@@ -45,6 +45,10 @@ const SEP = "[\\s\\-\\u00a0\\u2010-\\u2015]";
 const STRONG = new RegExp(`\\b(sunset\\w*|shut(?:ting)?${SEP}?down|wind(?:ing)?${SEP}?down|end${SEP}of${SEP}(?:life|support|service)|eol|discontinu\\w*|decommission\\w*|cease[sd]?(?:${SEP}all)?${SEP}operations?|final(?:ly)?${SEP}withdraw\\w*|withdrawal${SEP}deadline|fermeture|fermer|fermera\\w*|clotur\\w*|cessation|cessera\\w*|arret\\w*|fin${SEP}(?:de${SEP}vie|du${SEP}support|de${SEP}support|du${SEP}service)|mise${SEP}hors${SEP}service|date${SEP}limite|abandon\\w*|sera${SEP}(?:arrete|ferme|desactive|retire)\\w*)\\b`, "g");
 // Mots faibles : retenus avec une date proche (meme ligne) ou comme simple information.
 const WEAK = new RegExp(`\\b(deprecat\\w*|migrat\\w*|withdraw\\w*|retrait\\w*|bridge\\w*|deadline|final|last${SEP}day|claim\\w*|reclamation\\w*|relaunch\\w*|retire[sd]?|retiring|desactiv\\w*|deprecie\\w*|obsolet\\w*|migrer|basculer)\\b`, "g");
+
+// Reclamation, remboursement, echange : pour une chaine dont la fiche ne dit pas la recuperation ouverte, un tel passage nouveau
+// compte comme un mot fort (Gravity Alpha : portail de reclamation ouvert, reste inapercu jusqu'au 23/12/2026).
+const CLAIM = /\b(claim(?:s|ed|ing|able)?|redeem\w*|redemptions?|refund\w*|reimburs\w*|compensat\w*|reclam\w*|rembours\w*|recover\w*(?=[^.\n]{0,40}\b(?:assets?|funds?|tokens?|balances?|portal)\b))\b/g;
 
 const MONTHS: Record<string, number> = {
   january: 1, jan: 1, janvier: 1, february: 2, feb: 2, fevrier: 2, fev: 2, march: 3, mar: 3, mars: 3, april: 4, apr: 4, avril: 4, avr: 4,
@@ -100,20 +104,21 @@ const DUE = /\b(?:by|before|until|till|(?<!(?:published|posted|updated|edited|wr
 
 interface LineHit { line: string; strong: string[]; weak: string[]; dates: string[]; relevantDate: boolean; at: number }
 
-function inspectLine(line: string, nowMs: number): LineHit {
+function inspectLine(line: string, nowMs: number, claims = false): LineHit {
   const f = fold(line);
-  const strong = [...new Set([...f.matchAll(STRONG)].map((m) => m[1]!.replace(/\s+/g, " ")))];
+  const strongHits = [...f.matchAll(STRONG), ...(claims ? f.matchAll(CLAIM) : [])];
+  const strong = [...new Set(strongHits.map((m) => m[1]!.replace(/\s+/g, " ")))];
   const weak = [...new Set([...f.matchAll(WEAK)].map((m) => m[1]!.replace(/\s+/g, " ")))];
   const dates = extractDates(line);
   const due = (d: string, from: number) => { const t = Date.parse(d); return t > from && t <= nowMs + 1095 * DAY; };
   const relevantDate = dates.length > 0 && (dates.some((d) => due(d, nowMs))
     || [...f.matchAll(DUE)].some((m) => extractDates(f.slice(m.index, m.index + 40)).some((d) => due(d, nowMs - DAY))));
-  const first = Math.min(...[...f.matchAll(STRONG), ...f.matchAll(WEAK)].map((m) => m.index ?? 0), line.length);
+  const first = Math.min(...[...strongHits, ...f.matchAll(WEAK)].map((m) => m.index ?? 0), line.length);
   return { line, strong, weak, dates, relevantDate, at: first === line.length ? 0 : first };
 }
 
-function classify(lines: string[], nowMs: number): { level: ChangeLevel; excerpts: string[]; keywords: string[]; dates: string[] } {
-  const hits = lines.slice(0, LINES_MAX).map((l) => inspectLine(l, nowMs));
+function classify(lines: string[], nowMs: number, claims = false): { level: ChangeLevel; excerpts: string[]; keywords: string[]; dates: string[] } {
+  const hits = lines.slice(0, LINES_MAX).map((l) => inspectLine(l, nowMs, claims));
   // Annonce fragmentee entre blocs (liens, spans) : le texte des lignes ajoutees est aussi lu d'un seul tenant.
   if (lines.length > 1) {
     const j = inspectLine(lines.slice(0, LINES_MAX).join(" ").slice(0, SNAPSHOT_MAX), nowMs);
@@ -138,8 +143,8 @@ export function diffLines(prev: string, next: string): { added: string[]; remove
   return { added: n.filter((l) => !ps.has(l)), removed: p.filter((l) => !ns.has(l)) };
 }
 
-/** Classe un changement de page : `prev` null = version precedente non conservee. */
-export function analyzeChange(prev: string | null, next: string, nowMs: number): ChangeAnalysis {
+/** Classe un changement de page : `prev` null = version precedente non conservee ; `claims` = une reclamation annoncee vaut vigilance. */
+export function analyzeChange(prev: string | null, next: string, nowMs: number, claims = false): ChangeAnalysis {
   const analyzedAt = new Date(nowMs).toISOString();
   if (prev === null) {
     return { level: "INFO", detail: "UNAVAILABLE", excerpts: [], addedCount: 0, removedCount: 0, keywords: [], dates: [], analyzedAt };
@@ -149,7 +154,7 @@ export function analyzeChange(prev: string | null, next: string, nowMs: number):
     // Empreinte differente mais texte analyse identique : changement hors zone bornee (ou de mise en page).
     return { level: next.length >= SNAPSHOT_MAX ? "INFO" : "MINEUR", detail: "DIFF", excerpts: [], addedCount: 0, removedCount: 0, keywords: [], dates: [], analyzedAt };
   }
-  const c = classify(added, nowMs);
+  const c = classify(added, nowMs, claims);
   // Une page plus longue que la zone analysee peut cacher la fin du changement : jamais « mineur » dans ce cas.
   const truncated = next.length >= SNAPSHOT_MAX || prev.length >= SNAPSHOT_MAX;
   let level: ChangeLevel = truncated && c.level === "MINEUR" ? "INFO" : c.level;

@@ -62,7 +62,7 @@ describe("collecteur serveur", () => {
   test("source officielle modifiee => proposition a valider, registre INCHANGE (aucune date auto)", async () => {
     const url = "https://migrate.abs.xyz/";
     const { store } = await build();
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v1" } }), now: () => NOW });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 1" } }), now: () => NOW });
     const before = await loadRegistry(store);
     await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2 nouvelle date" } }), now: () => NOW + H });
     const proposals = (await store.get<{ chainKey: string; status: string }[]>(SENTINEL_KEYS.proposals)) || [];
@@ -184,8 +184,8 @@ describe("routes", () => {
   test("admin : rejet avec note, double decision refusee (409), verrou de collecte respecte, liste jamais mise en cache", async () => {
     const url = "https://migrate.abs.xyz/";
     const { app, store } = await build();
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v1" } }), now: () => NOW });
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2" } }), now: () => NOW + H });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 1" } }), now: () => NOW });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 2" } }), now: () => NOW + H });
     const admin = { "x-admin": "yes" };
     const listRes = await app.inject({ method: "GET", url: "/api/admin/sentinel/proposals", headers: admin });
     assert.equal(listRes.headers["cache-control"], "no-store");
@@ -206,8 +206,8 @@ describe("routes", () => {
   test("admin : 401 sans droits ; approbation exige des dates valides et une source officielle par echeance", async () => {
     const url = "https://migrate.abs.xyz/";
     const { app, store } = await build();
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v1" } }), now: () => NOW });
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2" } }), now: () => NOW + H });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 1" } }), now: () => NOW });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 2" } }), now: () => NOW + H });
     assert.equal((await app.inject({ method: "GET", url: "/api/admin/sentinel/proposals" })).statusCode, 401);
     const list = (await app.inject({ method: "GET", url: "/api/admin/sentinel/proposals", headers: { "x-admin": "yes" } })).json() as { proposals: { id: string }[] };
     const pid = encodeURIComponent(list.proposals[0]!.id);
@@ -228,8 +228,8 @@ describe("routes", () => {
     const { app, store } = await build();
     const served = (await app.inject({ method: "GET", url: "/api/sentinel/chains" })).json() as { chains: { chainKey: string; chainId: number | string }[] };
     assert.equal(served.chains.find((c) => c.chainKey === "stride")?.chainId, "stride-1");
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v1" } }), now: () => NOW });
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2" } }), now: () => NOW + H });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 1" } }), now: () => NOW });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 2" } }), now: () => NOW + H });
     const pid = encodeURIComponent(((await store.get<{ id: string }[]>(SENTINEL_KEYS.proposals)) || [])[0]!.id);
     const stride = structuredClone((await loadRegistry(store)).records.find((r) => r.chainKey === "stride")!);
     const approve = (chainId: unknown) => app.inject({ method: "POST", url: `/api/admin/sentinel/proposals/${pid}`, headers: { "x-admin": "yes" }, payload: { decision: "APPROVED", record: { ...stride, chainId } } });
@@ -243,8 +243,8 @@ describe("routes", () => {
     const abstractPositive: ExposureInput = { chainKey: "abstract", kind: "NATIVE", asset: "ETH", covered: true, balance: 1, balanceObservedAt: NOW - H };
     const { app, store } = await build({ exposures: [abstractPositive] });
     await app.inject({ method: "GET", url: "/api/sentinel/alerts", headers: { "x-user": "u4" } });
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v1" } }), now: () => NOW });
-    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2" } }), now: () => NOW + H });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 1" } }), now: () => NOW });
+    await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 2" } }), now: () => NOW + H });
     const pid = encodeURIComponent(((await store.get<{ id: string }[]>(SENTINEL_KEYS.proposals)) || [])[0]!.id);
     const abs = structuredClone((await loadRegistry(store)).records.find((r) => r.chainKey === "abstract")!);
     abs.deadlines = absDates("2026-12-10T00:00:00Z");
@@ -361,8 +361,8 @@ test("approving a proposal saves only validated records: embedded ones keep foll
   const { VERIFIED_LIFECYCLE_REGISTRY } = await import("@wcore/shared");
   const url = "https://migrate.abs.xyz/";
   const { app, store } = await build();
-  await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v1" } }), now: () => NOW });
-  await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "v2" } }), now: () => NOW + H });
+  await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 1" } }), now: () => NOW });
+  await runSentinelCheck({ store, fetchText: fetchFrom({ [url]: { status: 200, text: "version 2" } }), now: () => NOW + H });
   const pid = encodeURIComponent(((await store.get<{ id: string }[]>(SENTINEL_KEYS.proposals)) || [])[0]!.id);
   const abs = structuredClone((await loadRegistry(store)).records.find((r) => r.chainKey === "abstract")!);
   abs.deadlines = absDates("2026-12-20T00:00:00Z");

@@ -67,18 +67,21 @@ const unescapeFeed = (s: string) => s
   .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, "&")
   .replace(/&lt;(\/?[a-zA-Z][^<>]*?)&gt;/g, "<$1>");
 
-/** Texte lisible d'une page : sans commentaire, script, style ni balises, espaces normalises. Un flux Atom/RSS a son contenu HTML echappe : il est d'abord decode. */
+/** Texte lisible d'une page : sans commentaire, script, style, gabarit inerte (<template>) ni balises, espaces normalises. Un flux Atom/RSS a son contenu HTML echappe : il est d'abord decode. */
 export function visibleText(html: string): string {
   const src = html.slice(0, MAX_TEXT);
   return (/<(?:feed|rss)\b/i.test(src.slice(0, 2000)) ? unescapeFeed(src) : src)
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<(script|style|noscript|template(?![^>]*\bshadowroot))\b[\s\S]*?<\/\1>/gi, " ")
     .replace(/<\/?(?:p|div|article|section|li|ul|ol|h[1-6]|tr|td|th|br|a|nav|header|footer|time|span)\b[^>]*>/gi, " | ")
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;|&#160;/g, " ")
     .replace(/[ \t\r\n]+/g, " ")
     .trim();
 }
+
+/** Page dont le corps ne porte aucun texte (au plus un titre) : JavaScript la dessine, la veille n'en lit rien. La compter comme lue serait un faux succes. */
+export const hasNoText = (html: string): boolean => !/[^|\s]/.test(visibleText(html.replace(/<head\b[\s\S]*?<\/head>/i, " ")));
 
 /** Passages (mot cle + contexte d'affichage) et leur empreinte stable. */
 export function keywordSnippets(text: string, strict = false): Array<{ hash: string; snippet: string }> {
@@ -117,7 +120,7 @@ export async function runAnnouncementWatch(
     let res: { status: number; text: string };
     const fail = () => { result.failed++; state[key] = { seen: state[key]?.seen ?? [], checkedAt: state[key]?.checkedAt ?? "", triedAt: iso }; };
     try { res = await fetchText(src.url); } catch { fail(); return; }
-    if (res.status < 200 || res.status >= 300) { fail(); return; }
+    if (res.status < 200 || res.status >= 300 || hasNoText(res.text)) { fail(); return; }
     const found = keywordSnippets(visibleText(res.text), src.strict === true);
     const prev = state[key];
     const seen = new Set(prev?.seen ?? []);

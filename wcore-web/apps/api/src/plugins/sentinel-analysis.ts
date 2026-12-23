@@ -94,6 +94,10 @@ function windowAround(line: string, index: number, max = EXCERPT_LEN * 2): strin
   return line.slice(start, start + max);
 }
 
+// Une date du jour est d'ordinaire celle de l'article (« Dec 15, 2026 Acme has migrated ») : elle ne vaut echeance que si la
+// phrase l'introduit comme telle (« before Dec 15, 2026 »).
+const DUE = /\b(?:by|before|until|till|(?<!(?:published|posted|updated|edited|written) )on|avant|jusqu|d.ici)\b/g;
+
 interface LineHit { line: string; strong: string[]; weak: string[]; dates: string[]; relevantDate: boolean; at: number }
 
 function inspectLine(line: string, nowMs: number): LineHit {
@@ -101,7 +105,9 @@ function inspectLine(line: string, nowMs: number): LineHit {
   const strong = [...new Set([...f.matchAll(STRONG)].map((m) => m[1]!.replace(/\s+/g, " ")))];
   const weak = [...new Set([...f.matchAll(WEAK)].map((m) => m[1]!.replace(/\s+/g, " ")))];
   const dates = extractDates(line);
-  const relevantDate = dates.some((d) => { const t = Date.parse(d); return t >= nowMs - DAY && t <= nowMs + 1095 * DAY; });
+  const due = (d: string, from: number) => { const t = Date.parse(d); return t > from && t <= nowMs + 1095 * DAY; };
+  const relevantDate = dates.length > 0 && (dates.some((d) => due(d, nowMs))
+    || [...f.matchAll(DUE)].some((m) => extractDates(f.slice(m.index, m.index + 40)).some((d) => due(d, nowMs - DAY))));
   const first = Math.min(...[...f.matchAll(STRONG), ...f.matchAll(WEAK)].map((m) => m.index ?? 0), line.length);
   return { line, strong, weak, dates, relevantDate, at: first === line.length ? 0 : first };
 }

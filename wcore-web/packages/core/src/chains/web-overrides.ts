@@ -167,7 +167,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 10_000 },
     CHAIN: { NATIVE_LLAMA_ID: "coingecko:shido-2", NATIVE_GECKO_ID: "shido-2", GT_NETWORK: "shido-network" },
   },
-  SKALE: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "europa" } },
+  SKALE: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "europa", GT_NETWORK: "skale-europa" } },
   // 2026-12-22 : seuls les deux hôtes de la fondation Solana acceptent encore la lecture des jetons
   // (getTokenAccountsByOwner), chacun avec son propre quota ; ils passent donc en premier. publicnode
   // la refuse après 3 s et Pocket aussitôt : ils ne servent qu'au solde natif. À quatre, la majorité

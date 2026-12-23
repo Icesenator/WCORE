@@ -73,18 +73,20 @@ test("the two bulk prefetches are issued together, not one after the other", asy
   assert.equal(peak, 2, `both prefetches must overlap, peak was ${peak}`);
 });
 
-test("GeckoTerminal still takes precedence over DefiLlama for a shared contract", async () => {
+// LINK on Arc (2026-12-23): GeckoTerminal quoted 2.7 times its price, close enough to pass as agreement within 3x.
+test("DefiLlama keeps its price for a contract GeckoTerminal also quotes, as in the per-token cascade", async () => {
   const priceCache = new MemoryPricingCache();
+  priceCache.setMarker(gtConfirmMarkerKey("base", TOKEN), "GT_OK");
   const result = await scanHarness({
-    // DefiLlama answers first in wall-clock terms; precedence must not depend on that.
+    // GeckoTerminal answers last in wall-clock terms; precedence must not depend on that.
     onLlama: async () => new Map([[TOKEN, 10]]),
     onGt: async () => {
       await new Promise((r) => setTimeout(r, 30));
-      return new Map([[TOKEN, 20]]);
+      return new Map([[TOKEN, 27]]);
     },
   }, priceCache);
 
-  assert.equal(tokenPrice(result as never), 20, "the original ordering applied GeckoTerminal last, so it wins");
+  assert.equal(tokenPrice(result as never), 10);
 });
 
 test("one prefetch failing does not lose the other", async () => {

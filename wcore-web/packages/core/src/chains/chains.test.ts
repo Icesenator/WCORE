@@ -153,13 +153,13 @@ test("Aevo is read on its own node, never on BitYuan", () => {
   assert.deepEqual(getChain("AEVO")?.RPC?.ENDPOINTS, ["https://rpc-aevo-mainnet-prod-0.t.conduit.xyz"]);
 });
 
-// GeckoTerminal's own list of networks, 2026-12-23. Three of our names were not in it; "sei-network" and "hyperliquid"
+// GeckoTerminal's own list of networks, 2026-12-23. Four of our names were not in it; "sei-network" and "hyperliquid"
 // are, but for the other half of these chains, where none of the EVM contracts exist.
 test("GeckoTerminal is asked for each chain under its own name", async () => {
   const contract = "0x00000000000000000000000000000000000000aa";
   for (const [key, network] of [
     ["ETHEREUM_CLASSIC", "ethereum_classic"], ["HYPEREVM", "hyperevm"], ["LIGHTLINK", "lightlink-phoenix"], ["SEI", "sei-evm"],
-    ["SHIDO_NETWORK", "shido-network"], ["ARC", "arc"], ["FLOW", "flow-evm"],
+    ["SHIDO_NETWORK", "shido-network"], ["SKALE", "skale-europa"], ["ARC", "arc"], ["FLOW", "flow-evm"],
   ] as const) {
     const asked = new Set<string>();
     const source = new GeckoTerminalPriceSource(undefined, (async (url: string) => {

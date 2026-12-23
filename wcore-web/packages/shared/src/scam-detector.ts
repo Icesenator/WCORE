@@ -3,7 +3,7 @@
 // disagrees with the totalEur computed by the API. Bump SCAM_RULES_VERSION whenever
 // rules change so consumers can invalidate their cached results.
 
-export const SCAM_RULES_VERSION = 41;
+export const SCAM_RULES_VERSION = 42;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -506,10 +506,14 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
     }
   }
 
+  // 15b. Confirmed honeypot: anyone can borrow a known ticker, so it exempts from the softer
+  // signals below, never from this verdict.
+  if (enrichment?.goPlus?.available && enrichment.goPlus.isHoneypot) signals.push({ reason: "goplus: honeypot", weight: 4 });
+  if (enrichment?.gt?.available && enrichment.gt.isHoneypot === true) signals.push({ reason: "gt: flagged as honeypot", weight: 4 });
+
   // 16. GoPlus security verdict.
   if (!isKnownToken(s.toUpperCase(), contract) && enrichment?.goPlus?.available) {
     const g = enrichment.goPlus;
-    if (g.isHoneypot) signals.push({ reason: "goplus: honeypot", weight: 4 });
     if (g.isBlacklisted) signals.push({ reason: "goplus: blacklist anti-sell", weight: 1 });
     if (g.canTakeBackOwnership) signals.push({ reason: "goplus: take-back ownership", weight: 1 });
     if (g.slippageModifiable) signals.push({ reason: "goplus: slippage modifiable", weight: 1 });
@@ -535,7 +539,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
       // gtScore === 0 means GT has not enough data to rate the token (observed:
       // World Chain dust with pool/holders components partially populated but
       // total 0) — it is "unrated", not "worst score". Only explicit nonzero
-      // scores feed the tiers; the isHoneypot flag below stays authoritative.
+      // scores feed the tiers; the isHoneypot flag above stays authoritative.
       if (score < 35) {
         signals.push({ reason: `gt score ${score.toFixed(1)}/100 (high risk)`, weight: 4 });
       } else if (score < 40) {
@@ -553,10 +557,6 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
     // (XCLAW: top10=99.4%, score=53.1).
     if (top10 != null && top10 >= 80 && holders != null && score != null && score > 0 && score < 50) {
       signals.push({ reason: `top 10 holders own ${top10.toFixed(1)}% (${holders} holders)`, weight: 2 });
-    }
-
-    if (gt.isHoneypot === true) {
-      signals.push({ reason: "gt: flagged as honeypot", weight: 4 });
     }
   }
 

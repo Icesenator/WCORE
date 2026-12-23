@@ -272,3 +272,17 @@ it("a jetton with absurd decimals is worth nothing, and the wallet is still read
   assert.equal(read.native.balance, 2);
   assert.equal(read.tokens[0]?.balance, 0);
 });
+
+describe("getTonWalletAssets after the caller has left", () => {
+  it("prices no further token", async () => {
+    const balances = Array.from({ length: 500 }, (_, i) => ({ balance: "1000000000", jetton: { address: `0:${i.toString(16).padStart(64, "0")}`, name: `T${i}`, symbol: `T${i}`, decimals: 9 } }));
+    const { fetch: fetchImpl } = makeFetch({ balance: "1000000000" }, { balances });
+    const ctrl = new AbortController();
+    let asked = 0;
+    const none = { getTokenPriceUsd: async () => { asked += 1; ctrl.abort(); return null; }, getNativePriceUsd: async () => null };
+    const sources = { defillama: none, dexscreener: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: none } as never;
+    const result = await getTonWalletAssets("EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "TON", { fetchImpl, fxRate: 0.92, sources, priceCache: new MemoryPricingCache(), signal: ctrl.signal });
+    assert.ok(asked < 100, `${asked} price calls`);
+    assert.ok(result.errors.some((e) => e.startsWith("[DEGRADED] ton pricing stopped")), result.errors.join(" | "));
+  });
+});

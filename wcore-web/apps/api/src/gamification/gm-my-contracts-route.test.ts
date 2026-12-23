@@ -112,19 +112,44 @@ test("random: the chains a wallet can pay on are read for the signed-in wallet, 
   app.addHook("onRequest", async (req) => { (req as unknown as { user: { id: string; address: string } }).user = { id: "u1", address: USER }; });
   const row = { id: "c1", chainKey: "BASE", contractAddress: C1, creatorAddress: null };
   await registerGmContractsRoutes(app, { gmContract: { findMany: async () => [row] }, onchainGm: { findMany: async () => [] } } as never, {
-    getChainRpcs: () => ["https://1.1.1.1"], PLATFORM_OWNER: { EVM: OWNER_EVM, SVM: "o" },
+    getChainRpcs: () => ["https://1.1.1.1"], PLATFORM_OWNER: { EVM: OWNER_EVM, SVM: "o" }, nativePriceUsd: async () => 3000,
   } as never);
   const asked: string[] = [];
   const real = globalThis.fetch;
   globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
     if (init?.body) asked.push(JSON.parse(init.body).params[0]);
-    return Response.json(init?.body ? { result: "0xde0b6b3a7640000" } : { price: 3000 });
+    return Response.json(init?.body ? { result: "0xde0b6b3a7640000" } : {});
   }) as typeof fetch;
   try {
     for (let i = 0; i < 3; i++) assert.equal((await app.inject({ url: `/api/gm/random?address=${C2}` })).json().contractAddress, C1);
   } finally { globalThis.fetch = real; }
   assert.deepEqual(asked, [USER]);
   await app.close();
+});
+
+test("random: each creator has one chance per chain, however many contracts", async (t) => {
+  const many = Array.from({ length: 9 }, (_, i) => ({ id: `m${i}`, chainKey: "BASE", contractAddress: `0x300000000000000000000000000000000000000${i}`, creatorAddress: OWNER_EVM }));
+  const one = { id: "one", chainKey: "BASE", contractAddress: C1, creatorAddress: C2 };
+  const elsewhere = { id: "two", chainKey: "OPTIMISM", contractAddress: C2, creatorAddress: C2 };
+  const pick = async (rows: unknown[], draw: number, url: string, address?: string) => {
+    const app = Fastify();
+    if (address) app.addHook("onRequest", async (req) => { (req as unknown as { user: { id: string; address: string } }).user = { id: "u1", address }; });
+    await registerGmContractsRoutes(app, { gmContract: { findMany: async () => rows }, onchainGm: { findMany: async () => [] } } as never, {
+      getChainRpcs: () => ["https://1.1.1.1"], PLATFORM_OWNER: { EVM: OWNER_EVM, SVM: "o" },
+      nativePriceUsd: async (chainKey: string) => (chainKey === "BASE" ? 3000 : null),
+    } as never);
+    t.mock.method(globalThis, "fetch", async () => Response.json({ result: "0xde0b6b3a7640000" }));
+    t.mock.method(Math, "random", () => draw);
+    const { contractAddress } = (await app.inject({ url })).json();
+    t.mock.restoreAll();
+    await app.close();
+    return contractAddress;
+  };
+  assert.equal(await pick([one, ...many], 0.49, "/api/gm/random?chain=base"), C1);
+  assert.notEqual(await pick([one, ...many], 0.51, "/api/gm/random?chain=base"), C1);
+  assert.equal(await pick([elsewhere, one, ...many], 0.49, `/api/gm/random?address=${USER}`, USER), C1, "the same from the header button, on the chains the wallet can pay on");
+  assert.equal(await pick([...many, one, elsewhere], 0.34, "/api/gm/random"), C1, "a contract on another chain is another chance");
+  assert.equal(await pick([...many, one, elsewhere], 0.67, "/api/gm/random"), C2);
 });
 
 test("has-deployed: one search of the chain for requests that arrive together, or within a minute", async () => {

@@ -6,6 +6,10 @@ import type { PrismaClient } from "@wcore/db";
 import { canonicalChainKey, getFactory, GM_HISTORICAL_FACTORIES } from "@wcore/shared";
 import type { GmHelpersDeps } from "./gm-helpers.js";
 import { createGmHelpers } from "./gm-helpers.js";
+import { GM_DEPLOY_FEE_USD, isBelowAnnounced } from "./gm-tip.js";
+
+/** From this day a contract is offered to others once its deployment is verified; those before stay as they are. */
+const DEPLOY_VERIFIED_SINCE = new Date("2026-12-24T00:00:00Z");
 
 const DISABLED_GM_CONTRACTS = new Set([
   "base:0x4622e578ca79864dd475cc241e623e2ba556fb1b",
@@ -136,6 +140,17 @@ export function pickCreatorContractsFirst<T extends GmRandomContract>(contracts:
   return mine.length > 0 ? mine : contracts;
 }
 
+/** Each creator has one chance per chain, however many contracts they deployed there. */
+function pickFairly<T extends GmRandomContract>(contracts: T[]): T {
+  const oneOf = <V>(values: V[]): V => values[Math.floor(Math.random() * values.length)]!;
+  const groups = new Map<string, T[]>();
+  for (const contract of contracts) {
+    const key = `${contract.chainKey}:${contract.creatorAddress ?? ""}`.toLowerCase();
+    groups.set(key, [...(groups.get(key) ?? []), contract]);
+  }
+  return oneOf(oneOf([...groups.values()]));
+}
+
 // True when a chainKey belongs to a retired chain (preserved for read-only history).
 export function isHistoricalChainKey(chainKey: string): boolean {
   return Object.prototype.hasOwnProperty.call(GM_HISTORICAL_FACTORIES, chainKey.trim().toLowerCase());
@@ -153,6 +168,8 @@ export async function registerGmContractsRoutes(
   prisma: PrismaClient,
   deps: GmHelpersDeps & {
     getChainRpcs: (chainKey: string) => string[] | undefined;
+    /** Null when the price is unknown. */
+    nativePriceUsd: (chainKey: string) => Promise<number | null>;
     readGmContractBalances: (chainKey: string, contractAddress: string) => Promise<{ creatorBalance: string; platformBalance: string }>;
     readGmContractBalancesBatch: (chainKey: string, contracts: Array<{ contractAddress: string }>) => Promise<Map<string, { creatorBalance: string; platformBalance: string }>>;
     CONTRACT_DEPLOYED_EVENT: string;
@@ -233,16 +250,27 @@ export async function registerGmContractsRoutes(
     const existing = await prisma.gmContract.findFirst({
       where: { chainKey: { equals: chainKey, mode: "insensitive" }, contractAddress: contractAddress.toLowerCase() },
     });
-    if (existing) return reply.code(409).send({ error: "contract_already_registered", id: existing.id });
+    // A contract found on the chain by the search has no transaction yet: its owner completes it here.
+    if (existing && (existing.deployTxHash || existing.ownerId !== req.user.id)) return reply.code(409).send({ error: "contract_already_registered", id: existing.id });
 
     const receipt = await fetchDeployReceipt(chainKey, txHash);
     const verifiedContract = receipt ? findVerifiedDeployedContract(receipt, factory.address, CONTRACT_DEPLOYED_EVENT, req.user.address ?? "") : null;
     if (verifiedContract !== contractAddress.toLowerCase()) {
       return reply.code(400).send({ error: "deploy_verification_failed" });
     }
+    const { result: tx } = await deps.rpcFetch(getChainRpcs(chainKey) ?? [], { jsonrpc: "2.0", id: 1, method: "eth_getTransactionByHash", params: [txHash] }) as { result?: { value?: unknown } | null };
+    if (typeof tx?.value !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(tx.value)) return reply.code(503).send({ error: "deploy_fee_unreadable" });
+    if (isBelowAnnounced(BigInt(tx.value), GM_DEPLOY_FEE_USD, await deps.nativePriceUsd(chainKey))) {
+      req.log.warn({ chain: chainKey }, "gm contract refused: fee too low");
+      return reply.code(400).send({ error: "deploy_fee_too_low" });
+    }
 
-    const contract = await prisma.gmContract.create({
-      data: { chainKey, contractAddress: contractAddress.toLowerCase(), creatorAddress: req.user.address?.toLowerCase(), ownerId: req.user.id, deployTxHash: txHash },
+    const row = { creatorAddress: req.user.address?.toLowerCase(), ownerId: req.user.id, deployTxHash: txHash };
+    const key = { chainKey, contractAddress: contractAddress.toLowerCase() };
+    const contract = await prisma.gmContract.upsert({
+      where: existing ? { id: existing.id } : { chainKey_contractAddress: key },
+      update: row,
+      create: { ...key, ...row },
     });
 
     return { contract };
@@ -255,7 +283,10 @@ export async function registerGmContractsRoutes(
     const chain = gmRandom.chain ?? "";
     const userAddress = (gmRandom.address || "").trim().toLowerCase();
 
-    const where: Record<string, unknown> = chain ? { chainKey: { equals: canonicalChainKey(chain), mode: "insensitive" } } : {};
+    const where = {
+      ...(chain ? { chainKey: { equals: canonicalChainKey(chain), mode: "insensitive" as const } } : {}),
+      OR: [{ deployTxHash: { not: null } }, { createdAt: { lt: DEPLOY_VERIFIED_SINCE } }, ...(userAddress ? [{ creatorAddress: userAddress }] : [])],
+    };
     const contracts: GmRandomContract[] = filterUnsupportedGmChains(filterDisabledGmContracts(await prisma.gmContract.findMany({ where, select: { chainKey: true, contractAddress: true, id: true, creatorAddress: true } })));
     if (contracts.length === 0) return reply.code(404).send({ error: "no_contracts_available" });
 
@@ -303,11 +334,8 @@ export async function registerGmContractsRoutes(
             const balanceWei = BigInt(data.result ?? "0x0");
             if (balanceWei === 0n) return;
 
-            // Native price via internal API (cached 24h server-side).
-            const priceRes = await fetch(`${process.env.INTERNAL_API_URL || "http://localhost:4000"}/api/price/native?chain=${chainKey}`, { signal: AbortSignal.timeout(3000) });
-            const priceData = await priceRes.json() as { price?: number };
-            const priceUsd = priceData.price ?? 0;
-            if (priceUsd <= 0) return;
+            const priceUsd = await deps.nativePriceUsd(chainKey);
+            if (priceUsd === null) return;
 
             const balanceUsd = Number(balanceWei) / 1e18 * priceUsd;
             if (balanceUsd >= 0.10) chainsWithBalance.add(chainKey);
@@ -322,14 +350,14 @@ export async function registerGmContractsRoutes(
       // Filter eligible contracts to chains with sufficient balance
       const balanceEligible = eligible.filter(c => chainsWithBalance.has(c.chainKey));
       if (balanceEligible.length > 0) {
-        const pick = balanceEligible[Math.floor(Math.random() * balanceEligible.length)]!;
+        const pick = pickFairly(balanceEligible);
         return { chainKey: pick.chainKey, contractAddress: pick.contractAddress };
       }
       // Fallback: no chains with sufficient balance — return any eligible contract
       // (tx will fail but at least we return something)
     }
 
-    const pick = eligible[Math.floor(Math.random() * eligible.length)]!;
+    const pick = pickFairly(eligible);
     return { chainKey: pick.chainKey, contractAddress: pick.contractAddress };
   });
 

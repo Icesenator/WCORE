@@ -46,6 +46,7 @@ test("API : POST /api/gm/onchain refuse une chaîne sans factory GM active, avan
     startOfUtcDay: (date: Date) => new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())),
     // Un RPC existe pour toutes les chaînes : seul le contrôle de factory peut refuser Gravity.
     getChainRpc: () => { rpcLookups++; return "https://203.0.113.10"; },
+    nativePriceUsd: async () => null,
     getChainRpcs: () => ["https://203.0.113.10"],
     checkStreakBadges: async () => {},
     addReferralBonus: async () => {},

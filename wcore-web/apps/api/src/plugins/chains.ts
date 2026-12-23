@@ -3,6 +3,13 @@ import type { CircuitBreaker, CacheStore, CoinGeckoSimplePrice } from "@wcore/co
 import { NativePriceQuerySchema } from "../schemas.js";
 import { isAdminAuthorized } from "../admin-auth.js";
 
+declare module "fastify" {
+  interface FastifyInstance {
+    /** Price of a chain's native coin, as GET /api/price/native answers it. */
+    nativePriceUsd(chainKey: string): Promise<number | null>;
+  }
+}
+
 export interface ChainsPluginDeps {
   circuitBreakers: Map<string, CircuitBreaker>;
   cache: CacheStore;
@@ -146,19 +153,14 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
     return Object.fromEntries(Object.entries(data).map(([id, coin]) => [id, freshCoinGeckoUsd(coin)]));
   });
 
-  app.get("/api/price/native", async (req, reply) => {
-    reply.header("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
-    const chainKey = (NativePriceQuerySchema.parse(req.query).chain || "ethereum").toLowerCase();
+  const readNativePrice = async (chainKey: string): Promise<{ price: number; source: string } | { price: null }> => {
     const cfg = getChain(chainKey.toUpperCase());
     const llamaId = cfg?.CHAIN?.NATIVE_LLAMA_ID;
     // Never guessed from the chain name: a coin of the same name gave SKALE, KiteAI and others a wrong price.
     const geckoId = cfg?.CHAIN?.NATIVE_GECKO_ID;
     // No provider id in the registry: no price, and nothing read from the cache, which may still
     // hold a price stored under a guessed id.
-    if (cfg && !llamaId && !geckoId) {
-      reply.header("Cache-Control", "no-store");
-      return { price: null };
-    }
+    if (cfg && !llamaId && !geckoId) return { price: null };
 
     // v2: under the first key, CoinGecko's stale prices were stored again at every refresh, dated of that refresh.
     const cacheKey = `native_price:v2:${chainKey}`;
@@ -220,9 +222,15 @@ export async function chainsPlugin(app: FastifyInstance, deps: ChainsPluginDeps)
     // transient outage doesn't break the GM tip flow.
     const lastKnown = (await readCache()) ?? cached;
     if (lastKnown?.price && Date.now() - (lastKnown.at ?? 0) <= lastPriceMaxAge) return { price: lastKnown.price, source: `${lastKnown.source}-cached` };
-    // An empty answer must not be cached: the GM button's retries would read it again for 60 s.
-    reply.header("Cache-Control", "no-store");
     return { price: null };
+  };
+  app.decorate("nativePriceUsd", async (chainKey: string) => (await readNativePrice(chainKey.toLowerCase())).price);
+
+  app.get("/api/price/native", async (req, reply) => {
+    const answer = await readNativePrice((NativePriceQuerySchema.parse(req.query).chain || "ethereum").toLowerCase());
+    // An empty answer must not be cached: the GM button's retries would read it again for 60 s.
+    reply.header("Cache-Control", answer.price === null ? "no-store" : "public, max-age=60, stale-while-revalidate=120");
+    return answer;
   });
 
   // --- Pricing: EUR/USD rate ---

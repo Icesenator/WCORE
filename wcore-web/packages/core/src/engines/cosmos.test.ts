@@ -756,7 +756,7 @@ test("a unit price keeps its precision, for the native coin and for a token", as
   // reported at 0.03, and anything below half a cent at 0.
   const osmo = "ibc/14F9BC3E44B8A9C1BE1FB08980FAB87034C9905EF17CF2F5008FC085218811CC";
   const sources: PricingSourceSet = {
-    defillama: { getTokenPriceUsd: async () => 0.0347, getNativePriceUsd: async () => 0.0043 },
+    defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async (_token, id) => (id === "coingecko:osmosis" ? 0.0347 : 0.0043) },
     dexscreener: { getTokenPriceUsd: async () => null },
     geckoterminal: { getTokenPriceUsd: async () => null },
     coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => null },
@@ -766,7 +766,7 @@ test("a unit price keeps its precision, for the native coin and for a token", as
   const fetchImpl = async (url: string) => {
     const body = url.includes("/balances/")
       ? { balances: [{ denom: "uatom", amount: "1000000000" }, { denom: osmo, amount: "1000000000" }] }
-      : url.includes("/ibc/") ? { denom: { base: "uosmo", trace: [{ port_id: "transfer", channel_id: "channel-141" }] }, denom_trace: { base_denom: "uosmo", path: "transfer/channel-141" } } : {};
+      : {};
     return { ok: true, status: 200, json: async () => body } as Response;
   };
 
@@ -777,4 +777,93 @@ test("a unit price keeps its precision, for the native coin and for a token", as
   const token = result.tokens.find((t) => t.denom === osmo);
   assert.equal(token?.priceEur, 0.0347);
   assert.equal(token?.valueEur, 34.7);
+});
+
+// ── A native coin entirely sent ────────────────────────────────────────
+
+/** A wallet known to hold 7 ATOM, whose first node now lists another coin only. */
+async function readAfterSendingAll(opts: { atomElsewhere: string; stakingDown?: boolean }) {
+  const other = { denom: "ibc/14F9BC3E44B8A9C1BE1FB08980FAB87034C9905EF17CF2F5008FC085218811CC", amount: "1000000" };
+  const cache = new MemoryCacheStore();
+  await cache.set(`native:cosmos_hub:${OWNER}`, { balance: "7000000" }, 60_000);
+  await cache.set(`bal:cosmos_hub:${OWNER}`, [{ denom: "uatom", amount: "7000000" }, other], 60_000);
+  const fetchImpl = async (url: string) => {
+    if (opts.stakingDown && url.includes("/staking/")) return { ok: false, status: 503, json: async () => ({}) } as Response;
+    const body = url.includes("/by_denom?denom=uatom")
+      ? { balance: { denom: "uatom", amount: opts.atomElsewhere } }
+      : url.includes("/bank/v1beta1/balances/") ? { balances: [other] } : { delegation_responses: [], unbonding_responses: [], total: [] };
+    return { ok: true, status: 200, json: async () => body } as Response;
+  };
+  return getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: fetchImpl as never, sources: NO_PRICE_SOURCES, fxRate: 1, cache });
+}
+
+test("a native coin entirely sent is zero, even when the wallet still holds something else", async () => {
+  // Another node was asked whether the whole wallet was empty: with one coin left it never
+  // said yes, and the coins already sent stayed on display for a day.
+  const result = await readAfterSendingAll({ atomElsewhere: "0" });
+
+  assert.equal(result.native.balance, 0);
+  assert.deepEqual(result.errors.filter((e) => e.includes("DEGRADED")), []);
+});
+
+test("the last known native balance stands when another node still sees it", async () => {
+  const result = await readAfterSendingAll({ atomElsewhere: "7000000" });
+
+  assert.equal(result.native.balance, 7);
+  assert.ok(result.errors.some((e) => e.includes("empty live response uncorroborated")), result.errors.join(" | "));
+});
+
+test("a native balance is not zero as long as the staked part could not be read", async () => {
+  const result = await readAfterSendingAll({ atomElsewhere: "0", stakingDown: true });
+
+  assert.equal(result.native.balance, 7);
+  assert.ok(result.errors.some((e) => e.includes("[DEGRADED] native balance")), result.errors.join(" | "));
+});
+
+// ── Balances given page by page ────────────────────────────────────────
+
+/** A node that gives `pages` one after the other, the key of a page being its number. */
+function pagedNode(pages: Array<Array<{ denom: string; amount: string }>>, opts: { failAt?: number; endless?: boolean } = {}) {
+  let reads = 0;
+  const fetchImpl = async (url: string) => {
+    if (!url.includes("/bank/v1beta1/balances/")) return { ok: true, status: 200, json: async () => ({ delegation_responses: [], unbonding_responses: [], total: [] }) } as Response;
+    reads += 1;
+    const page = Number(new URL(url).searchParams.get("pagination.key") ?? 0);
+    if (page === opts.failAt) return { ok: false, status: 500, json: async () => ({}) } as Response;
+    const next = opts.endless ? "1" : page + 1 < pages.length ? String(page + 1) : null;
+    return { ok: true, status: 200, json: async () => ({ balances: pages[page], pagination: { next_key: next, total: "0" } }) } as Response;
+  };
+  return { fetchImpl: fetchImpl as never, reads: () => reads };
+}
+
+const SPAM = Array.from({ length: 100 }, (_, i) => ({ denom: `factory/cosmos1spam/${i}`, amount: "1" }));
+
+test("a wallet holding more denoms than one page is read to the end", async () => {
+  // Nodes give 100 denoms at a time, in alphabetical order: the native coin comes last.
+  const node = pagedNode([SPAM, [{ denom: "uatom", amount: "5000000" }]]);
+
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: node.fetchImpl, sources: NO_PRICE_SOURCES, fxRate: 1 });
+
+  assert.equal(result.native.balance, 5);
+  assert.equal(node.reads(), 2);
+});
+
+test("a page that cannot be read fails the whole read, which is never presented as complete", async () => {
+  const node = pagedNode([SPAM, [{ denom: "uatom", amount: "5000000" }]], { failAt: 1 });
+  const cache = new MemoryCacheStore();
+  await cache.set(`bal:cosmos_hub:${OWNER}`, [{ denom: "uatom", amount: "7000000" }], 60_000);
+
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: node.fetchImpl, sources: NO_PRICE_SOURCES, fxRate: 1, cache });
+
+  assert.ok(result.errors.includes("balances HTTP 500"), JSON.stringify(result.errors));
+  assert.equal(result.native.balance, 7, "the last known balances are used, as for any failed read");
+});
+
+test("a node that never ends its list is a failed read, after a bounded number of requests", async () => {
+  const node = pagedNode([SPAM, SPAM], { endless: true });
+
+  const result = await getCosmosWalletAssets(OWNER, "cosmos_hub", { fetchImpl: node.fetchImpl, sources: NO_PRICE_SOURCES, fxRate: 1 });
+
+  assert.ok(result.errors.some((e) => e.startsWith("balances error:")), JSON.stringify(result.errors));
+  assert.ok(node.reads() <= 20, `${node.reads()} requests`);
 });

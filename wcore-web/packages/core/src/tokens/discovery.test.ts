@@ -100,9 +100,10 @@ test("discoverTokensForWallet caches explorer discovery with the stable wallet c
   assert.deepEqual(second, first);
 });
 
-test("discoverTokensForWallet skips log discovery when explorer finds tokens", async () => {
+test("discoverTokensForWallet skips log discovery when a trusted explorer finds tokens", async () => {
   let logCalls = 0;
   const tokens = await discoverTokensForWallet("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "BASE", {
+    trustExplorerWhenClean: true,
     explorerDiscovery: async () => ({
       tokens: [{ contract: "0xcccccccccccccccccccccccccccccccccccccccc", symbol: "FAST", name: "Fast Indexer", decimals: 18, source: "indexer" }],
       errors: [],
@@ -150,6 +151,28 @@ test("discoverTokensForWallet falls back to logs when explorer returns an error"
 
   assert.equal(logCalls, 1);
   assert.ok(tokens.some((token) => token.symbol === "LOG"));
+});
+
+// An explorer hosted by a chain sees old transfers but may lag behind: it adds to the log search, never replaces it.
+const OLD_TOKEN = "0xcccccccccccccccccccccccccccccccccccccccc", RECENT_TOKEN = "0xdddddddddddddddddddddddddddddddddddddddd";
+async function discoverWithBoth(explorerErrors: string[], logErrors: string[]) {
+  const resolved: string[] = [], errors: string[] = [];
+  const tokens = await discoverTokensForWallet("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "BASE", {
+    errors,
+    explorerDiscovery: async () => ({ tokens: explorerErrors.length ? [] : [{ contract: OLD_TOKEN, symbol: "OLD", name: "Old Token", decimals: 18, source: "indexer" as const }], errors: explorerErrors }),
+    logDiscovery: async () => ({ contracts: logErrors.length ? [] : [OLD_TOKEN, RECENT_TOKEN], errors: logErrors }),
+    metadata: async (contract) => { resolved.push(contract); return { token: { contract, symbol: "LOG", name: "Log Token", decimals: 18, source: "logs" }, errors: [] }; },
+  });
+  return { found: tokens.map((t) => t.contract).filter((c) => c === OLD_TOKEN || c === RECENT_TOKEN), resolved, errors };
+}
+
+test("an untrusted explorer adds its tokens to those of the log search, each one once", async () => {
+  assert.deepEqual(await discoverWithBoth([], []), { found: [OLD_TOKEN, RECENT_TOKEN], resolved: [RECENT_TOKEN], errors: [] });
+});
+
+test("an untrusted explorer and the log search each survive the failure of the other", async () => {
+  assert.deepEqual(await discoverWithBoth(["explorer HTTP 500"], []), { found: [OLD_TOKEN, RECENT_TOKEN], resolved: [OLD_TOKEN, RECENT_TOKEN], errors: ["explorer HTTP 500"] });
+  assert.deepEqual(await discoverWithBoth([], ["eth_getLogs failed"]), { found: [OLD_TOKEN], resolved: [], errors: ["eth_getLogs failed"] });
 });
 
 test("discoverTokensForWallet survives cache read failure", async () => {

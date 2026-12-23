@@ -255,6 +255,18 @@ test("a price once found by symbol is refused from the cache too, unless the cal
   }
 });
 
+// Endurance is priced by CoinGecko alone: refusing that source from the cache must not reach native coins.
+test("a native coin keeps its last CoinGecko price while no source answers", async () => {
+  const nowMs = Date.now();
+  const cache = new MemoryPricingCache();
+  await cache.setPrice("native@endurance", { priceEur: 0.06, ts: nowMs - 3 * 3_600_000, source: "coingecko" });
+  const result = await priceTokenCascade({
+    token: token({ key: "native@endurance", isNative: true, symbol: "ACE", chain: { ...baseChain, key: "ENDURANCE" } }),
+    fxRate, cache, sources: sourceSet({}), nowMs,
+  });
+  assert.deepEqual([result.priceEur, result.stale], [0.06, true]);
+});
+
 test("a token only its symbol could price is reported once, without its contract", async () => {
   const lines: string[] = [];
   const original = console.warn;

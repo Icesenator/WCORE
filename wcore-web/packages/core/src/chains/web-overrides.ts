@@ -28,14 +28,24 @@
  * LLAMA_CHAIN_SLUG (2026-12-23) = nom de la chaîne chez DefiLlama, lu dans sa propre table (@defillama/sdk,
  * providers.json). Sous notre nom, il ne rendait presque rien. Ne pas corriger DEX_SLUG à la place : DexScreener et
  * GeckoTerminal le lisent aussi, sous d'autres noms.
+ *
+ * NAME, NATIVE_SYMBOL, NATIVE_LLAMA_ID, NATIVE_GECKO_ID (2026-12-23) = identité lue sur la chaîne et dans
+ * ethereum-lists/chains, là où le registre donnait le nom ou le prix d'une autre monnaie. Le nom, le symbole et le
+ * prix se corrigent ensemble : un prix juste sur un solde mal nommé tromperait autant.
  */
 export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   RPC?: {
     ENDPOINTS?: string[]; MAX_LOG_RANGE?: number; PAGINATE_LOGS?: boolean;
     LOG_ENDPOINTS?: string[]; LOG_CHUNK_BLOCKS?: number; MIN_LOG_SCAN_BLOCKS?: number;
   };
-  CHAIN?: { NATIVE_LLAMA_ID?: string; NATIVE_GECKO_ID?: string; LLAMA_CHAIN_SLUG?: string };
+  CHAIN?: {
+    NAME?: string; NATIVE_SYMBOL?: string; NATIVE_NAME?: string; NATIVE_LLAMA_ID?: string; NATIVE_GECKO_ID?: string;
+    LLAMA_CHAIN_SLUG?: string; GT_NETWORK?: string;
+  };
 }>> = {
+  // Ses deux nœuds servaient BitYuan, qui répond aussi 2999 : ses soldes passaient pour de l'ETH. Chainlist range
+  // BitYuan sous ce numéro : ne jamais importer ses nœuds pour Aevo.
+  AEVO: { RPC: { ENDPOINTS: ["https://rpc-aevo-mainnet-prod-0.t.conduit.xyz"] } },
   ARBITRUM_NOVA: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "arbitrum_nova" } },
   ARC: { CHAIN: { LLAMA_CHAIN_SLUG: "arc" } },
   // 2026-12-22, comme B2, CYBER, MATCHAIN et MERLIN : aucun nœud n'accepte plus de 1 000 blocs par appel.
@@ -45,6 +55,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     LOG_ENDPOINTS: ["https://avalanche-mainnet.gateway.tenderly.co", "https://avax.api.pocket.network"],
     PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000, MIN_LOG_SCAN_BLOCKS: 10_000,
   } },
+  AWAJI: { CHAIN: { NAME: "Awaji (testnet)", NATIVE_SYMBOL: "MIZU", NATIVE_NAME: "MIZU" } }, // réseau d'essai de MIZUHIKI, sans prix
   B2: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   BASE: { RPC: { MAX_LOG_RANGE: 5000 } },
   BOTANIX: { RPC: { MAX_LOG_RANGE: 2000 } },
@@ -53,6 +64,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     LOG_ENDPOINTS: ["https://public-bsc-mainnet.fastnode.io", "https://bsc.api.pocket.network"],
     PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 9_000,
   } },
+  BXN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:bxn", NATIVE_GECKO_ID: "bxn" } },
   CELO: { RPC: { LOG_ENDPOINTS: ["https://celo.api.pocket.network"], PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000 } },
   CITREA: { RPC: { MAX_LOG_RANGE: 1000 } },
   // 2026-12-22, comme PULSECHAIN et SHIDO_NETWORK : l'identifiant CoinGecko du registre n'a plus de prix
@@ -63,7 +75,9 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   },
   CRONOS: { RPC: { MAX_LOG_RANGE: 2000 } },
   CYBER: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "cyeth" } },
-  EDU_CHAIN: { CHAIN: { LLAMA_CHAIN_SLUG: "occ" } },
+  EDEN: { CHAIN: { NATIVE_SYMBOL: "TIA", NATIVE_NAME: "Celestia", NATIVE_LLAMA_ID: "coingecko:celestia", NATIVE_GECKO_ID: "celestia" } },
+  EDU_CHAIN: { CHAIN: { LLAMA_CHAIN_SLUG: "occ", NATIVE_LLAMA_ID: "coingecko:edu-coin", NATIVE_GECKO_ID: "edu-coin" } },
+  ENDURANCE: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:endurance", NATIVE_GECKO_ID: "endurance" } }, // « fusionist » ne répond plus
   // 1 000 blocs : accepté aussi par deux nœuds de la chaîne, qui prennent le relais.
   ETHEREUM: { RPC: {
     LOG_ENDPOINTS: ["https://rpc.mevblocker.io", "https://public-eth.nownodes.io"],
@@ -76,17 +90,29 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   } },
   FLARE: { RPC: { MAX_LOG_RANGE: 30 } }, // nœud Flare : "maximum is set to 30"
   FVM: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true } },
+  GENSYN: { CHAIN: { NATIVE_SYMBOL: "ETH", NATIVE_NAME: "Ether", NATIVE_LLAMA_ID: "coingecko:ethereum", NATIVE_GECKO_ID: "ethereum" } },
   GRAVITY: { RPC: { MAX_LOG_RANGE: 2000 } },
   HASHKEY: { CHAIN: { LLAMA_CHAIN_SLUG: "hsk" } },
   HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 } },
   ICB_NETWORK: { RPC: { LOG_CHUNK_BLOCKS: 1_000, PAGINATE_LOGS: true } },
   IMMUTABLE: { CHAIN: { LLAMA_CHAIN_SLUG: "imx" } },
   IOTA_EVM: { RPC: { LOG_CHUNK_BLOCKS: 1_000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "iotaevm" } },
+  KITEAI: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:kite-2", NATIVE_GECKO_ID: "kite-2" } },
+  // Le numéro 2800 est celui d'AERE Network, dont la monnaie n'a de prix nulle part.
+  LAYERAI: { CHAIN: {
+    NAME: "AERE Network", NATIVE_SYMBOL: "AERE", NATIVE_NAME: "AERE", NATIVE_LLAMA_ID: undefined, NATIVE_GECKO_ID: undefined,
+  } },
   LIGHTLINK: { RPC: { LOG_CHUNK_BLOCKS: 2_000, PAGINATE_LOGS: true, MIN_LOG_SCAN_BLOCKS: 17_000 }, CHAIN: { LLAMA_CHAIN_SLUG: "lightlink_phoenix" } },
   LINEA: { RPC: { LOG_ENDPOINTS: ["https://linea.api.pocket.network"], PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 10_000 } },
   MATCHAIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true } },
   MERLIN: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "merlin" } },
+  // Le numéro 1111 est celui de WEMIX3.0 ; la vraie Moonchain porte le 18686.
+  MOONCHAIN: { CHAIN: {
+    NAME: "WEMIX3.0", NATIVE_SYMBOL: "WEMIX", NATIVE_NAME: "WEMIX", NATIVE_LLAMA_ID: "coingecko:wemix-token", NATIVE_GECKO_ID: "wemix-token",
+    LLAMA_CHAIN_SLUG: "wemix", GT_NETWORK: "wemix",
+  } },
   MORPH: { RPC: { MAX_LOG_RANGE: 5000 } },
+  NEO_X: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:gas", NATIVE_GECKO_ID: "gas" } }, // sa monnaie est le GAS, pas le NEO
   // 2026-11-09 : HTTP 400 -32602 au-delà de 1 000 blocs (rpc.openledger.xyz ; Pocket zkLink Nova).
   // PAGINATE_LOGS : la fenêtre de 5 000 blocs est découpée en segments de MAX_LOG_RANGE au lieu
   // d'être plafonnée (pas de troncature silencieuse de la découverte).
@@ -127,6 +153,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     PAGINATE_LOGS: true, LOG_CHUNK_BLOCKS: 5_000, MIN_LOG_SCAN_BLOCKS: 9_000,
   } },
   ZETACHAIN: { CHAIN: { LLAMA_CHAIN_SLUG: "zeta" } },
+  ZKFAIR: { CHAIN: { NATIVE_SYMBOL: "USDC", NATIVE_NAME: "USD Coin", NATIVE_LLAMA_ID: "coingecko:usd-coin", NATIVE_GECKO_ID: "usd-coin" } }, // les frais s'y paient en USDC
   ZKLINKNOVA: { RPC: { MAX_LOG_RANGE: 1000, PAGINATE_LOGS: true }, CHAIN: { LLAMA_CHAIN_SLUG: "zklink" } },
 };
 

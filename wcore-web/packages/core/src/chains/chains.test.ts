@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GM_FACTORIES, RUNTIME_CHAIN_CONFIG_SCHEMA } from "@wcore/shared";
 import { chainList, getChain } from "./index.js";
+import { priceTokenCascade } from "../pricing/cascade.js";
 import { DefiLlamaPriceSource } from "../pricing/sources/defillama.js";
+import { MemoryPricingCache, type PricingSourceSet } from "../pricing/types.js";
 
 test("every published chain satisfies the runtime schema", () => {
   const failures = chainList.flatMap((chain) => {
@@ -105,6 +107,40 @@ test("DefiLlama is asked for a token under its own name for the chain", async ()
   }
   // DexScreener and GeckoTerminal read DEX_SLUG too, under other names.
   assert.equal(getChain("PLUME")?.CHAIN?.DEX_SLUG, "plume-network");
+});
+
+// Read on the chains and in ethereum-lists/chains on 2026-12-23. The registry gave these balances the name or the
+// price of another coin: GAS was priced as NEO, 62% too high, and WEMIX was called Moonchain.
+test("a native balance carries the name and the price of the coin its chain really uses", async () => {
+  for (const [key, chainId, name, symbol, id] of [
+    ["AEVO", 2999, "Aevo", "ETH", "ethereum"], ["NEO_X", 47763, "Neo X", "GAS", "gas"], ["GENSYN", 685689, "Gensyn", "ETH", "ethereum"],
+    ["EDEN", 714, "Eden", "TIA", "celestia"], ["ZKFAIR", 42766, "zkFair", "USDC", "usd-coin"], ["KITEAI", 2366, "KiteAI", "KITE", "kite-2"],
+    ["EDU_CHAIN", 41923, "EDU Chain", "EDU", "edu-coin"], ["ENDURANCE", 648, "Endurance", "ACE", "endurance"], ["BXN", 488, "BXN", "BXN", "bxn"],
+    ["MOONCHAIN", 1111, "WEMIX3.0", "WEMIX", "wemix-token"], ["LAYERAI", 2800, "AERE Network", "AERE", null], ["AWAJI", 6497, "Awaji (testnet)", "MIZU", null],
+  ] as const) {
+    const chain = getChain(key)!;
+    assert.deepEqual([chain.CHAIN?.CHAIN_ID, chain.CHAIN?.NAME, chain.CHAIN?.NATIVE_SYMBOL], [chainId, name, symbol]);
+    assert.doesNotMatch(String(chain.CHAIN?.NATIVE_NAME), /Moonchain|LayerAI/);
+    const asked: Array<string | undefined> = [];
+    const native = { getTokenPriceUsd: async () => null, getNativePriceUsd: async (_token: unknown, coin?: string) => { asked.push(coin); return null; } };
+    const other = { getTokenPriceUsd: async () => null };
+    const sources: PricingSourceSet = { defillama: native, coingecko: native, dexscreener: other, geckoterminal: other, jupiter: other, onchainV3: other };
+    await priceTokenCascade({
+      token: { key: `native@${key.toLowerCase()}`, isNative: true, symbol, chain },
+      fxRate: 1, cache: new MemoryPricingCache(), sources,
+    });
+    assert.deepEqual(asked, id ? [`coingecko:${id}`, id] : [undefined, undefined], key);
+  }
+});
+
+// BitYuan answers eth_chainId with 2999 too, and Chainlist lists it under that number: its balances were shown as ETH.
+test("Aevo is read on its own node, never on BitYuan", () => {
+  assert.deepEqual(getChain("AEVO")?.RPC?.ENDPOINTS, ["https://rpc-aevo-mainnet-prod-0.t.conduit.xyz"]);
+});
+
+test("tokens of WEMIX3.0 are priced on WEMIX3.0", () => {
+  const { LLAMA_CHAIN_SLUG, GT_NETWORK } = getChain("MOONCHAIN")!.CHAIN!;
+  assert.deepEqual([LLAMA_CHAIN_SLUG, GT_NETWORK], ["wemix", "wemix"]);
 });
 
 test("Robinhood Chain is registered with verified mainnet metadata", () => {

@@ -42,6 +42,12 @@ describe("chain icon manifest", () => {
     );
   });
 
+  test("a chain does not wear the logo of the project it was mistaken for", () => {
+    const icons = manifest as Record<string, string>;
+    assert.equal(icons.MOONCHAIN, "https://icons.llamao.fi/icons/chains/rsz_wemix3.0.jpg", "chain 1111 is WEMIX3.0");
+    assert.equal(icons.LAYERAI, undefined, "chain 2800 is AERE Network: its monogram, not the LayerAI logo");
+  });
+
   test("DBK Chain uses its official logo, without script or external reference", () => {
     const src = (manifest as Record<string, string>).DBK_CHAIN;
     assert.equal(src, "/chains/DBK_CHAIN.svg");

@@ -9,11 +9,14 @@ import { sentinelPlugin, runSentinelCheck, loadRegistry, SENTINEL_KEYS, type Sen
 const NOW = Date.parse("2026-11-07T12:00:00Z");
 const H = 3600000;
 
+/** Reponse oEmbed de X, seule reponse admise pour une publication citee. */
+const embedOf = (url: string) => JSON.stringify({ url: new URL(url).searchParams.get("url"), html: "<blockquote></blockquote>" });
+
 function fetchFrom(map: Record<string, { status: number; text: string } | Error>): SentinelFetch & { calls: string[] } {
   const calls: string[] = [];
   const f = (async (url: string) => {
     calls.push(url);
-    const r = map[url] ?? { status: 200, text: `stable:${url}` };
+    const r = map[url] ?? { status: 200, text: url.startsWith("https://publish.x.com/") ? embedOf(url) : `stable:${url}` };
     if (r instanceof Error) throw r;
     return r;
   }) as SentinelFetch & { calls: string[] };

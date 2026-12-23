@@ -41,6 +41,7 @@ let fetchMode: "ok" | "fail" | "changed" = "ok";
 const fetchText: SentinelFetch = async (url) => {
   fetchCalls.push(url);
   if (fetchMode === "fail") throw new Error("network down");
+  if (url.startsWith("https://publish.x.com/")) return { status: 200, text: JSON.stringify({ url: new URL(url).searchParams.get("url"), html: "<blockquote></blockquote>" }) };
   return { status: 200, text: fetchMode === "changed" ? `annonce modifiee ${url}` : `annonce ${url}` };
 };
 

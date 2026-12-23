@@ -121,7 +121,7 @@ function classify(lines: string[], nowMs: number, claims = false): { level: Chan
   const hits = lines.slice(0, LINES_MAX).map((l) => inspectLine(l, nowMs, claims));
   // Annonce fragmentee entre blocs (liens, spans) : le texte des lignes ajoutees est aussi lu d'un seul tenant.
   if (lines.length > 1) {
-    const j = inspectLine(lines.slice(0, LINES_MAX).join(" ").slice(0, SNAPSHOT_MAX), nowMs);
+    const j = inspectLine(lines.slice(0, LINES_MAX).join(" ").slice(0, SNAPSHOT_MAX), nowMs, claims);
     if (j.strong.length > 0 && !hits.some((h) => h.strong.length > 0)) hits.push(j);
   }
   const isVigil = (h: LineHit) => h.strong.length > 0 || (h.weak.length > 0 && h.relevantDate);

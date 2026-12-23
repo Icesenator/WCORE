@@ -433,6 +433,34 @@ test("GeckoTerminal lets a traded pool replace a price it reports itself as untr
   }
 });
 
+// USDB on Arc (2026-12-23): both endpoints gave $0.00084, the price of a $12 pool, while its deeper pools said $0.56 to $1.
+test("GeckoTerminal: a price nobody trades stands only if the deepest pool above the floor supports it", async () => {
+  const pool = (price: string, reserve: string) => ({
+    attributes: { base_token_price_usd: price, reserve_in_usd: reserve, volume_usd: { h24: "0.0" } },
+    relationships: { base_token: { data: { id: `base_${CONTRACT}` } } },
+  });
+  const answer = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  const read = async (pools: unknown[], simple: string | null = "0.00084") => {
+    const cache = new MemoryPricingCache();
+    await cache.setMarker(`GT_OK:base:${CONTRACT}`, "GT_OK", 60_000);
+    const result = await new GeckoTerminalPriceSource(cache, async (input) => {
+      const url = String(input);
+      if (url.includes("/pools")) return answer({ data: pools });
+      if (url.includes("/simple/")) return simple === null ? new Response("", { status: 429 }) : answer({ data: { attributes: { token_prices: { [CONTRACT]: simple } } } });
+      return answer({ data: { attributes: { price_usd: "0.00084", volume_usd: { h24: "0.0" } } } });
+    }).getTokenPriceUsd(token()) as SourcePrice;
+    const served = (await confirmGtBatchPrices("base", new Map([[CONTRACT, 0.00084]]), null, cache)).size === 1;
+    return [result.priceUsd, result.reason ?? null, served];
+  };
+
+  const drained = pool("0.00084", "12");
+  assert.deepEqual(await read([pool("0.9993", "52199"), drained]), [null, "gt_untraded_price", false], "a deeper pool contradicts it");
+  assert.deepEqual(await read([drained]), [null, "gt_untraded_price", false], "no pool above the floor");
+  assert.deepEqual(await read([]), [null, "gt_untraded_price", false], "no pool at all");
+  assert.deepEqual((await read([drained], null)).slice(0, 2), [null, "gt_untraded_price"], "also when /simple did not answer");
+  assert.deepEqual(await read([pool("0.0009", "5000"), drained]), [0.00084, null, true], "the deepest pool agrees");
+});
+
 test("GeckoTerminal: its last word replaces the previous one, for the bulk path as during an outage", async () => {
   const pool = (price: string, reserve: string, h24: string) => ({
     attributes: { base_token_price_usd: price, reserve_in_usd: reserve, volume_usd: { h24 } },

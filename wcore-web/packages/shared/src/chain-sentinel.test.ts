@@ -5,6 +5,7 @@ import {
   diffAlerts, pendingNotifications, monitorHealthAlert, toPublicAlert, officialSourceCoverage, exposuresFromScans,
   type ChainLifecycleRecord, type ExposureInput,
 } from "./chain-sentinel";
+import { recoveryGuideFor } from "./chain-sentinel-guides";
 
 const H = 3600000, D = 24 * H;
 const NOW = Date.parse("2026-11-07T12:00:00Z");
@@ -140,6 +141,26 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(at("2027-02-25T00:00:00Z").severity).toBe("P1");
     expect(at("2027-03-15T00:00:00Z").severity).toBe("P0");
     expect(at("2027-03-21T00:00:00Z").code).toBe("RECOVERY_PLANNED");
+  });
+  it("Eclipse : dernier retrait d'ETH le 15/02/2027, arret le 31/03 ; rien ne se recupere ensuite", () => {
+    const r = get("eclipse");
+    expect(r.chainId).toBe("EAQLJCV2mh23BsK2P9oYpV5CHVLDNHTxYss3URrNmg3s"); // reseau SVM : empreinte du bloc de genese, sans numero EVM
+    expect(r.status).toBe("WINDING_DOWN");
+    expect(r.deadlines.map((d) => [d.kind, d.at])).toEqual([
+      ["BRIDGE_WITHDRAW_LAST", "2027-02-15T12:00:00Z"], ["CLAIM_END", "2027-02-28T12:00:00Z"], ["NETWORK_SHUTDOWN", "2027-03-31T12:00:00Z"],
+    ]);
+    const at = (iso: string, asset = "ETH") => evaluateChain(r, pos(asset), Date.parse(iso))!;
+    const a = at("2026-12-23T08:00:00Z");
+    expect([a.code, a.severity, a.deadlineKind, a.deadlineApproximate]).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P2", "BRIDGE_WITHDRAW_LAST", false]);
+    expect(a.actionByMs).toBe(Date.parse("2027-02-15T12:00:00Z"));
+    expect(a.officialSourceUrls).toEqual(["https://docs.eclipse.xyz/eclipse-mainnet-winddown-notice"]);
+    expect(at("2027-01-20T00:00:00Z").severity).toBe("P1");
+    expect(at("2027-02-10T00:00:00Z").severity).toBe("P0");
+    expect(at("2027-02-15T12:00:01Z").code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    // Un autre jeton ne passe pas par ce bridge : c'est l'arret du reseau qui compte pour lui.
+    expect(at("2027-02-20T00:00:00Z", "USDC").actionByMs).toBe(Date.parse("2027-03-31T12:00:00Z"));
+    const g = recoveryGuideFor(r)!;
+    expect(g.links.map((l) => g.sources[l.sourceId]!.url)).toContain("https://docs.eclipse.xyz/eclipse-mainnet-winddown-notice");
   });
   it("Fantom : arret du 30/06/2026 reporte sans nouvelle date => P1 action requise, sans echeance inventee", () => {
     const r = get("fantom");

@@ -36,6 +36,7 @@ const READ_20261125 = "2026-11-25T05:50:00Z";
 const READ_20261220 = "2026-12-20T13:45:00Z"; // Abstract : hub relu en mode limite
 const READ_20261223 = "2026-12-23T03:50:00Z"; // BOB et Stride
 const READ_GRAVITY = "2026-12-23T05:45:00Z"; // portail de reclamation ouvert
+const READ_ECLIPSE = "2026-12-23T07:47:53Z"; // avis de fermeture
 const READ_ZILLIQA = "2026-12-23T06:45:00Z"; // reseau gele, reclamation pas encore ouverte
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
@@ -232,6 +233,29 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
     verifiedAt: READ_20261125,
   },
 
+  eclipse: {
+    appliesWhen: "NOT_AVAILABLE",
+    links: [
+      { sourceId: "notice", labelFr: "Avis officiel de fermeture (dates et routes)", labelEn: "Official winddown notice (dates and routes)" },
+    ],
+    steps: [
+      { fr: "Fermer d'abord les positions ouvertes dans des applications (prêt, coffre, pool), en suivant leur propre procédure de sortie.", en: "First close positions open in apps (lending, vault, pool), following each app's own exit process.", sourceIds: ["notice"] },
+      { fr: "ETH : lancer le retrait sur app.eclipse.xyz/bridge avant le 15 février 2027 à 12:00 UTC, attendre 24 h, puis revenir sur le bridge pour réclamer l'ETH sur Ethereum avant le 28 février à 12:00 UTC.", en: "ETH: start the withdrawal at app.eclipse.xyz/bridge before 15 February 2027 at 12:00 UTC, wait 24 h, then return to the bridge to claim the ETH on Ethereum before 28 February at 12:00 UTC.", sourceIds: ["notice"] },
+      { fr: "Petit solde d'ETH (le bridge demande au moins 0,002 ETH) : l'option « Instant » du même bridge, fournie par Relay ; vérifier le montant reçu avant de valider.", en: "Small ETH balance (the bridge requires at least 0.002 ETH): the “Instant” option of the same bridge, powered by Relay; check the amount you will receive before confirming.", sourceIds: ["notice"] },
+      { fr: "Autres jetons : chercher une route sur usenexus.org ; sans route, demander à l'application ou au projet s'il existe un rachat ou une migration.", en: "Other tokens: look for a route on usenexus.org; if there is none, ask the app or project whether a redemption or migration exists.", sourceIds: ["notice"] },
+      { fr: "Comptes de jetons vides : app.eclipse.xyz/reclaim rend l'ETH qui y est immobilisé, à retirer ensuite.", en: "Empty token accounts: app.eclipse.xyz/reclaim returns the ETH locked in them, to be withdrawn afterwards.", sourceIds: ["notice"] },
+    ],
+    feesAndRisks: [
+      { fr: "Garder assez d'ETH sur Eclipse pour les frais jusqu'au dernier transfert, et un peu d'ETH sur Ethereum pour la réclamation.", en: "Keep enough ETH on Eclipse for fees until the last transfer, and some ETH on Ethereum for the claim.", sourceIds: ["notice"] },
+      { fr: "Des applications et d'autres ponts peuvent fermer plus tôt ; certains jetons pourraient n'avoir aucune route de sortie.", en: "Apps and other bridges may close earlier; some tokens may have no route off Eclipse.", sourceIds: ["notice"] },
+      { fr: "Ne plus rien envoyer sur Eclipse par le bridge officiel : ses dépôts ferment le 15 janvier 2027.", en: "Stop sending anything to Eclipse through the official bridge: its deposits close on 15 January 2027.", sourceIds: ["notice"] },
+      { fr: "Utiliser les liens des canaux officiels, se méfier des messages non sollicités, et ne jamais donner sa phrase secrète.", en: "Use the links from the official channels, be careful of unsolicited messages, and never share your seed phrase.", sourceIds: ["notice"] },
+    ],
+    sources: {
+      notice: { url: "https://docs.eclipse.xyz/eclipse-mainnet-winddown-notice", publisher: "Eclipse (documentation officielle, avis de fermeture)", publisherEn: "Eclipse (official documentation, winddown notice)", official: true, retrievedAt: READ_ECLIPSE },
+    },
+    verifiedAt: READ_ECLIPSE,
+  },
   bob: {
     appliesWhen: "PLANNED",
     links: [

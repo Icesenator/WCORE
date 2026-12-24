@@ -20,6 +20,12 @@ describe("centralized RPC endpoints", () => {
     // Stopped nodes, that still answered with the balances of their last day.
     assert.deepEqual(of("SHIDO_NETWORK"), ["https://9008.rpc.thirdweb.com", "https://evm.shidoscan.net"]);
     assert.deepEqual(of("ZKLINKNOVA"), ["https://810180.rpc.thirdweb.com", "https://rpc.zklink.io"]);
+    // Dead nodes (no DNS, API key or paid plan required, chain dropped) that left these networks with one working node, or none.
+    assert.deepEqual(of("NEON"), ["https://245022934.rpc.thirdweb.com", "https://operator-proxy.neonevm.org"]);
+    assert.deepEqual(of("GENSYN"), ["https://rpc-gensyn-mainnet.t.conduit.xyz", "https://gensyn-mainnet.g.alchemy.com/public"]);
+    assert.deepEqual(of("ROOTSTOCK"), ["https://public-node.rsk.co", "https://mycrypto.rsk.co"]);
+    assert.deepEqual(of("STORY"), ["https://mainnet.storyrpc.io", "https://mainnet.datarpc.io", "https://story-mainnet-evmrpc.mandragora.io"]);
+    assert.deepEqual(of("ROBINHOOD_CHAIN"), ["https://rpc.mainnet.chain.robinhood.com", "https://robinhood-rpc.publicnode.com", "https://robinhood.drpc.org"]);
     for (const replacement of Object.values(WEB_RPC_REPLACEMENTS)) {
       if (replacement) assert.equal(chainList.filter((chain) => chain.RPC?.ENDPOINTS?.includes(replacement)).length, 1, replacement);
     }

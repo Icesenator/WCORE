@@ -174,6 +174,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   PULSECHAIN: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:wrapped-pulse-wpls", NATIVE_GECKO_ID: "wrapped-pulse-wpls" } },
   REYA: { RPC: { LOG_CHUNK_BLOCKS: 50_000 } },
   ROBINHOOD_CHAIN: { RPC: {
+    ENDPOINTS: ["https://rpc.mainnet.chain.robinhood.com", "https://robinhood-rpc.publicnode.com", "https://robinhood.drpc.org"],
     LOG_ENDPOINTS: ["https://robinhood.api.pocket.network"],
     LOG_CHUNK_BLOCKS: 10_000, MIN_LOG_SCAN_BLOCKS: 100_000,
   } },
@@ -224,6 +225,9 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
  * répondent pour constater l'arrêt (rpc/chain-head.ts).
  * 2026-12-23 : deux nœuds arrêtés, qui répondaient encore avec les soldes de leur dernier jour (Shido :
  * 20/12 ; zkLink Nova : 29/10). Aucun autre nœud public à jour : il en reste un pour Shido, deux pour zkLink Nova.
+ * 2026-12-24 : nœuds définitivement perdus (nom de domaine disparu, clé ou offre payante exigée, chaîne retirée) de
+ * Neon, Gensyn, Rootstock et Story, qui n'avaient plus qu'un nœud, ou aucun (Neon). Remplaçants vérifiés : identifiant,
+ * bloc 1 identique, tête à jour et lecture Multicall3.
  */
 export const WEB_RPC_REPLACEMENTS: Readonly<Record<string, string | null>> = {
   "https://1rpc.io/arb": "https://arbitrum.gateway.tenderly.co",
@@ -245,7 +249,14 @@ export const WEB_RPC_REPLACEMENTS: Readonly<Record<string, string | null>> = {
   "https://1rpc.io/unichain": null,
   "https://1rpc.io/zksync2-era": "https://324.rpc.thirdweb.com",
   "https://1rpc.io/zora": null,
+  "https://685689.rpc.thirdweb.com": "https://rpc-gensyn-mainnet.t.conduit.xyz",
+  "https://neon-evm.drpc.org": null,
+  "https://neon-proxy-mainnet.solana.p2p.org": "https://operator-proxy.neonevm.org",
+  "https://rpc.ankr.com/rsk": "https://mycrypto.rsk.co",
+  "https://rpc.ankr.com/story": null,
+  "https://rsk.drpc.org": null,
   "https://shido-mainnet-archive-lb-nw5es9.zeeve.net/USjg7xqUmCZ4wCsqEOOE/rpc": null,
+  "https://story.drpc.org": "https://mainnet.datarpc.io",
   "https://zetachain-evm.blockpi.network/v1/rpc/public": "https://7000.rpc.thirdweb.com",
   "https://zetachain-mainnet.g.allthatnode.com/archive/evm": null,
   "https://zklink-nova.api.pocket.network/": null,

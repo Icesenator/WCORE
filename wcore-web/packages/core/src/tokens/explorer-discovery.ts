@@ -1,3 +1,5 @@
+import { isAtlasBalanceChain } from "@wcore/shared";
+import { getChain } from "../chains/index.js";
 import type { DiscoveredToken } from "./types.js";
 import type { CacheStore } from "../cache/index.js";
 import { METADATA_CACHE_TTL_MS } from "../cache/index.js";
@@ -98,6 +100,16 @@ export function resetBlockscoutExplorerStateForTests(): void {
 /** Vrai si la réponse de l'explorateur suffit, sans recherche dans les blocs : Pro API seulement. */
 export function hasExplorerDiscovery(chainKey: string): boolean {
   return Boolean(BLOCKSCOUT_CHAIN_IDS[chainKey.toUpperCase()]);
+}
+
+/**
+ * True if a token received long ago can escape every reading: no explorer lists the tokens of an address, only recent
+ * blocks and our own lists do.
+ */
+export function readsOnlyRecentTokens(chainKey: string): boolean {
+  const key = chainKey.toUpperCase();
+  const chain = getChain(key);
+  return chain?.vm === "EVM" && !isAtlasBalanceChain(chain) && !BLOCKSCOUT_CHAIN_IDS[key] && !HOSTED_BLOCKSCOUT_HOSTS[key];
 }
 
 export async function discoverTokensFromExplorer(

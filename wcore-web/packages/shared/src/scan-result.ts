@@ -35,6 +35,8 @@ export const ChainScan = z.object({
     }),
   ),
   degraded: z.boolean(),
+  /** "recent": a token received long ago may be missing, and reading again would not find it. */
+  tokenCoverage: z.literal("recent").optional(),
   fxRate: z.number(),
   scanMs: z.number().int().nonnegative(),
   phases: z.object({

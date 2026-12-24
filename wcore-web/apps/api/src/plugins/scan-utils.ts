@@ -317,7 +317,7 @@ const PARTIAL_RESULT_TTL_MS = 10 * 60_000;
 export async function saveScanResult(cache: Pick<CacheStore, "mget" | "set">, key: string, assets: WalletAssets, ttlMs: number, late = false): Promise<void> {
   if (!shouldCacheAssets(assets)) return;
   type Saved = WalletAssets & { ts: number; partial?: boolean };
-  const partial = late || (assets.errors ?? []).some((error) => /balance unavailable|aborted/i.test(errorMessage(error)));
+  const partial = late || (assets.errors ?? []).some((error) => /balance unavailable|aborted|discovery failed/i.test(errorMessage(error)));
   if (partial) {
     const [saved] = await cache.mget<Saved>([key]);
     if (saved && !saved.partial) return;

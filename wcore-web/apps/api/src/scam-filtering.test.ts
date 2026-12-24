@@ -47,6 +47,15 @@ describe("buildChainScan scam-filtered totals", () => {
   });
 });
 
+describe("buildChainScan token coverage", () => {
+  const empty = { chainName: "x", native: null, tokens: [], errors: [], totalValueEur: 0, scanMs: 1 };
+  test("a chain without an explorer says that older tokens may be missing, without being degraded", () => {
+    const { tokenCoverage, degraded } = buildChainScan("SONIC", empty as any);
+    assert.deepEqual([tokenCoverage, degraded], ["recent", false]);
+    assert.equal("tokenCoverage" in buildChainScan("BASE", empty as any), false);
+  });
+});
+
 describe("calcCleanChainValue (inline in scan.ts)", () => {
   // The scam filtering logic lives inline in scan.ts as calcCleanChainValue.
   // We verify the detectScam integration here; the scan.ts code path is

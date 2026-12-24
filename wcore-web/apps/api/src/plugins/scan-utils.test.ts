@@ -15,7 +15,7 @@ import {
   scanResultCacheFor,
 } from "./scan-utils.js";
 import { listenerCount } from "node:events";
-import { detectScam, type WalletAssets } from "@wcore/core";
+import { detectScam, EvmRpc, getEvmWalletAssets, getEvmWalletsAssets, MemoryPricingCache, type WalletAssets } from "@wcore/core";
 import { buildChainScan } from "../server-helpers.js";
 import { applyDeFiPositionMirrorsToWalletAssets } from "./gsheet.js";
 import type { ChainScan } from "@wcore/shared";
@@ -379,5 +379,37 @@ describe("saveScanResult", () => {
     await saveScanResult(cache as never, "k", full(), HOURS, true);
     assert.equal(cache.data.get("k").totalValueEur, 100);
     assert.deepEqual(cache.ttls, [600_000, 600_000, HOURS]);
+  });
+  it("keeps ten minutes only a result whose token search failed", async () => {
+    const cache = store();
+    await saveScanResult(cache as never, "k", { ...full(), errors: ["discovery failed; using cached tokens"] }, HOURS);
+    assert.deepEqual(cache.ttls, [600_000]);
+  });
+  it("never replaces a complete result with a real reading whose known tokens did not answer", async () => {
+    // The node gives the native balance and stays silent on every contract.
+    const answer = (req: { id: number; method: string }) => {
+      const known: Record<string, unknown> = { eth_chainId: "0x92", eth_blockNumber: "0x4c4b400", eth_getBalance: "0xde0b6b3a7640000", eth_getLogs: [] };
+      return { jsonrpc: "2.0", id: req.id, ...(req.method in known ? { result: known[req.method] } : { error: { code: -32603, message: "internal error" } }) };
+    };
+    const fetchImpl = (async (_url: string, init: { body: string }) => {
+      const body = JSON.parse(init.body);
+      return new Response(JSON.stringify(Array.isArray(body) ? body.map(answer) : answer(body)), { status: 200 });
+    }) as unknown as typeof fetch;
+    const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
+    const opts = () => ({
+      rpc: new EvmRpc(fetchImpl), sharedPriceCache: new MemoryPricingCache(), fxRate: 1,
+      sources: { defillama: { ...none, getNativePriceUsd: async () => 1 }, dexscreener: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: none },
+    });
+    const owner = "0x00000000000000000000000000000000000000a1";
+    for (const assets of [
+      await getEvmWalletAssets(owner, "SONIC", opts()),
+      (await getEvmWalletsAssets([owner], "SONIC", opts())).wallets[0]!.assets,
+    ]) {
+      assert.equal(assets.totalValueEur, 1, "the reading is worth keeping: only the tokens are missing");
+      const cache = store();
+      await saveScanResult(cache as never, "k", full(), HOURS);
+      await saveScanResult(cache as never, "k", assets, HOURS);
+      assert.equal(cache.data.get("k").totalValueEur, 100, assets.errors.join(" | "));
+    }
   });
 });

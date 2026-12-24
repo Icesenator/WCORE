@@ -266,3 +266,8 @@ test("all active GM chains have native pricing oracle ids", () => {
 
   assert.deepEqual(missing, []);
 });
+
+test("HyperEVM : stHYPE et wstHYPE sont un même solde, un seul est lu", () => {
+  // 2026-12-24 : vingt détenteurs sur vingt avaient les deux, au même rapport. Les additionner doublait leur valeur.
+  assert.deepEqual(getChain("HYPEREVM")!.FLAGS?.EXCLUDE_CONTRACTS, ["0x94e8396e0869c9f2200760af0621afd240e1cf38"]);
+});

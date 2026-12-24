@@ -47,6 +47,7 @@ import {
 } from "./evm-types.js";
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey, onchainReader } from "./evm-pricing.js";
+import { findHeldWatchlistTokens } from "./evm-watchlist.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
@@ -267,7 +268,7 @@ export async function getEvmWalletAssets(
   const { chunkSize, maxBlocks } = resolveLogPagination(key);
   let logCoverage: LogCoverage | undefined;
   let skippedBlocks = 0;
-  const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number }> = (async () => {
+  const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number; failed?: boolean }> = (async () => {
     let discoveredTokens: DiscoveredToken[];
     let usedIncremental = false;
     let currentBlock = 0;
@@ -320,9 +321,20 @@ export async function getEvmWalletAssets(
       });
     }
     return { discovered: discoveredTokens, discoveryMs: Date.now() - discoveryStart, usedIncremental, currentBlock };
-  })();
+  })().catch(() => {
+    // As in the batch engine: what is already known is still read, and nothing is written over it.
+    errors.push("discovery failed; using cached tokens");
+    return { discovered: [], discoveryMs: Date.now() - discoveryStart, usedIncremental: false, currentBlock: 0, failed: true };
+  });
 
-  const [nativeResult, discoveryResult] = await Promise.all([nativePromise, discoveryPromise]);
+  const readsWatchlist = !opts.tokenDiscovery && !(opts.strictTokens && opts.customTokens?.length);
+  const [nativeResult, discoveryResult, heldWatchlist] = await Promise.all([
+    nativePromise,
+    discoveryPromise,
+    readsWatchlist
+      ? findHeldWatchlistTokens({ owner: normalizedAddress, chainKey: key, rpc, dispatcher, endpoints: effectiveEndpoints, errors })
+      : [],
+  ]);
   const native = nativeResult.native;
   const nativeMs = nativeResult.nativeMs;
   const nativeRaw = nativeResult.nativeRaw;
@@ -349,7 +361,7 @@ export async function getEvmWalletAssets(
   // result. Reuses the toBlock already fetched by getRecentLogRange — no
   // extra blockNumber RPC. Awaiting these added ~4-8ms (2 × Redis RTT) on
   // every scan response for no benefit.
-  if (cache && discoveryKey && !opts.tokenDiscovery) {
+  if (cache && discoveryKey && !opts.tokenDiscovery && !discoveryResult.failed) {
     cache.set(discoveryKey, discoveredTokens, DISCOVERY_CACHE_TTL_MS).catch(() => { /* discovery cache write failed */ });
     // Le curseur ne dépasse jamais le dernier bloc couvert sans trou : la lecture suivante reprend les autres.
     const nextCursor = nextDiscoveryCursor({ currentBlock, cachedLastBlock, coverage: logCoverage });
@@ -357,6 +369,9 @@ export async function getEvmWalletAssets(
       cache.set(`${discoveryKey}:block`, nextCursor, DISCOVERY_CACHE_TTL_MS).catch(() => { /* cursor write failed */ });
     }
   }
+  // Added after the memory is written: a correction of the watchlist must apply at the next reading.
+  const discoveredContracts = new Set(discoveredTokens.map((t) => t.contract.toLowerCase()));
+  discoveredTokens = [...discoveredTokens, ...heldWatchlist.filter((t) => !discoveredContracts.has(t.contract))];
 
   const tokens: EvmWalletToken[] = [];
   const seenContracts = new Map<string, DiscoveredToken>();
@@ -479,31 +494,22 @@ export async function getEvmWalletAssets(
       const cachedBal = await cache.get<{
         nativeBalance: string;
         nativePriceEur: number | null;
-        tokens: Array<{ contract: string; symbol: string; name: string; balance: string; decimals: number; priceEur: number | null }>;
+        tokens?: unknown[];
         block: number;
         ts: number;
       }>(balanceCacheKey);
 
-      if (cachedBal && (Date.now() - cachedBal.ts) < BALANCE_CACHE_TTL_MS) {
+      // Kept tokens that this reading no longer finds contradict "no activity": they may have been sold.
+      if (cachedBal && !cachedBal.tokens?.length && (Date.now() - cachedBal.ts) < BALANCE_CACHE_TTL_MS) {
         const scanMs = Date.now() - startTime;
         const nd = Number(chain.CHAIN?.NATIVE_DECIMALS ?? 18);
         const nb = Number(formatUnits(BigInt(cachedBal.nativeBalance), nd));
-        const tokenResults: EvmWalletToken[] = cachedBal.tokens.map(t => ({
-          contract: t.contract,
-          symbol: t.symbol,
-          name: t.name,
-          balance: Number(t.balance),
-          decimals: t.decimals,
-          priceEur: t.priceEur,
-          valueEur: t.priceEur != null ? roundMoney(Number(t.balance) * t.priceEur) : null,
-        }));
-        const totalValueEur = (cachedBal.nativePriceEur != null ? nb * cachedBal.nativePriceEur : 0)
-          + tokenResults.reduce((s, t) => s + (t.valueEur ?? 0), 0);
+        const totalValueEur = cachedBal.nativePriceEur != null ? nb * cachedBal.nativePriceEur : 0;
         return {
           chain: key.toLowerCase(),
           chainName: String(chain.CHAIN?.NAME ?? key),
           native: { symbol: native.symbol, logoUrl: native.logoUrl, balance: nb, priceEur: cachedBal.nativePriceEur, valueEur: cachedBal.nativePriceEur != null ? roundMoney(nb * cachedBal.nativePriceEur) : null },
-          tokens: tokenResults,
+          tokens: [],
           // "No new token" comes from this reading's search: what it could not cover still stands.
           errors: [...errors, "[BAL_CACHE] No activity since last scan"],
           totalValueEur: roundMoney(totalValueEur),

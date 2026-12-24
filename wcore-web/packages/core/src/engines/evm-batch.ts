@@ -46,6 +46,7 @@ import {
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
+import { findHeldWatchlistTokens } from "./evm-watchlist.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 
@@ -231,6 +232,16 @@ export async function getEvmWalletsAssets(
         }
       };
 
+      const readsWatchlist = !opts.tokenDiscovery && !(opts.strictTokens && opts.customTokens?.length);
+      const heldWatchlist = readsWatchlist
+        ? findHeldWatchlistTokens({ owner: addr, chainKey: key, rpc, dispatcher, endpoints: effectiveEndpoints, errors: wErrors })
+        : Promise.resolve([]);
+      // Added after the memory is written: a correction of the watchlist must apply at the next reading.
+      const withHeldWatchlist = async (list: DiscoveredToken[]) => {
+        const contracts = new Set(list.map((t) => t.contract.toLowerCase()));
+        return [...list, ...(await heldWatchlist).filter((t) => !contracts.has(t.contract))];
+      };
+
       try {
         const tokens = opts.tokenDiscovery
           ? await opts.tokenDiscovery.discoverTokensForWallet(addr, key)
@@ -300,16 +311,18 @@ export async function getEvmWalletsAssets(
             }
           }
         }
+        const allTokens = await withHeldWatchlist(finalTokens);
         walletErrors.set(addr, wErrors);
-        return { address: addr, tokens: finalTokens, nativeSymbol: chain.CHAIN?.NATIVE_SYMBOL ?? "NATIVE", nativeLogo: getNativeLogo(chain), isEmpty: false, _empty: false };
+        return { address: addr, tokens: allTokens, nativeSymbol: chain.CHAIN?.NATIVE_SYMBOL ?? "NATIVE", nativeLogo: getNativeLogo(chain), isEmpty: false, _empty: false };
       } catch {
         // On discovery failure, preserve cached tokens and write them back.
         // This prevents data loss when RPCs are temporarily unhealthy.
         const fallback = cachedTokens ?? [];
         if (fallback.length > 0) writeDiscoveryCache(fallback, true);
         wErrors.push("discovery failed; using cached tokens");
+        const allTokens = await withHeldWatchlist(fallback);
         walletErrors.set(addr, wErrors);
-        return { address: addr, tokens: fallback, nativeSymbol: chain.CHAIN?.NATIVE_SYMBOL ?? "NATIVE", nativeLogo: getNativeLogo(chain), isEmpty: false, _empty: false };
+        return { address: addr, tokens: allTokens, nativeSymbol: chain.CHAIN?.NATIVE_SYMBOL ?? "NATIVE", nativeLogo: getNativeLogo(chain), isEmpty: false, _empty: false };
       }
     })
   );
@@ -359,27 +372,23 @@ export async function getEvmWalletsAssets(
         const cachedBal = await opts.cache.get<{
           nativeBalance: string;
           nativePriceEur: number | null;
-          tokens: Array<{ contract: string; symbol: string; name: string; balance: string; decimals: number; priceEur: number | null }>;
+          tokens?: unknown[];
           block: number;
           ts: number;
         }>(balCacheKey);
-        if (cachedBal && (Date.now() - cachedBal.ts) < BALANCE_CACHE_TTL_MS) {
+        // Kept tokens that this reading no longer finds contradict "no activity": they may have been sold.
+        if (cachedBal && !cachedBal.tokens?.length && (Date.now() - cachedBal.ts) < BALANCE_CACHE_TTL_MS) {
           cacheStats.hits++;
           const nd = Number(chain.CHAIN?.NATIVE_DECIMALS ?? 18);
           const nb = Number(formatUnits(BigInt(cachedBal.nativeBalance), nd));
-          const tokenResults: EvmWalletToken[] = cachedBal.tokens.map(t => ({
-            contract: t.contract, symbol: t.symbol, name: t.name,
-            balance: Number(t.balance), decimals: t.decimals, priceEur: t.priceEur,
-            valueEur: t.priceEur != null ? roundMoney(Number(t.balance) * t.priceEur) : null,
-          }));
           const nve = cachedBal.nativePriceEur != null ? roundMoney(nb * cachedBal.nativePriceEur) : null;
           completedResults.set(addr, {
             chain: key, chainName: chain.CHAIN?.NAME ?? key,
             native: { symbol: res.nativeSymbol, balance: nb, priceEur: cachedBal.nativePriceEur, valueEur: nve, logoUrl: res.nativeLogo },
-            tokens: tokenResults,
+            tokens: [],
             // "No new token" comes from this reading's search: what it could not cover still stands.
             errors: [...logRangeErrors, ...(walletErrors.get(addr) ?? []), "[BAL_CACHE] No activity since last scan"],
-            totalValueEur: roundMoney((nve ?? 0) + tokenResults.reduce((s, t) => s + (t.valueEur ?? 0), 0)),
+            totalValueEur: nve ?? 0,
             scanMs: Date.now() - t0,
             phases: { nativeMs: 0, discoveryMs: 0, balancesMs: 0, pricingMs: 0 },
             cacheStats: { hits: 1, misses: 0, stale: 0, skipped: 0 },

@@ -212,6 +212,8 @@ export const TRANSLATIONS: Record<string, Record<Language, string>> = {
   walletShare: { en: "Share", fr: "Partager" },
   walletShareTitle: { en: "Share your clean portfolio card (rounded total, no address)", fr: "Partager votre carte de portefeuille (total arrondi, sans adresse)" },
   walletPartial: { en: "Partial", fr: "Partiel" },
+  oldTokensMayBeMissing: { en: "Tokens may be missing on {n} chain{pl}", fr: "Des jetons peuvent manquer sur {n} chaîne{s}" },
+  oldTokensWhy: { en: "On these chains, WCORE has no explorer to ask for the list of tokens of an address. It reads recently received tokens and, on some of them, the most common ones: a rare token received long ago may not appear. To see it, connect your address and add its contract with “+ Token”.", fr: "Sur ces chaînes, WCORE n'a pas d'explorateur à interroger pour obtenir la liste des jetons d'une adresse. Il lit les jetons reçus récemment et, sur certaines, les plus courants : un jeton rare reçu il y a longtemps peut ne pas apparaître. Pour le voir, connectez votre adresse et ajoutez son contrat avec « + Token »." },
   walletAllChains: { en: "All chains", fr: "Toutes les chaînes" },
   walletFilterChains: { en: "Filter chains...", fr: "Filtrer les chaînes..." },
   walletSearchAsset: { en: "Search asset...", fr: "Chercher un actif..." },

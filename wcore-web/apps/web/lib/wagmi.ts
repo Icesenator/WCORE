@@ -45,8 +45,8 @@ const camp: Chain = {
   name: "Camp",
   nativeCurrency: { name: "Camp", symbol: "CAMP", decimals: 18 },
   rpcUrls: {
-    default: { http: ["https://rpc.camp.raas.gelato.cloud", "https://484.rpc.thirdweb.com"] },
-    public: { http: ["https://rpc.camp.raas.gelato.cloud", "https://484.rpc.thirdweb.com"] },
+    default: { http: ["https://rpc-mainnet.campnetwork.xyz", "https://camp.cloud.blockscout.com/api/eth-rpc"] },
+    public: { http: ["https://rpc-mainnet.campnetwork.xyz", "https://camp.cloud.blockscout.com/api/eth-rpc"] },
   },
   blockExplorers: {
     default: { name: "Camp Explorer", url: "https://explorer.camp.raas.gelato.cloud" },
@@ -123,7 +123,7 @@ const mantaPacific: Chain = {
 const reya: Chain = {
   id: 1729,
   name: "Reya Network",
-  nativeCurrency: { name: "Reya", symbol: "REYA", decimals: 18 },
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
   rpcUrls: { default: { http: ["https://rpc.reya.network", "https://1729.rpc.thirdweb.com"] }, public: { http: ["https://rpc.reya.network", "https://1729.rpc.thirdweb.com"] } },
   blockExplorers: { default: { name: "Reya Explorer", url: "https://explorer.reya.network" } },
 };
@@ -131,7 +131,7 @@ const reya: Chain = {
 const intuition: Chain = {
   id: 1155,
   name: "Intuition",
-  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  nativeCurrency: { name: "Trust", symbol: "TRUST", decimals: 18 },
   rpcUrls: { default: { http: ["https://rpc.intuition.systems", "https://1155.rpc.thirdweb.com"] }, public: { http: ["https://rpc.intuition.systems", "https://1155.rpc.thirdweb.com"] } },
   blockExplorers: { default: { name: "Intuition Explorer", url: "https://explorer.intuition.systems" } },
 };
@@ -194,18 +194,22 @@ const doma: Chain = {
 const mezoRpc = ["https://rpc-http.mezo.boar.network", "https://mezo.drpc.org"];
 const mezoChain: Chain = { ...mezo, rpcUrls: { default: { http: mezoRpc }, public: { http: mezoRpc } } };
 
+// viem's only Ethereum node, eth.merkle.io, answers "Rate limit exceeded".
+const ethereumRpc = ["https://ethereum-rpc.publicnode.com", "https://gateway.tenderly.co/public/mainnet", "https://rpc.mevblocker.io"];
+const ethereum: Chain = { ...mainnet, rpcUrls: { default: { http: ethereumRpc }, public: { http: ethereumRpc } } };
+
 const b2: Chain = {
   id: 223,
   name: "B2",
-  nativeCurrency: { name: "B2", symbol: "B2", decimals: 18 },
-  rpcUrls: { default: { http: ["https://mainnet.b2-rpc.com", "https://223.rpc.thirdweb.com"] }, public: { http: ["https://mainnet.b2-rpc.com", "https://223.rpc.thirdweb.com"] } },
+  nativeCurrency: { name: "Bitcoin", symbol: "BTC", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.bsquared.network", "https://b2-mainnet.alt.technology"] }, public: { http: ["https://rpc.bsquared.network", "https://b2-mainnet.alt.technology"] } },
   blockExplorers: { default: { name: "B2 Explorer", url: "https://b2-explorer.com" } },
 };
 
 const juchain: Chain = {
   id: 210000,
   name: "JuChain Mainnet",
-  nativeCurrency: { name: "JuChain", symbol: "JUCHAIN", decimals: 18 },
+  nativeCurrency: { name: "JU", symbol: "JU", decimals: 18 },
   rpcUrls: { default: { http: ["https://rpc.juchain.org", "https://210000.rpc.thirdweb.com"] }, public: { http: ["https://rpc.juchain.org", "https://210000.rpc.thirdweb.com"] } },
   blockExplorers: { default: { name: "JuChain Explorer", url: "https://explorer.juchain.org" } },
 };
@@ -214,15 +218,15 @@ const og: Chain = {
   id: 16661,
   name: "0G Mainnet",
   nativeCurrency: { name: "0G", symbol: "0G", decimals: 18 },
-  rpcUrls: { default: { http: ["https://rpc.0g.ai", "https://16661.rpc.thirdweb.com"] }, public: { http: ["https://rpc.0g.ai", "https://16661.rpc.thirdweb.com"] } },
+  rpcUrls: { default: { http: ["https://evmrpc.0g.ai", "https://16661.rpc.thirdweb.com"] }, public: { http: ["https://evmrpc.0g.ai", "https://16661.rpc.thirdweb.com"] } },
   blockExplorers: { default: { name: "0G Explorer", url: "https://explorer.0g.ai" } },
 };
 
 const geb: Chain = {
   id: 11501,
   name: "GEB",
-  nativeCurrency: { name: "GEB", symbol: "GEB", decimals: 18 },
-  rpcUrls: { default: { http: ["https://rpc.geb.network", "https://11501.rpc.thirdweb.com"] }, public: { http: ["https://rpc.geb.network", "https://11501.rpc.thirdweb.com"] } },
+  nativeCurrency: { name: "Bitcoin", symbol: "BTC", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc-mainnet-1.geb.network", "https://rpc-mainnet-2.geb.network"] }, public: { http: ["https://rpc-mainnet-1.geb.network", "https://rpc-mainnet-2.geb.network"] } },
   blockExplorers: { default: { name: "GEB Explorer", url: "https://explorer.geb.network" } },
 };
 
@@ -364,7 +368,7 @@ const shibarium: Chain = {
   id: 109,
   name: "Shibarium",
   nativeCurrency: { name: "Bone ShibaSwap", symbol: "BONE", decimals: 18 },
-  rpcUrls: { default: { http: ["https://shibarium.drpc.org", "https://rpc.shibarium.shib.io", "https://109.rpc.thirdweb.com"] }, public: { http: ["https://shibarium.drpc.org", "https://rpc.shibarium.shib.io", "https://109.rpc.thirdweb.com"] } },
+  rpcUrls: { default: { http: ["https://rpc.shibarium.shib.io", "https://109.rpc.thirdweb.com"] }, public: { http: ["https://rpc.shibarium.shib.io", "https://109.rpc.thirdweb.com"] } },
   blockExplorers: { default: { name: "Shibariumscan", url: "https://shibariumscan.io" } },
 };
 
@@ -527,7 +531,7 @@ const wagmiConnectors = [
 
 export const config = createConfig({
   chains: [base, arbitrum, optimism, polygon, bsc, avalanche, gnosis, soneium,
-    mainnet, zksync, scroll, linea, mantle, blast, sonic, celo, unichain, berachain, ink, abstract, worldchain, fraxtal, zora, mode, sei, shape, bob, metalL2, robinhoodChain, appchain, camp, duckchain, cyber, zircuit,
+    ethereum, zksync, scroll, linea, mantle, blast, sonic, celo, unichain, berachain, ink, abstract, worldchain, fraxtal, zora, mode, sei, shape, bob, metalL2, robinhoodChain, appchain, camp, duckchain, cyber, zircuit,
     mitosis, fogo, core, conflux, mantaPacific, reya, intuition, plume, superposition, monad, megaeth, katana, doma, b2, juchain, og, geb, flow, openledger, stable, tac, citrea, cronos, fuse, kaia,     astar, aurora, metis, boba, pulsechain, kcc, flare, xLayer, shibarium, degen, beam, ronin, opbnb,
     merlin, taikoAlethia, plasma, hashkey, hemi, hyperevm,
     immutableZkEvm, morph, mezoChain, swan, vana, story, arc, moca, elysium, somnia, etherlink, arbitrumNova, dbkchain, matchain, xrplevm, apeChain, peaq],

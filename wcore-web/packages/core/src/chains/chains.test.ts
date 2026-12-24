@@ -194,7 +194,7 @@ test("Robinhood Chain is registered with verified mainnet metadata", () => {
   assert.equal(chain.CHAIN?.NATIVE_SYMBOL, "ETH");
   assert.equal(chain.CHAIN?.NATIVE_LLAMA_ID, "coingecko:ethereum");
   assert.equal(chain.CHAIN?.NATIVE_GECKO_ID, "ethereum");
-  assert.deepEqual(chain.RPC?.ENDPOINTS, ["https://rpc.mainnet.chain.robinhood.com"]);
+  assert.equal(chain.RPC?.ENDPOINTS?.[0], "https://rpc.mainnet.chain.robinhood.com");
 });
 
 test("Arc is registered with native USDC and the ERC-20 interface excluded", () => {

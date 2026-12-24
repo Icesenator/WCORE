@@ -109,6 +109,25 @@ for (const [name, read] of Object.entries(engines)) {
     assert.match(degraded(assets)[0]!, new RegExp(`^\\[DEGRADED\\] ${mute.symbol.replace(/[^\w]/g, ".")} balance unavailable`));
   });
 
+  test(`${name} : si la recherche de jetons échoue, la liste et les jetons déjà connus restent lus`, async () => {
+    const known: DiscoveredToken = { contract: "0x4444444444444444444444444444444444444444", symbol: "OLD", name: "Old Token", decimals: 18, source: "logs" };
+    const key = getDiscoveryCacheKey(OWNER, CHAIN);
+    class BrokenSearch extends MemoryCacheStore {
+      override get<T>(asked: string): Promise<T | undefined> {
+        if (asked === `${key}:retry`) throw new Error("cache down");
+        return super.get<T>(asked);
+      }
+    }
+    const cache = new BrokenSearch(), node = fakeNode();
+    await cache.set(key, [known], 86_400_000);
+    await cache.set(`${key}:block`, HEAD - 500, 86_400_000);
+    const assets = await read(node.rpc, cache);
+    assert.deepEqual(assets.tokens.map((t) => t.contract), [HELD.contract]);
+    assert.ok(assets.errors.includes("discovery failed; using cached tokens"));
+    assert.deepEqual((await cache.get<DiscoveredToken[]>(key))!.map((t) => t.contract), [known.contract], "rien n'est oublié");
+    assert.equal(await cache.get(`${key}:block`), HEAD - 500, "les blocs non cherchés le seront à la lecture suivante");
+  });
+
   test(`${name} : une lecture limitée à des jetons choisis n'interroge pas la liste`, async () => {
     const other = LIST.find((t) => t.contract !== HELD.contract)!;
     const assets = await read(fakeNode().rpc, new MemoryCacheStore(), { customTokens: [other.contract], strictTokens: true });

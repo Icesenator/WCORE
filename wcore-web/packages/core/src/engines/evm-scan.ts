@@ -268,7 +268,7 @@ export async function getEvmWalletAssets(
   const { chunkSize, maxBlocks } = resolveLogPagination(key);
   let logCoverage: LogCoverage | undefined;
   let skippedBlocks = 0;
-  const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number }> = (async () => {
+  const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number; failed?: boolean }> = (async () => {
     let discoveredTokens: DiscoveredToken[];
     let usedIncremental = false;
     let currentBlock = 0;
@@ -321,7 +321,11 @@ export async function getEvmWalletAssets(
       });
     }
     return { discovered: discoveredTokens, discoveryMs: Date.now() - discoveryStart, usedIncremental, currentBlock };
-  })();
+  })().catch(() => {
+    // As in the batch engine: what is already known is still read, and nothing is written over it.
+    errors.push("discovery failed; using cached tokens");
+    return { discovered: [], discoveryMs: Date.now() - discoveryStart, usedIncremental: false, currentBlock: 0, failed: true };
+  });
 
   const readsWatchlist = !opts.tokenDiscovery && !(opts.strictTokens && opts.customTokens?.length);
   const [nativeResult, discoveryResult, heldWatchlist] = await Promise.all([
@@ -357,7 +361,7 @@ export async function getEvmWalletAssets(
   // result. Reuses the toBlock already fetched by getRecentLogRange — no
   // extra blockNumber RPC. Awaiting these added ~4-8ms (2 × Redis RTT) on
   // every scan response for no benefit.
-  if (cache && discoveryKey && !opts.tokenDiscovery) {
+  if (cache && discoveryKey && !opts.tokenDiscovery && !discoveryResult.failed) {
     cache.set(discoveryKey, discoveredTokens, DISCOVERY_CACHE_TTL_MS).catch(() => { /* discovery cache write failed */ });
     // Le curseur ne dépasse jamais le dernier bloc couvert sans trou : la lecture suivante reprend les autres.
     const nextCursor = nextDiscoveryCursor({ currentBlock, cachedLastBlock, coverage: logCoverage });

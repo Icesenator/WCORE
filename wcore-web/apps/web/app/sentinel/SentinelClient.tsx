@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { useSentinelAlerts, useSentinelChains, useSentinelHealth } from "@/lib/use-sentinel";
 import {
-  alertAnchorId, alertGroup, codeLabel, deadlineLabel, formatDeadlineAt, formatDeadlineCountdown, guideText, nextDeadline, opensAtLabel, recoveryGuideView, recoveryLabel, recoveryNoteFor, sentinelText, severityClass, sortAlerts, sourcePublisherFor, statusClass, statusLabel, upcomingTimeline,
+  alertAnchorId, alertGroup, codeLabel, deadlineLabel, formatDeadlineAt, formatDeadlineCountdown, guideText, nextDeadline, opensAtLabel, recoveryGuideView, recoveryLabel, recoveryNoteFor, sentinelText, severityClass, sortAlerts, sourcePublisherFor, statusClass, chainStatusLabel, upcomingTimeline,
   type SentinelAlertView, type SentinelChainView, type SentinelGuideItemView, type SentinelLang, type SentinelSourceView, type SentinelText,
 } from "@/lib/sentinel-view";
 import { safeHttpsUrl } from "@/lib/admin-sentinel";
@@ -281,7 +281,7 @@ export function SentinelClient() {
                 return (
                   <tr key={c.chainKey} id={`chain-${c.chainKey}`} className="border-t border-border align-top">
                     <td className="px-3 py-2"><div className="font-medium">{c.name}</div><div className="text-xs text-muted">chain ID {c.chainId}{c.successorChainId ? ` · ${tx.successor(c.successorChainId)}` : ""}</div></td>
-                    <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${statusClass(c.status)}`}>{statusLabel(c.status, lang)}</span></td>
+                    <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${statusClass(c.status)}`}>{chainStatusLabel(c, lang)}</span></td>
                     <td className="px-3 py-2">{d ? <><div>{deadlineLabel(d.kind, lang)}</div><div className="text-xs text-muted">{formatDeadlineAt(d.at, d.approximate, lang)} · {formatDeadlineCountdown(Date.parse(d.at) - now, d.approximate, lang, d.kind)}</div></> : "—"}</td>
                     <td className="px-3 py-2 text-xs"><SourceLinks urls={Array.from(new Map([...c.deadlines.flatMap((x) => x.sources), ...(c.sources ?? [])].map((s) => [s.url, s])).values())} tx={tx} lang={lang} /></td>
                   </tr>

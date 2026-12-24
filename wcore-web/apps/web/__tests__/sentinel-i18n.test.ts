@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  formatCountdown, sentinelText, statusLabel, codeLabel, deadlineLabel, recoveryLabel,
+  chainStatusLabel, exitAfterLabel, walletAlertIntro, formatCountdown, sentinelText, statusLabel, codeLabel, deadlineLabel, recoveryLabel,
   STATUS_LABEL, CODE_LABEL, DEADLINE_LABEL, type SentinelLang,
 } from "../lib/sentinel-view";
 
@@ -33,6 +33,24 @@ test("libellés : chaque statut, code, échéance et récupération existe dans 
   assert.equal(statusLabel("WINDING_DOWN", "en"), "Shutdown announced");
   assert.equal(codeLabel("ACTION_REQUIRED_BEFORE_DEADLINE", "en"), "Action required before the deadline");
   assert.equal(deadlineLabel("WITHDRAW_LAST", "en"), "Last withdrawal");
+});
+
+test("un réseau qui se transforme sans fermer n'est pas dit en fermeture", () => {
+  const chain = (kind: string) => ({ status: "WINDING_DOWN", deadlines: [{ kind }] }) as never;
+  assert.equal(chainStatusLabel(chain("DEFI_EXIT_LAST"), "fr"), "Transformation annoncée");
+  assert.equal(chainStatusLabel(chain("DEFI_EXIT_LAST"), "en"), "Transition announced");
+  assert.equal(chainStatusLabel(chain("NETWORK_SHUTDOWN"), "fr"), "Fermeture annoncée");
+  const exit = (kind: string, lang: SentinelLang) => exitAfterLabel({ ...(chain(kind) as object), recoveryAfterShutdown: "AVAILABLE" } as never, lang);
+  assert.equal(exit("DEFI_EXIT_LAST", "fr"), "Sortie officielle ensuite : ouverte");
+  assert.equal(exit("DEFI_EXIT_LAST", "en"), "Official exit afterwards: open");
+  assert.equal(exit("NETWORK_SHUTDOWN", "fr"), "Récupération après l'arrêt : ouverte");
+  assert.match(walletAlertIntro(1, "fr"), /la fermeture ou la transformation est annoncée/);
+  assert.match(walletAlertIntro(2, "en"), /on chains that are shutting down, changing or retired/);
+});
+
+test("une exposition nulle ne dit pas que le réseau est retiré : la fermeture peut n'être qu'annoncée", () => {
+  assert.equal(codeLabel("RETIRED_NO_EXPOSURE", "fr"), "Aucune exposition attestée");
+  assert.equal(codeLabel("RETIRED_NO_EXPOSURE", "en"), "No exposure attested");
 });
 
 test("libellés : un code inconnu reste affiché tel quel", () => {

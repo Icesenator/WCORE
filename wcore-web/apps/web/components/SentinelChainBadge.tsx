@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { useSentinelChains } from "@/lib/use-sentinel";
-import { normalizeKey, riskIndex, sentinelBadgeTitle, statusClass, statusLabel } from "@/lib/sentinel-view";
+import { normalizeKey, riskIndex, sentinelBadgeTitle, statusClass, chainStatusLabel } from "@/lib/sentinel-view";
 
 /**
  * Badge d'avertissement Chain Sentinel pour une chaine (pages chaine, cartes de
@@ -20,7 +20,7 @@ export function SentinelChainBadge({ chainKey }: { chainKey: string | undefined 
   return (
     <Link href={`/sentinel#chain-${chain.chainKey}`} title={title} aria-label={`Chain Sentinel${language === "fr" ? " :" : ":"} ${title}`}
       className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${statusClass(chain.status)}`}>
-      <span aria-hidden>⚠</span><span className="hidden sm:inline">{statusLabel(chain.status, language)}</span>
+      <span aria-hidden>⚠</span><span className="hidden sm:inline">{chainStatusLabel(chain, language)}</span>
     </Link>
   );
 }

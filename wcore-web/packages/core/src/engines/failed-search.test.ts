@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { getEvmWalletAssets, getEvmWalletsAssets } from "./evm.js";
 import { _blockCache } from "./evm-balances.js";
 import { MemoryCacheStore } from "../cache/memory-cache.js";
+import { getDiscoveryCacheKey } from "../tokens/discovery.js";
 import { getChain } from "../chains/index.js";
 import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
 import { EvmRpc } from "../rpc/index.js";
@@ -101,6 +102,23 @@ for (const [name, read] of ENGINES) {
     const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 103 });
     await read(next, cache, true);
     assert.equal(next.findsToken(), false, "the cursor moved");
+  });
+
+  // Until 2026-12-24 the search went up to the head itself, and an explorer reading left its cursor there: read that far.
+  test(`${name}: a cursor above the end of the search loses no block`, async () => {
+    for (const cursor of [HEAD - 1, HEAD, HEAD + 1]) {
+      const cache = new MemoryCacheStore();
+      const key = getDiscoveryCacheKey(OWNER, CHAIN);
+      await cache.set(key, [], 3_600_000);
+      await cache.set(`${key}:block`, cursor, 3_600_000);
+      const errors = await read(network({ head: HEAD }), cache, true);
+      assert.deepEqual(errors.filter((e) => e.startsWith("[logs]") || e.includes("limit exceeded")), [], "a valid range");
+
+      // The first block nobody has read yet.
+      const next = network({ head: HEAD + 10, transferBlock: cursor + 1 });
+      await read(next, cache, true);
+      assert.ok(next.findsToken(), `cursor at head ${cursor - HEAD}`);
+    }
   });
 
   test(`${name}: a cursor left behind never asks for more blocks than the nodes accept`, async () => {

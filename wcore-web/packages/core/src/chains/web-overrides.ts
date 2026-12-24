@@ -125,7 +125,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
     LOG_CHUNK_BLOCKS: 5_000,
   } },
   FVM: { RPC: { LOG_CHUNK_BLOCKS: 2_000 } },
-  GENSYN: { CHAIN: { NATIVE_SYMBOL: "ETH", NATIVE_NAME: "Ether", NATIVE_LLAMA_ID: "coingecko:ethereum", NATIVE_GECKO_ID: "ethereum" } },
+  GENSYN: { RPC: { ENDPOINTS: ["https://rpc-gensyn-mainnet.t.conduit.xyz", "https://gensyn-mainnet.g.alchemy.com/public"] }, CHAIN: { NATIVE_SYMBOL: "ETH", NATIVE_NAME: "Ether", NATIVE_LLAMA_ID: "coingecko:ethereum", NATIVE_GECKO_ID: "ethereum" } },
   GRAVITY: { RPC: { MAX_LOG_RANGE: 2000 } },
   HASHKEY: { CHAIN: { LLAMA_CHAIN_SLUG: "hsk" } },
   HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 }, CHAIN: { GT_NETWORK: "hyperevm" } },
@@ -156,6 +156,7 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   } },
   MORPH: { RPC: { MAX_LOG_RANGE: 5000 } },
   NEO_X: { CHAIN: { NATIVE_LLAMA_ID: "coingecko:gas", NATIVE_GECKO_ID: "gas" } }, // sa monnaie est le GAS, pas le NEO
+  NEON: { RPC: { ENDPOINTS: ["https://operator-proxy.neonevm.org", "https://245022934.rpc.thirdweb.com"] } },
   NEUTRON: { API: { REST_URLS: [
     "https://rest.lavenderfive.com/neutron", "https://neutron-api.polkachu.com", "https://rest.neutron.solva.solutions",
   ] } },
@@ -249,9 +250,6 @@ export const WEB_RPC_REPLACEMENTS: Readonly<Record<string, string | null>> = {
   "https://1rpc.io/unichain": null,
   "https://1rpc.io/zksync2-era": "https://324.rpc.thirdweb.com",
   "https://1rpc.io/zora": null,
-  "https://685689.rpc.thirdweb.com": "https://rpc-gensyn-mainnet.t.conduit.xyz",
-  "https://neon-evm.drpc.org": null,
-  "https://neon-proxy-mainnet.solana.p2p.org": "https://operator-proxy.neonevm.org",
   "https://rpc.ankr.com/rsk": "https://mycrypto.rsk.co",
   "https://rpc.ankr.com/story": null,
   "https://rsk.drpc.org": null,

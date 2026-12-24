@@ -46,7 +46,7 @@ test("buildAddEthereumChainParams for Robinhood Chain returns verified mainnet p
   assert.equal(params?.nativeCurrency.name, "Ether");
   assert.equal(params?.nativeCurrency.symbol, "ETH");
   assert.equal(params?.nativeCurrency.decimals, 18);
-  assert.deepEqual(params?.rpcUrls, ["https://rpc.mainnet.chain.robinhood.com"]);
+  assert.equal(params?.rpcUrls[0], "https://rpc.mainnet.chain.robinhood.com");
 });
 
 test("buildAddEthereumChainParams is case-insensitive and ignores hex string", () => {

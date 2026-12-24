@@ -21,7 +21,7 @@ describe("centralized RPC endpoints", () => {
     assert.deepEqual(of("SHIDO_NETWORK"), ["https://9008.rpc.thirdweb.com", "https://evm.shidoscan.net"]);
     assert.deepEqual(of("ZKLINKNOVA"), ["https://810180.rpc.thirdweb.com", "https://rpc.zklink.io"]);
     // Dead nodes (no DNS, API key or paid plan required, chain dropped) that left these networks with one working node, or none.
-    assert.deepEqual(of("NEON"), ["https://245022934.rpc.thirdweb.com", "https://operator-proxy.neonevm.org"]);
+    assert.deepEqual(of("NEON"), ["https://operator-proxy.neonevm.org", "https://245022934.rpc.thirdweb.com"]);
     assert.deepEqual(of("GENSYN"), ["https://rpc-gensyn-mainnet.t.conduit.xyz", "https://gensyn-mainnet.g.alchemy.com/public"]);
     assert.deepEqual(of("ROOTSTOCK"), ["https://public-node.rsk.co", "https://mycrypto.rsk.co"]);
     assert.deepEqual(of("STORY"), ["https://mainnet.storyrpc.io", "https://mainnet.datarpc.io", "https://story-mainnet-evmrpc.mandragora.io"]);

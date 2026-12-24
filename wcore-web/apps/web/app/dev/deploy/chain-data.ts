@@ -110,7 +110,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0x1237",
     chainName: "Robinhood Chain",
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: ["https://rpc.mainnet.chain.robinhood.com"],
+    rpcUrls: ["https://rpc.mainnet.chain.robinhood.com", "https://robinhood-rpc.publicnode.com", "https://robinhood.drpc.org"],
   },
   MOCA: {
     chainId: "0x8f0",
@@ -290,7 +290,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0x1e",
     chainName: "Rootstock",
     nativeCurrency: { name: "Rootstock Bitcoin", symbol: "RBTC", decimals: 18 },
-    rpcUrls: ["https://public-node.rsk.co", "https://rsk.drpc.org", "https://rpc.ankr.com/rsk"],
+    rpcUrls: ["https://public-node.rsk.co", "https://mycrypto.rsk.co"],
   },
   PULSECHAIN: {
     chainId: "0x171",
@@ -434,7 +434,7 @@ export const DEPLOY_CHAIN_PARAMS: Record<string, AddEthereumChainParams> = {
     chainId: "0x5ea",
     chainName: "Story",
     nativeCurrency: { name: "Story IP", symbol: "IP", decimals: 18 },
-    rpcUrls: ["https://mainnet.storyrpc.io", "https://story.drpc.org", "https://rpc.ankr.com/story", "https://story-mainnet-evmrpc.mandragora.io"],
+    rpcUrls: ["https://mainnet.storyrpc.io", "https://mainnet.datarpc.io", "https://story-mainnet-evmrpc.mandragora.io"],
   },
   INTUITION: {
     chainId: "0x483",

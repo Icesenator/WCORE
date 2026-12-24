@@ -23,9 +23,15 @@ interface Survey { date: string; head: number; seed: number; tokens: Row[] }
 
 const OUT = fileURLToPath(new URL("../packages/core/src/tokens/watchlist-data.ts", import.meta.url));
 const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-const WINDOWS = 1000, WINDOW_BLOCKS = 26, MIN_WINDOWS = 5, HISTORY_SHARE = 0.35, MAX_TOKENS = 200;
-// Nodes that keep the logs of recent blocks only: the draw stays where they still answer.
-const RECENT_SHARE: Record<string, number> = { STABLE: 0.02 };
+const WINDOWS = 1000, MIN_WINDOWS = 5;
+interface Draw { blocks: number; share: number; max: number; coinGecko?: string }
+const USUAL: Draw = { blocks: 26, share: 0.35, max: 200 };
+// Nodes that keep the logs of recent blocks only: the draw stays where they still answer. On BSC that is about one hour,
+// which says what is traded tonight, not what people hold: the largest coins CoinGecko knows there are candidates too.
+const DRAWS: Record<string, Draw> = {
+  STABLE: { ...USUAL, share: 0.02 },
+  BSC: { blocks: 2, share: 0.00006, max: 400, coinGecko: "binance-smart-chain" },
+};
 const MIN_CONFIDENCE = 0.6; // the engine's own limit: pricing/sources/defillama.ts
 const NOBODY = "0x5f2d0c5a7b1e4c3d8a9f6e2b1c4d7a8e9f0b3c6d";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -47,9 +53,26 @@ function write(all: Record<string, Survey>) {
     + `export const WATCHLIST_DATA: Record<string, { date: string; head: number; seed: number; tokens: WatchlistRow[] }> = {\n${chains.join(",\n")}\n};\n`);
 }
 
+/** Contracts, on this chain, of the thousand largest coins by market value, the largest first. */
+async function largestCoins(platform: string): Promise<string[]> {
+  const get = async (path: string) => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (attempt) await sleep(30_000);
+      const answer = await fetch(`https://api.coingecko.com/api/v3/${path}`, { signal: AbortSignal.timeout(60_000) }).catch(() => null);
+      if (answer?.ok) return await answer.json() as Array<{ id: string; platforms?: Record<string, string | null> }>;
+    }
+    throw new Error("CoinGecko does not answer");
+  };
+  const ids: string[] = [];
+  for (let page = 1; page <= 4; page++) ids.push(...(await get(`coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=${page}`)).map((coin) => coin.id));
+  const contracts = new Map((await get("coins/list?include_platform=true")).map((coin) => [coin.id, coin.platforms?.[platform]?.toLowerCase() ?? ""]));
+  return ids.map((id) => contracts.get(id) ?? "").filter((contract) => /^0x[0-9a-f]{40}$/.test(contract));
+}
+
 async function survey(key: string, listed: Row[]): Promise<Survey> {
   const chain = getChain(key);
   if (!chain || chain.vm !== "EVM") throw new Error(`unknown EVM chain: ${key}`);
+  const draw = DRAWS[key] ?? USUAL;
   const rpc = new EvmRpc(undefined, 10_000), dispatcher = new RpcDispatcher(undefined, { minRpcs: 2, maxRpcs: 3, timeoutMs: 10_000 });
   const endpoints = await getVerifiedEvmRpcEndpoints(key, { rpc });
   // The node a chain names for its logs first. Public nodes refuse in bursts: six rounds before giving up.
@@ -71,14 +94,14 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", ""));
   let state = seed;
   const random = () => (state = (state * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
-  const starts = Array.from({ length: WINDOWS }, () => head - WINDOW_BLOCKS - Math.floor(random() * head * (RECENT_SHARE[key] ?? HISTORY_SHARE)));
+  const starts = Array.from({ length: WINDOWS }, () => head - draw.blocks - Math.floor(random() * head * draw.share));
   const seen = new Map<string, number>();
   let failed = 0;
   for (let i = 0; i < starts.length; i += 4) {
     await Promise.all(starts.slice(i, i + 4).map(async (from) => {
       try {
         const logs = await ask<Array<{ address: string; topics: string[]; data: string }>>("eth_getLogs", [{
-          fromBlock: `0x${from.toString(16)}`, toBlock: `0x${(from + WINDOW_BLOCKS - 1).toString(16)}`, topics: [TRANSFER],
+          fromBlock: `0x${from.toString(16)}`, toBlock: `0x${(from + draw.blocks - 1).toString(16)}`, topics: [TRANSFER],
         }]);
         for (const contract of new Set(logs.filter((l) => l.topics.length === 3 && l.data.length === 66).map((l) => l.address.toLowerCase()))) {
           seen.set(contract, (seen.get(contract) ?? 0) + 1);
@@ -90,9 +113,9 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   if (failed > WINDOWS * 0.05) throw new Error(`${key}: ${failed} ranges of ${WINDOWS} unread`);
 
   const skip = new Set([...(chain.FLAGS?.EXCLUDE_CONTRACTS ?? []), ...(TOKEN_REGISTRY[key] ?? []).map((t) => t.contract)].map((c) => String(c).toLowerCase()));
-  const onList = new Set(listed.map(([contract]) => contract));
-  for (const contract of onList) seen.set(contract, seen.get(contract) ?? 0);
-  const candidates = [...seen].filter(([contract, n]) => (n >= MIN_WINDOWS || onList.has(contract)) && !skip.has(contract)).sort((a, b) => b[1] - a[1]);
+  const onList = new Set(listed.map(([contract]) => contract)), large = new Set(draw.coinGecko ? await largestCoins(draw.coinGecko) : []);
+  for (const contract of [...onList, ...large]) seen.set(contract, seen.get(contract) ?? 0);
+  const candidates = [...seen].filter(([contract, n]) => (n >= MIN_WINDOWS || onList.has(contract) || large.has(contract)) && !skip.has(contract)).sort((a, b) => b[1] - a[1]);
   const slug = String(chain.CHAIN?.LLAMA_CHAIN_SLUG ?? chain.CHAIN?.DEX_SLUG ?? "");
   const priced = new Set<string>();
   for (let i = 0; i < candidates.length; i += 80) {
@@ -107,7 +130,9 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   const tokens: Row[] = [];
   const refused: string[] = [], toReview: string[] = [];
   const asked = candidates.filter(([c]) => priced.has(c) || onList.has(c));
-  const kept = new Set([...asked.filter(([c]) => onList.has(c)), ...asked.filter(([c]) => !onList.has(c))].slice(0, MAX_TOKENS));
+  // When there are too many, those already listed come first, then the large coins, then the most transferred.
+  const rank = (contract: string) => onList.has(contract) ? 0 : large.has(contract) ? 1 : 2;
+  const kept = new Set(asked.toSorted((a, b) => rank(a[0]) - rank(b[0])).slice(0, draw.max));
   for (const [contract] of asked.filter((candidate) => kept.has(candidate))) {
     // An unread symbol or name comes back as the start of the address: ask again rather than write it.
     await sleep(250);
@@ -129,7 +154,7 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
     const clean = (text: string) => text.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, "").trim().slice(0, 60);
     tokens.push([contract, clean(token.symbol), clean(token.name), token.decimals]);
   }
-  console.log(`${key}: ${seen.size} contracts, ${candidates.length} on the list or in ${MIN_WINDOWS}+ ranges, ${tokens.length} kept, ${failed} ranges unread${refused.length ? `; refused: ${refused.join(", ")}` : ""}${toReview.length ? `; to review: ${toReview.join(", ")}` : ""}`);
+  console.log(`${key}: ${seen.size} contracts, ${candidates.length} on the list, large or in ${MIN_WINDOWS}+ ranges, ${tokens.length} kept, ${failed} ranges unread${refused.length ? `; refused: ${refused.join(", ")}` : ""}${toReview.length ? `; to review: ${toReview.join(", ")}` : ""}`);
   return { date: new Date().toISOString().slice(0, 10), head, seed, tokens };
 }
 

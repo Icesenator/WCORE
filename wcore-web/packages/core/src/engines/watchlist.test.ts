@@ -152,7 +152,7 @@ test("la liste ne donne aucun des droits du registre et n'en répète rien", asy
     const known = new Set((await getKnownTokensForChain(chainKey)).map((t) => t.contract.toLowerCase()));
     const aliases = new Set((getChain(chainKey)!.FLAGS?.EXCLUDE_CONTRACTS ?? []).map((c) => String(c).toLowerCase()));
     assert.equal(new Set(list.map((t) => t.contract)).size, list.length, `${chainKey} : doublon`);
-    assert.ok(list.length > 0 && list.length <= 200, chainKey);
+    assert.ok(list.length > 0 && list.length <= 400, chainKey);
     for (const token of list) {
       assert.match(token.contract, /^0x[0-9a-f]{40}$/);
       assert.equal(token.source, "watchlist");

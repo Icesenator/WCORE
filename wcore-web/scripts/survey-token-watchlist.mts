@@ -6,8 +6,9 @@
  *
  * Source: the chain itself. Transfers of WINDOWS short block ranges drawn at random, contracts ranked by the number of
  * ranges they appear in. Kept: a DefiLlama price our engine would accept, symbol and decimals read on chain, and no
- * balance for an address nobody uses. A token already on the list stays while it meets the last three conditions: which
- * rare tokens a draw meets is chance, so each survey completes the list. Review the printed changes and same-symbol contracts before committing.
+ * balance for an address nobody uses. A token already on the list leaves only for that last reason, or once our registry has it: which rare tokens a
+ * draw meets is chance, and a missing price or name may be a source that did not answer. Those are printed as "to review",
+ * to be removed by hand, so each survey completes the list. Review the printed changes and same-symbol contracts before committing.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -104,8 +105,10 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   }
 
   const tokens: Row[] = [];
-  const refused: string[] = [];
-  for (const [contract] of candidates.filter(([c]) => priced.has(c)).slice(0, MAX_TOKENS)) {
+  const refused: string[] = [], toReview: string[] = [];
+  const asked = candidates.filter(([c]) => priced.has(c) || onList.has(c));
+  const kept = new Set([...asked.filter(([c]) => onList.has(c)), ...asked.filter(([c]) => !onList.has(c))].slice(0, MAX_TOKENS));
+  for (const [contract] of asked.filter((candidate) => kept.has(candidate))) {
     // An unread symbol or name comes back as the start of the address: ask again rather than write it.
     await sleep(250);
     let token = null;
@@ -115,11 +118,18 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
       if (answer && ![answer.symbol, answer.name].some((text) => contract.startsWith(text.toLowerCase()))) token = answer;
     }
     const nobody = await ask<string>("eth_call", [{ to: contract, data: `0x70a08231${NOBODY.slice(2).padStart(64, "0")}` }, "latest"]).catch(() => "unread");
+    const old = listed.find(([c]) => c === contract);
+    const missing = !priced.has(contract) ? "price" : !token ? "metadata" : nobody === "unread" ? "balance" : null;
+    if (old && missing && (nobody === "unread" || /^0x0{64}$/.test(nobody))) {
+      toReview.push(`${old[1]} ${contract} (no ${missing})`);
+      tokens.push(old);
+      continue;
+    }
     if (!token || !/^0x0{64}$/.test(nobody)) { refused.push(`${token?.symbol ?? contract} (${token ? `balance of nobody: ${nobody.slice(0, 12)}` : "metadata"})`); continue; }
     const clean = (text: string) => text.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, "").trim().slice(0, 60);
     tokens.push([contract, clean(token.symbol), clean(token.name), token.decimals]);
   }
-  console.log(`${key}: ${seen.size} contracts, ${candidates.length} on the list or in ${MIN_WINDOWS}+ ranges, ${tokens.length} kept, ${failed} ranges unread${refused.length ? `; refused: ${refused.join(", ")}` : ""}`);
+  console.log(`${key}: ${seen.size} contracts, ${candidates.length} on the list or in ${MIN_WINDOWS}+ ranges, ${tokens.length} kept, ${failed} ranges unread${refused.length ? `; refused: ${refused.join(", ")}` : ""}${toReview.length ? `; to review: ${toReview.join(", ")}` : ""}`);
   return { date: new Date().toISOString().slice(0, 10), head, seed, tokens };
 }
 

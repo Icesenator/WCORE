@@ -1,5 +1,5 @@
 import pLimit from "p-limit";
-import { CORE_VERSION, getChain, isListedToken, metrics } from "@wcore/core";
+import { CORE_VERSION, getChain, isListedToken, readsOnlyRecentTokens, metrics } from "@wcore/core";
 import type { CacheStore, WalletAssets, WalletAssetsCommon } from "@wcore/core";
 import type { PrismaClient } from "@wcore/db";
 import { isRetiredChain, type ChainScan, type TokenAsset } from "@wcore/shared";
@@ -255,6 +255,7 @@ export function buildChainScan(chainKey: string, assets: WalletAssets, fxRate?: 
     totals: { valueEur: totalValueEur, tokenCount: allAssets.length, pricedCount: allAssets.filter((asset) => asset.priceEur != null).length },
     errors: errors.map(e => ({ chainKey, message: e, stage: "scan" as const })),
     degraded: hasDegradingErrors(errors), fxRate: fxRate ?? 0,
+    ...(readsOnlyRecentTokens(chainKey) ? { tokenCoverage: "recent" as const } : {}),
     scanMs: assets.scanMs ?? 0,
     // Set only for a result served from the scan-result cache: its observation time.
     phases: extractPhases(assets), cachedAt: typeof assets.cachedAt === "string" ? assets.cachedAt : null, scriptVersion: CORE_VERSION,

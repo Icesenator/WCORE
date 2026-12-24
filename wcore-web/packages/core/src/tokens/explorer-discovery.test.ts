@@ -1,7 +1,7 @@
 // Run: node --import tsx --test packages/core/src/tokens/explorer-discovery.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { discoverTokensFromExplorer, hasExplorerDiscovery, resetBlockscoutExplorerStateForTests } from "./explorer-discovery.js";
+import { discoverTokensFromExplorer, hasExplorerDiscovery, readsOnlyRecentTokens, resetBlockscoutExplorerStateForTests } from "./explorer-discovery.js";
 
 const OLD_ENV = { ...process.env };
 
@@ -273,4 +273,10 @@ test("a chain the Pro API no longer serves is not asked, and its reading is not 
     assert.equal(hasExplorerDiscovery(chain), false, chain);
   }
   assert.equal(calls, 0);
+});
+
+test("sans explorateur, les jetons reçus il y a longtemps échappent à la lecture", () => {
+  assert.deepEqual(["SONIC", "sonic", "BSC"].map(readsOnlyRecentTokens), [true, true, true]);
+  assert.deepEqual(["BASE", "FLARE"].map(readsOnlyRecentTokens), [false, false], "explorateur Pro ou tenu par la chaîne");
+  assert.deepEqual(["SOLANA", "INCONNUE"].map(readsOnlyRecentTokens), [false, false], "hors EVM, la lecture demande tous les jetons");
 });

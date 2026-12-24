@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { ChainScan } from "@wcore/shared";
 import { usePreferences } from "@/components/PreferencesProvider";
 import { fill, withCount } from "@/lib/i18n";
+import { chainsReadingRecentTokens } from "@/lib/token-coverage";
 import { exportCSV, hasFailedChains } from "@/lib/csv-export";
 import { getApiUrl } from "@/lib/api";
 import { buildShareCardUrl, portfolioOutputAvailability } from "@/lib/share-card";
@@ -32,7 +33,7 @@ export function PortfolioSummaryCard({
   totalTokens: number;
   deepScan: boolean;
   scanDuration: number;
-  allChainCards: Array<Pick<ChainScan, "chainKey" | "errors" | "native" | "tokens" | "totals" | "degraded">>;
+  allChainCards: Array<Pick<ChainScan, "chainKey" | "chainName" | "tokenCoverage" | "errors" | "native" | "tokens" | "totals" | "degraded">>;
   displayResultsAdjusted: Array<{ address: string; label: string; chains: ChainScan[]; totalEur: number }>;
   refreshingAll: boolean;
   onRefreshAll: () => void;
@@ -53,6 +54,7 @@ export function PortfolioSummaryCard({
   const exportTitle = exportPartial
     ? t("exportPartialTitle")
     : t("exportCSV");
+  const recentOnly = chainsReadingRecentTokens(allChainCards);
   const trackAction = (action: PortfolioAction) => {
     void trackFunnelEvent({ event: "portfolio_action", campaign, surface: "wallet", variant: "control", dimensions: { action } });
   };
@@ -159,6 +161,14 @@ export function PortfolioSummaryCard({
             );
           })()}
         </div>
+      ) : null}
+
+      {recentOnly.length > 0 ? (
+        <details className="mt-3 text-xs text-muted">
+          <summary className="cursor-pointer hover:text-fg">{withCount(t("oldTokensMayBeMissing"), recentOnly.length)}</summary>
+          <p className="mt-1.5">{t("oldTokensWhy")}</p>
+          <p className="mt-1.5">{recentOnly.join(", ")}</p>
+        </details>
       ) : null}
     </div>
   );

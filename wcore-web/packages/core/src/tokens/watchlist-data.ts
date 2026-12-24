@@ -44,7 +44,6 @@ export const WATCHLIST_DATA: Record<string, { date: string; head: number; seed: 
     ["0xd0ee0cf300dfb598270cd7f4d0c6e0d8f6e13f29","AVLT","Altura Vault Tokens",6],
     ["0xd5ee1c81fe161e985dce6b90713c965f9979cf80","TREAD","TREAD",18],
     ["0x5555c2542836e7a6c8d3e133d5aa9773b65d5555","hyperRAM","xRAM Liquid Staking Token",18],
-    ["0x94e8396e0869c9f2200760af0621afd240e1cf38","wstHYPE","Staked HYPE Shares",18],
     ["0x696238e0ca31c94e24ca4cbe7921754e172e4d0f","sKNTQ","Staked KNTQ",18],
     ["0x11735dbd0b97cfa7accf47d005673ba185f7fd49","CATBAL","CATBAL",18],
     ["0x10982ad645d5a112606534d8567418cf64c14cb5","hHyperEvmUSDT0","HyperLend HyperEVM USDT0",6],

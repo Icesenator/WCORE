@@ -128,7 +128,8 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   GENSYN: { RPC: { ENDPOINTS: ["https://rpc-gensyn-mainnet.t.conduit.xyz", "https://gensyn-mainnet.g.alchemy.com/public"] }, CHAIN: { NATIVE_SYMBOL: "ETH", NATIVE_NAME: "Ether", NATIVE_LLAMA_ID: "coingecko:ethereum", NATIVE_GECKO_ID: "ethereum" } },
   GRAVITY: { RPC: { MAX_LOG_RANGE: 2000 } },
   HASHKEY: { CHAIN: { LLAMA_CHAIN_SLUG: "hsk" } },
-  HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 }, CHAIN: { GT_NETWORK: "hyperevm" } },
+  // wstHYPE : seconde vue du solde de stHYPE, dans une autre unité. Lire les deux le comptait deux fois.
+  HYPEREVM: { RPC: { MAX_LOG_RANGE: 1000 }, CHAIN: { GT_NETWORK: "hyperevm" }, FLAGS: { EXCLUDE_CONTRACTS: ["0x94e8396e0869c9f2200760af0621afd240e1cf38"] } },
   ICB_NETWORK: { RPC: { LOG_CHUNK_BLOCKS: 1_000 } },
   IMMUTABLE: { CHAIN: { LLAMA_CHAIN_SLUG: "imx" } },
   INJECTIVE: { API: { REST_URLS: [

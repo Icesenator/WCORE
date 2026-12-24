@@ -24,6 +24,7 @@ test("la couverture des scans pour le registre est explicite", () => {
   // Cyber (7560) ajoutee le 12/12 avec sa fiche (fin de Cyber L2).
   // Harmony (1666600000) ajoutee le 22/12 avec sa fiche (arretee depuis le 10/09).
   // Stride (stride-1, identifiant Cosmos en texte), BOB (60808) et Fantom (250) ajoutees le 23/12 avec leur fiche.
+  // EDU Chain (41923) ajoutee le 24/12 avec sa fiche (fermee le 23/12).
   // Scroll (534352) et Boba (288) ajoutees le 24/12 avec leur fiche.
-  assert.deepEqual(scanned, ["abstract", "bob", "boba", "cyber", "fantom", "forma", "gravity", "harmony", "iota_evm", "kiteai", "lisk", "neon", "scroll", "stride", "zetachain", "zilliqa_evm", "zklinknova"]);
+  assert.deepEqual(scanned, ["abstract", "bob", "boba", "cyber", "edu_chain", "fantom", "forma", "gravity", "harmony", "iota_evm", "kiteai", "lisk", "neon", "scroll", "stride", "zetachain", "zilliqa_evm", "zklinknova"]);
 });

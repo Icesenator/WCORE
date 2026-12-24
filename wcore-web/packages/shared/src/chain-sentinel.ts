@@ -780,6 +780,26 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     recoveryNoteEn: "Network shutdown planned for 2027-02-21. Assets and staked BOBA have to be moved back to Ethereum before then, through the official bridge hub.boba.network/bridge. A withdrawal takes at least 7 days and has three steps, two of them on Ethereum: start well ahead. BOBA held on Ethereum or BNB Chain is unaffected. The announcement does not say what would happen to funds left after the shutdown.",
     lastVerifiedAt: "2026-12-24T07:45:00Z",
   },
+  {
+    chainKey: "edu_chain",
+    chainId: 41923,
+    name: "EDU Chain",
+    status: "RETIRED",
+    // 2026-12-24 : article officiel du 02/10/2026 lu en entier. « bridge them to Arbitrum before 23 December 2026 », « If you don't bridge
+    // before the deadline, you will lose access to those assets », sans heure : debut de journee UTC retenu. Fiche ajoutee apres la date :
+    // aucune source d'EDU Chain n'etait suivie. Observation WCORE du 24/12 : rpc.educhain.xyz repond « RPC disabled ».
+    deadlines: [
+      { kind: "WITHDRAW_LAST", at: "2026-12-23T00:00:00Z", sourceIds: ["edu-sunset", "edu-x"] },
+    ],
+    sources: {
+      "edu-sunset": { url: "https://opencampus-xyz.medium.com/open-campus-expands-multichain-to-accelerate-on-chain-education-network-effects-while-edu-chain-9fca99dd3d9b", publisher: "Open Campus (article officiel du 02/10/2026)", publisherEn: "Open Campus (official article of 2026-10-02)", official: true, retrievedAt: "2026-12-24T08:45:00Z" },
+      "edu-x": { url: "https://x.com/educhain_xyz/status/2105975593955144150", publisher: "EDU Chain (compte X officiel, 02/10/2026)", publisherEn: "EDU Chain (official X account, 2026-10-02)", official: true, retrievedAt: "2026-12-24T08:45:00Z" },
+    },
+    recoveryAfterShutdown: "NOT_AVAILABLE",
+    recoveryNote: "Date limite passée : il fallait ramener EDU, USDC et USDT sur Arbitrum avant le 23/12/2026. D'après Open Campus, « If you don't bridge before the deadline, you will lose access to those assets ». Le nœud officiel est désactivé (relevé le 24/12/2026). L'EDU détenu sur BSC, Ethereum ou Arbitrum n'est pas concerné, et les diplômes sont migrés automatiquement. Un retrait lancé avant la date demandait encore une réclamation sur Arbitrum. Contact publié : help@opencampus.xyz.",
+    recoveryNoteEn: "The deadline has passed: EDU, USDC and USDT had to be bridged to Arbitrum before 2026-12-23. According to Open Campus, “If you don't bridge before the deadline, you will lose access to those assets”. The official node is disabled (observed on 2026-12-24). EDU held on BSC, Ethereum or Arbitrum is unaffected, and credentials are migrated automatically. A withdrawal started before the deadline still needed a claim on Arbitrum. Published contact: help@opencampus.xyz.",
+    lastVerifiedAt: "2026-12-24T08:45:00Z",
+  },
 ];
 
 // ---------------------------------------------------------------------------

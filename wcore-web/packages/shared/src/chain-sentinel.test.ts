@@ -592,4 +592,13 @@ describe("adaptateur scans -> expositions", () => {
     const a = evaluateChain(r, ex, Date.parse("2026-12-24T09:00:00Z"))!;
     expect([a.exposure, a.code, a.severity]).toEqual(["POSITIVE", "ACTION_REQUIRED_BEFORE_DEADLINE", "P2"]);
   });
+  it("EDU Chain : date limite passee, un solde connu est dit bloque et une lecture impossible reste inconnue", () => {
+    const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "edu_chain")!;
+    expect([r.chainId, r.status, r.recoveryAfterShutdown]).toEqual([41923, "RETIRED", "NOT_AVAILABLE"]);
+    expect(r.deadlines.map((d) => [d.kind, d.at])).toEqual([["WITHDRAW_LAST", "2026-12-23T00:00:00Z"]]);
+    const now = "2026-12-24T09:00:00Z";
+    const code = (over: object) => evaluateChain(r, exposuresFromScans([scan({ chainKey: "EDU_CHAIN", tokens: [], cachedAt: now, native: tok("EDU", 0), errors: [], degraded: false, ...over })], ["edu_chain"]), Date.parse(now))!.code;
+    expect(code({ native: tok("EDU", 5) })).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(code({ errors: ["RPC disabled"], degraded: true })).toBe("EXPOSURE_UNKNOWN_AFTER_SHUTDOWN");
+  });
 });

@@ -595,7 +595,7 @@ describe("adaptateur scans -> expositions", () => {
   it("EDU Chain : date limite passee, un solde connu est dit bloque et une lecture impossible reste inconnue", () => {
     const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "edu_chain")!;
     expect([r.chainId, r.status, r.recoveryAfterShutdown]).toEqual([41923, "RETIRED", "NOT_AVAILABLE"]);
-    expect(r.deadlines.map((d) => [d.kind, d.at])).toEqual([["WITHDRAW_LAST", "2026-12-23T00:00:00Z"]]);
+    expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate])).toEqual([["WITHDRAW_LAST", "2026-12-23T00:00:00Z", true]]);
     const now = "2026-12-24T09:00:00Z";
     const code = (over: object) => evaluateChain(r, exposuresFromScans([scan({ chainKey: "EDU_CHAIN", tokens: [], cachedAt: now, native: tok("EDU", 0), errors: [], degraded: false, ...over })], ["edu_chain"]), Date.parse(now))!.code;
     expect(code({ native: tok("EDU", 5) })).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");

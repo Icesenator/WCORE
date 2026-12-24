@@ -786,10 +786,10 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     name: "EDU Chain",
     status: "RETIRED",
     // 2026-12-24 : article officiel du 02/10/2026 lu en entier. « bridge them to Arbitrum before 23 December 2026 », « If you don't bridge
-    // before the deadline, you will lose access to those assets », sans heure : debut de journee UTC retenu. Fiche ajoutee apres la date :
+    // before the deadline, you will lose access to those assets », sans heure : debut de journee UTC retenu, marque approximate. Fiche ajoutee apres la date :
     // aucune source d'EDU Chain n'etait suivie. Observation WCORE du 24/12 : rpc.educhain.xyz repond « RPC disabled ».
     deadlines: [
-      { kind: "WITHDRAW_LAST", at: "2026-12-23T00:00:00Z", sourceIds: ["edu-sunset", "edu-x"] },
+      { kind: "WITHDRAW_LAST", at: "2026-12-23T00:00:00Z", sourceIds: ["edu-sunset", "edu-x"], approximate: true },
     ],
     sources: {
       "edu-sunset": { url: "https://opencampus-xyz.medium.com/open-campus-expands-multichain-to-accelerate-on-chain-education-network-effects-while-edu-chain-9fca99dd3d9b", publisher: "Open Campus (article officiel du 02/10/2026)", publisherEn: "Open Campus (official article of 2026-10-02)", official: true, retrievedAt: "2026-12-24T08:45:00Z" },

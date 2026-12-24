@@ -3,7 +3,9 @@
 // disagrees with the totalEur computed by the API. Bump SCAM_RULES_VERSION whenever
 // rules change so consumers can invalidate their cached results.
 
-export const SCAM_RULES_VERSION = 44;
+import { isRealTContract } from "./realt-contracts";
+
+export const SCAM_RULES_VERSION = 46;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -277,6 +279,15 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   if (contract && _TRUSTED_DEFI_CONTRACTS.has(contract.toLowerCase())) {
     return { isSuspicious: false, level: "clean", score: 0, reasons: [] };
   }
+  // RealT property tokens have intentionally long symbols (40-60 chars), a generic name and often no price.
+  if (contract && isRealTContract(contract)) {
+    return { isSuspicious: false, level: "clean", score: 0, reasons: [] };
+  }
+
+  // The chain's own currency: its symbol comes from our registry, nobody can airdrop a fake one.
+  if (contract === "native") {
+    return { isSuspicious: false, level: "clean", score: 0, reasons: [] };
+  }
 
   const signals: Signal[] = [];
 
@@ -288,12 +299,6 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   }
   const s = symbol.trim();
   const n = name.trim();
-
-  // RealToken (Gnosis) property tokens have intentionally long symbols (40-60 chars)
-  // and names containing "RealToken". They are priced by api.realtoken.community.
-  if (s.startsWith("REALTOKEN-") || n.startsWith("RealToken ")) {
-    return { isSuspicious: false, level: "clean", score: 0, reasons: [] };
-  }
 
   // 1. Name matches scam keywords (strong)
   for (const pat of SCAM_PATTERNS) {

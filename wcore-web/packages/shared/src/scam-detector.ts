@@ -6,7 +6,7 @@
 import { isListedContract } from "./listed-contracts";
 import { isRealTContract } from "./realt-contracts";
 
-export const SCAM_RULES_VERSION = 47;
+export const SCAM_RULES_VERSION = 48;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -310,16 +310,19 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   const s = symbol.trim();
   const n = name.trim();
 
+  // Rules 1, 1b and 13 read the name of any token, famous tickers included: only the contract itself can answer them.
+  const listed = !!contract && isListedContract(contract);
+
   // 1. Name matches scam keywords (strong)
   for (const pat of SCAM_PATTERNS) {
-    if (pat.test(n)) {
+    if (pat.test(n) && !listed) {
       signals.push({ reason: `scam keyword in name: "${n}"`, weight: 3 });
       break;
     }
   }
 
   // 1b. TLD in name (moderate if unknown domain)
-  if (hasSuspiciousTld(n)) {
+  if (hasSuspiciousTld(n) && !listed) {
     signals.push({ reason: `unknown domain in name: "${n}"`, weight: 2 });
   }
 
@@ -426,7 +429,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   // Admin-approved contracts always short-circuit above; this rule intentionally
   // applies even to _KNOWN_TOKENS tickers because impersonation targets them.
   const brands = MAJOR_TOKEN_BRANDS[s.toUpperCase()];
-  if (brands) {
+  if (brands && !listed) {
     const lowerName = n.toLowerCase();
     const hasBrand = brands.some((b) => lowerName.includes(b));
     if (!hasBrand) {

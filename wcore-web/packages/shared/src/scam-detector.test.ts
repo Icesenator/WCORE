@@ -494,3 +494,19 @@ test("an administrator's block wins over an established identity", () => {
   addAdminBlocked("rsETH", contract);
   assert.equal(detectScam("rsETH", "KelpDao Restaked ETH", 1, 3_000, contract).level, "scam");
 });
+
+test("a word, a domain or a famous ticker in the name says nothing against an established identity", () => {
+  const cases: Array<[string, string, string]> = [
+    ["0x02bfd11499847003de5f0f5aa081c43854d48815", "RADIO", "RadioShack Token"], // Avalanche: "hack"
+    ["0x2e53c5586e12a99d4cae366e9fc5c14fe9c6495d", "CDCBTC", "Crypto.com Wrapped BTC"], // Cronos: "unknown domain"
+    ["0x5173b8ea6923c2d40267890d45c46a3480954773", "WIF", "World is Flat"], // Robinhood Chain: not dogwifhat, listed as itself
+  ];
+  for (const [contract, symbol, name] of cases) {
+    assert.deepEqual(detectScam(symbol, name, 300, 1, contract).reasons, [], symbol);
+    assert.equal(detectScam(symbol, name, 300, 1, "0x4444444444444444444444444444444444444444").isSuspicious, true, `${symbol} copied`);
+  }
+});
+
+test("a known ticker alone does not excuse the name", () => {
+  assert.equal(detectScam("USDC", "Claim your airdrop", 300, 1, "0x4444444444444444444444444444444444444444").isSuspicious, true);
+});

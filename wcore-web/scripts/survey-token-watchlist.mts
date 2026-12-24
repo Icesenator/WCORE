@@ -17,6 +17,7 @@ import { EvmRpc, RpcDispatcher } from "../packages/core/src/rpc/index.js";
 import { getVerifiedEvmRpcEndpoints } from "../packages/core/src/rpc/endpoints.js";
 import { getErc20Metadata } from "../packages/core/src/tokens/metadata.js";
 import { TOKEN_REGISTRY } from "../packages/core/src/tokens/registry.js";
+import { detectScam } from "../packages/shared/src/scam-detector.js";
 
 type Row = [contract: string, symbol: string, name: string, decimals: number];
 interface Survey { date: string; head: number; seed: number; tokens: Row[] }
@@ -24,13 +25,17 @@ interface Survey { date: string; head: number; seed: number; tokens: Row[] }
 const OUT = fileURLToPath(new URL("../packages/core/src/tokens/watchlist-data.ts", import.meta.url));
 const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const WINDOWS = 1000, MIN_WINDOWS = 5;
-interface Draw { blocks: number; share: number; max: number; coinGecko?: string }
+interface Draw { blocks: number; share: number; max: number; coinGecko?: string; logNodes?: string[] }
 const USUAL: Draw = { blocks: 26, share: 0.35, max: 200 };
 // Nodes that keep the logs of recent blocks only: the draw stays where they still answer. On BSC that is about one hour,
 // which says what is traded tonight, not what people hold: the largest coins CoinGecko knows there are candidates too.
 const DRAWS: Record<string, Draw> = {
   STABLE: { ...USUAL, share: 0.02 },
   BSC: { blocks: 2, share: 0.00006, max: 400, coinGecko: "binance-smart-chain" },
+  // Busy blocks, and most of the nodes the wallets are read from refuse a search without a contract.
+  BASE: { ...USUAL, blocks: 2, max: 400, coinGecko: "base", logNodes: ["https://base.gateway.tenderly.co", "https://base-public.nodies.app", "https://base.drpc.org"] },
+  POLYGON: { ...USUAL, blocks: 2, max: 400, coinGecko: "polygon-pos", logNodes: ["https://polygon.gateway.tenderly.co", "https://poly.api.pocket.network", "https://polygon.drpc.org"] },
+  ZKSYNC_ERA: { ...USUAL, coinGecko: "zksync" },
 };
 const MIN_CONFIDENCE = 0.6; // the engine's own limit: pricing/sources/defillama.ts
 const NOBODY = "0x5f2d0c5a7b1e4c3d8a9f6e2b1c4d7a8e9f0b3c6d";
@@ -76,7 +81,7 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   const rpc = new EvmRpc(undefined, 10_000), dispatcher = new RpcDispatcher(undefined, { minRpcs: 2, maxRpcs: 3, timeoutMs: 10_000 });
   const endpoints = await getVerifiedEvmRpcEndpoints(key, { rpc });
   // The node a chain names for its logs first. Public nodes refuse in bursts: six rounds before giving up.
-  const logNodes = [...((chain.RPC as { LOG_ENDPOINTS?: string[] } | undefined)?.LOG_ENDPOINTS ?? []), ...endpoints];
+  const logNodes = draw.logNodes ?? [...((chain.RPC as { LOG_ENDPOINTS?: string[] } | undefined)?.LOG_ENDPOINTS ?? []), ...endpoints];
   const ask = async <T>(method: string, params: unknown[]): Promise<T> => {
     let last: unknown;
     const round = method === "eth_getLogs" ? logNodes : endpoints;
@@ -113,9 +118,11 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   if (failed > WINDOWS * 0.05) throw new Error(`${key}: ${failed} ranges of ${WINDOWS} unread`);
 
   const skip = new Set([...(chain.FLAGS?.EXCLUDE_CONTRACTS ?? []), ...(TOKEN_REGISTRY[key] ?? []).map((t) => t.contract)].map((c) => String(c).toLowerCase()));
+  // Contracts set aside by hand (scam-detector.ts) stay out, whatever their market.
+  const isBlocked = (contract: string) => detectScam("", "", 1, 1, contract).reasons.includes("blocked contract");
   const onList = new Set(listed.map(([contract]) => contract)), large = new Set(draw.coinGecko ? await largestCoins(draw.coinGecko) : []);
   for (const contract of [...onList, ...large]) seen.set(contract, seen.get(contract) ?? 0);
-  const candidates = [...seen].filter(([contract, n]) => (n >= MIN_WINDOWS || onList.has(contract) || large.has(contract)) && !skip.has(contract)).sort((a, b) => b[1] - a[1]);
+  const candidates = [...seen].filter(([contract, n]) => (n >= MIN_WINDOWS || onList.has(contract) || large.has(contract)) && !skip.has(contract) && !isBlocked(contract)).sort((a, b) => b[1] - a[1]);
   const slug = String(chain.CHAIN?.LLAMA_CHAIN_SLUG ?? chain.CHAIN?.DEX_SLUG ?? "");
   const priced = new Set<string>();
   for (let i = 0; i < candidates.length; i += 80) {

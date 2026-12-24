@@ -311,13 +311,24 @@ function errorMessage(error: unknown): string {
 const PARTIAL_RESULT_TTL_MS = 10 * 60_000;
 
 /**
- * Keeps a result for the next readers. One with unread balances, or one landed after its deadline (`late`), is kept
- * ten minutes only and never takes the place of a complete one.
+ * What the engines say when a value is missing, old or not priced, and a new reading may do better. The two lists cut
+ * for their length are left out: the next reading would cut them again.
+ */
+const PARTIAL_READING = [
+  /balance unavailable|aborted|discovery failed/i,
+  /^\[DEGRADED\] (?!token list: |log discovery: )/,
+  /^\[compound-v3\] (nodes disagree|discoverer failed)/,
+  /^(delegations|unbonding|rewards) (HTTP|error|fetch)\b/,
+];
+
+/**
+ * Keeps a result for the next readers. A partial one, or one landed after its deadline (`late`), is kept ten minutes
+ * only and never takes the place of a complete one.
  */
 export async function saveScanResult(cache: Pick<CacheStore, "mget" | "set">, key: string, assets: WalletAssets, ttlMs: number, late = false): Promise<void> {
   if (!shouldCacheAssets(assets)) return;
   type Saved = WalletAssets & { ts: number; partial?: boolean };
-  const partial = late || (assets.errors ?? []).some((error) => /balance unavailable|aborted|discovery failed/i.test(errorMessage(error)));
+  const partial = late || (assets.errors ?? []).some((error) => PARTIAL_READING.some((pattern) => pattern.test(errorMessage(error))));
   if (partial) {
     const [saved] = await cache.mget<Saved>([key]);
     if (saved && !saved.partial) return;

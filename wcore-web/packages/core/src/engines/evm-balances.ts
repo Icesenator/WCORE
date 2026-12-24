@@ -37,14 +37,20 @@ function erc20SkipCacheKey(chainKey: string, contract: string, customSelector?: 
  * construction. Requiring exact agreement collapsed discovery to a single block and
  * flagged the whole chain degraded while nothing was actually wrong.
  *
- * The lower median tolerates one lagging and one racing node, and never returns a height
- * above what a slower endpoint has seen, so the log window stays valid for all of them.
+ * The lower median tolerates one lagging and one racing node. A node just behind it is covered by
+ * LOG_HEAD_LAG_BLOCKS.
  */
 export function pickHeadBlock(values: ReadonlyArray<number>): number | null {
   const sorted = values.filter((v) => Number.isFinite(v) && v >= 0).sort((a, b) => a - b);
   if (sorted.length === 0) return null;
   return sorted[Math.ceil(sorted.length / 2) - 1]!;
 }
+
+/**
+ * The search stops this many blocks below the head: a node asked for a block it does not have yet refuses the whole
+ * range. Nothing is lost, the next reading searches the last LOG_HEAD_MARGIN_BLOCKS again.
+ */
+const LOG_HEAD_LAG_BLOCKS = 2;
 
 export async function getRecentLogRange(
   dispatcher: RpcDispatcher,
@@ -73,11 +79,12 @@ export async function getRecentLogRange(
     const heads = res.attempts
       .filter((a) => a.ok && a.value != null)
       .map((a) => Number(a.value));
-    toBlock = pickHeadBlock(heads);
-    if (toBlock == null) {
+    const head = pickHeadBlock(heads);
+    if (head == null) {
       errors.push("blockNumber unavailable on every endpoint; token log discovery limited to latest block");
       return { fromBlock: "latest", toBlock: "latest" };
     }
+    toBlock = Math.max(0, head - LOG_HEAD_LAG_BLOCKS);
     if (chainKey) _blockCache.set(chainKey, { block: toBlock, ts: Date.now() });
   }
 

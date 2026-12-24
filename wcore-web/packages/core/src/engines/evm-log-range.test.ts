@@ -62,8 +62,29 @@ test("getRecentLogRange does not report an error when endpoints merely disagree"
   // Previously this produced "blockNumber consensus failed", collapsed discovery to a
   // single block and flagged the chain degraded while both endpoints were healthy.
   assert.deepEqual(errors, []);
-  assert.equal(range.toBlock, `0x${(100).toString(16)}`);
-  assert.equal(range.fromBlock, `0x${(51).toString(16)}`);
+  assert.equal(range.toBlock, `0x${(98).toString(16)}`);
+  assert.equal(range.fromBlock, `0x${(49).toString(16)}`);
+});
+
+// Mantle, 2026-12-24: "requested block is above the latest consensus block" on 3 readings out of 12, always one
+// block above, and its two other nodes refuse this search.
+test("getRecentLogRange stops below the head of a node one block behind the median", async () => {
+  const slowest = 105_004_638;
+  const range = await getRecentLogRange(
+    dispatcherReturning([slowest, slowest + 1, slowest + 1]) as never,
+    rpc as never,
+    ["https://rpc0.example", "https://rpc1.example", "https://rpc2.example"],
+    5_000,
+    [],
+  );
+
+  assert.ok(parseInt(range.toBlock, 16) <= slowest);
+  assert.equal(parseInt(range.toBlock, 16) - parseInt(range.fromBlock, 16), 4_999);
+});
+
+test("getRecentLogRange never goes below the first block", async () => {
+  const range = await getRecentLogRange(dispatcherReturning([1]) as never, rpc as never, ["https://rpc0.example"], 50, []);
+  assert.deepEqual(range, { fromBlock: "0x0", toBlock: "0x0" });
 });
 
 test("getRecentLogRange still reports an error when every endpoint fails", async () => {
@@ -96,6 +117,6 @@ test("getRecentLogRange keeps honouring the chain log-range cap", async () => {
   );
 
   assert.deepEqual(errors, []);
-  assert.equal(range.toBlock, `0x${(10_000).toString(16)}`);
-  assert.equal(range.fromBlock, `0x${(10_000 - 998).toString(16)}`);
+  assert.equal(range.toBlock, `0x${(9_998).toString(16)}`);
+  assert.equal(range.fromBlock, `0x${(9_998 - 998).toString(16)}`);
 });

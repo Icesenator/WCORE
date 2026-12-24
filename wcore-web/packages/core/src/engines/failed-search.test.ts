@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { getEvmWalletAssets, getEvmWalletsAssets } from "./evm.js";
 import { _blockCache } from "./evm-balances.js";
 import { MemoryCacheStore } from "../cache/memory-cache.js";
+import { getDiscoveryCacheKey } from "../tokens/discovery.js";
 import { getChain } from "../chains/index.js";
 import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
 import { EvmRpc } from "../rpc/index.js";
@@ -97,10 +98,27 @@ for (const [name, read] of ENGINES) {
     const cache = new MemoryCacheStore();
     await read(network({ head: HEAD }), cache, true);
 
-    // Only the last 100 blocks are read twice: a node behind the others knows nothing about them yet.
-    const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 101 });
+    // Only the last 102 blocks are read twice: a node behind the others knows nothing about them yet.
+    const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 103 });
     await read(next, cache, true);
     assert.equal(next.findsToken(), false, "the cursor moved");
+  });
+
+  // Until 2026-12-24 the search went up to the head itself, and an explorer reading left its cursor there: read that far.
+  test(`${name}: a cursor above the end of the search loses no block`, async () => {
+    for (const cursor of [HEAD - 1, HEAD, HEAD + 1]) {
+      const cache = new MemoryCacheStore();
+      const key = getDiscoveryCacheKey(OWNER, CHAIN);
+      await cache.set(key, [], 3_600_000);
+      await cache.set(`${key}:block`, cursor, 3_600_000);
+      const errors = await read(network({ head: HEAD }), cache, true);
+      assert.deepEqual(errors.filter((e) => e.startsWith("[logs]") || e.includes("limit exceeded")), [], "a valid range");
+
+      // The first block nobody has read yet.
+      const next = network({ head: HEAD + 10, transferBlock: cursor + 1 });
+      await read(next, cache, true);
+      assert.ok(next.findsToken(), `cursor at head ${cursor - HEAD}`);
+    }
   });
 
   test(`${name}: a cursor left behind never asks for more blocks than the nodes accept`, async () => {
@@ -172,8 +190,8 @@ test("batch: a wallet whose search is refused neither moves its own cursor nor h
     (await getEvmWalletsAssets(wallets, net.chain, options(net, cache, true))).wallets.map((w) => w.assets.errors);
   await readAll([OWNER], network({ head: HEAD, chain: CAPPED }));
   await readAll([OTHER], network({ head: HEAD + 3 * MAX_RANGE, chain: CAPPED }));
-  // A cursor stays 100 blocks behind the head it was written at.
-  const [owner, other] = [HEAD - 99, HEAD + 3 * MAX_RANGE - 99];
+  // A cursor stays 102 blocks behind the head it was written at.
+  const [owner, other] = [HEAD - 101, HEAD + 3 * MAX_RANGE - 101];
 
   const head = HEAD + 5 * MAX_RANGE;
   const first = network({ head, chain: CAPPED, refusedWallet: OWNER });
@@ -183,5 +201,5 @@ test("batch: a wallet whose search is refused neither moves its own cursor nor h
 
   const next = network({ head: head + 1_000, chain: CAPPED });
   assert.deepEqual((await readAll([OWNER, OTHER], next)).map(refused), [false, false]);
-  assert.deepEqual([OWNER, OTHER].map(next.oldestBlockAsked), [owner, head - 99], "the refused blocks are asked again, the others are not");
+  assert.deepEqual([OWNER, OTHER].map(next.oldestBlockAsked), [owner, head - 101], "the refused blocks are asked again, the others are not");
 });

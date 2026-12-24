@@ -46,6 +46,7 @@ import {
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, buildSources, priceNative, priceToken, priceCacheKey } from "./evm-pricing.js";
 import { confirmGtBatchPrices } from "../pricing/sources/geckoterminal.js";
+import { findHeldWatchlistTokens } from "./evm-watchlist.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 
@@ -231,6 +232,16 @@ export async function getEvmWalletsAssets(
         }
       };
 
+      const readsWatchlist = !opts.tokenDiscovery && !(opts.strictTokens && opts.customTokens?.length);
+      const heldWatchlist = readsWatchlist
+        ? findHeldWatchlistTokens({ owner: addr, chainKey: key, rpc, dispatcher, endpoints: effectiveEndpoints, errors: wErrors })
+        : Promise.resolve([]);
+      // Added after the memory is written: a correction of the watchlist must apply at the next reading.
+      const withHeldWatchlist = async (list: DiscoveredToken[]) => {
+        const contracts = new Set(list.map((t) => t.contract.toLowerCase()));
+        return [...list, ...(await heldWatchlist).filter((t) => !contracts.has(t.contract))];
+      };
+
       try {
         const tokens = opts.tokenDiscovery
           ? await opts.tokenDiscovery.discoverTokensForWallet(addr, key)
@@ -300,16 +311,18 @@ export async function getEvmWalletsAssets(
             }
           }
         }
+        const allTokens = await withHeldWatchlist(finalTokens);
         walletErrors.set(addr, wErrors);
-        return { address: addr, tokens: finalTokens, nativeSymbol: chain.CHAIN?.NATIVE_SYMBOL ?? "NATIVE", nativeLogo: getNativeLogo(chain), isEmpty: false, _empty: false };
+        return { address: addr, tokens: allTokens, nativeSymbol: chain.CHAIN?.NATIVE_SYMBOL ?? "NATIVE", nativeLogo: getNativeLogo(chain), isEmpty: false, _empty: false };
       } catch {
         // On discovery failure, preserve cached tokens and write them back.
         // This prevents data loss when RPCs are temporarily unhealthy.
         const fallback = cachedTokens ?? [];
         if (fallback.length > 0) writeDiscoveryCache(fallback, true);
         wErrors.push("discovery failed; using cached tokens");
+        const allTokens = await withHeldWatchlist(fallback);
         walletErrors.set(addr, wErrors);
-        return { address: addr, tokens: fallback, nativeSymbol: chain.CHAIN?.NATIVE_SYMBOL ?? "NATIVE", nativeLogo: getNativeLogo(chain), isEmpty: false, _empty: false };
+        return { address: addr, tokens: allTokens, nativeSymbol: chain.CHAIN?.NATIVE_SYMBOL ?? "NATIVE", nativeLogo: getNativeLogo(chain), isEmpty: false, _empty: false };
       }
     })
   );

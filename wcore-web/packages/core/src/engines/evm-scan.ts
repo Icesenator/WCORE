@@ -47,6 +47,7 @@ import {
 } from "./evm-types.js";
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey, onchainReader } from "./evm-pricing.js";
+import { findHeldWatchlistTokens } from "./evm-watchlist.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
@@ -322,7 +323,14 @@ export async function getEvmWalletAssets(
     return { discovered: discoveredTokens, discoveryMs: Date.now() - discoveryStart, usedIncremental, currentBlock };
   })();
 
-  const [nativeResult, discoveryResult] = await Promise.all([nativePromise, discoveryPromise]);
+  const readsWatchlist = !opts.tokenDiscovery && !(opts.strictTokens && opts.customTokens?.length);
+  const [nativeResult, discoveryResult, heldWatchlist] = await Promise.all([
+    nativePromise,
+    discoveryPromise,
+    readsWatchlist
+      ? findHeldWatchlistTokens({ owner: normalizedAddress, chainKey: key, rpc, dispatcher, endpoints: effectiveEndpoints, errors })
+      : [],
+  ]);
   const native = nativeResult.native;
   const nativeMs = nativeResult.nativeMs;
   const nativeRaw = nativeResult.nativeRaw;
@@ -357,6 +365,9 @@ export async function getEvmWalletAssets(
       cache.set(`${discoveryKey}:block`, nextCursor, DISCOVERY_CACHE_TTL_MS).catch(() => { /* cursor write failed */ });
     }
   }
+  // Added after the memory is written: a correction of the watchlist must apply at the next reading.
+  const discoveredContracts = new Set(discoveredTokens.map((t) => t.contract.toLowerCase()));
+  discoveredTokens = [...discoveredTokens, ...heldWatchlist.filter((t) => !discoveredContracts.has(t.contract))];
 
   const tokens: EvmWalletToken[] = [];
   const seenContracts = new Map<string, DiscoveredToken>();

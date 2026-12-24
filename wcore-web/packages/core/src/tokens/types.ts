@@ -5,7 +5,7 @@ export interface DiscoveredToken {
   symbol: string;
   name: string;
   decimals: number;
-  source?: "registry" | "logs" | "indexer";
+  source?: "registry" | "logs" | "indexer" | "watchlist";
   logoUrl?: string;
   /** The explorer declares an ERC-721 or ERC-1155 contract without decimals. */
   nonFungible?: true;

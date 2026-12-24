@@ -1,0 +1,135 @@
+// Run: node --import tsx --test packages/core/src/engines/watchlist.test.ts
+// 2026-12-24 : sur les chaînes sans explorateur, une lecture ne trouvait que les jetons reçus récemment et paraissait
+// complète. 57 adresses sur 90 avaient un jeton connu que rien ne montrait. Une liste est donc interrogée à chaque lecture.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { getEvmWalletAssets, getEvmWalletsAssets } from "./evm.js";
+import { _blockCache } from "./evm-balances.js";
+import { MemoryCacheStore } from "../cache/memory-cache.js";
+import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
+import { EvmRpc } from "../rpc/index.js";
+import { getChain } from "../chains/index.js";
+import { getDiscoveryCacheKey, getKnownTokensForChain, isListedToken } from "../tokens/discovery.js";
+import { getWatchlistForChain } from "../tokens/watchlist.js";
+import { WATCHLIST_DATA } from "../tokens/watchlist-data.js";
+import type { DiscoveredToken } from "../tokens/types.js";
+import type { EvmWalletAssets } from "./evm-types.js";
+
+const CHAIN = "SONIC", CHAIN_ID = "0x92", HEAD = 80_000_000;
+const OWNER = "0x00000000000000000000000000000000000000a1";
+const MULTICALL = "0xca11bde05977b3631167028862be2a173976ca11";
+const LIST = getWatchlistForChain(CHAIN);
+const HELD = LIST.find((t) => t.symbol === "USDC")!;
+const word = (n: bigint | number) => BigInt(n).toString(16).padStart(64, "0");
+
+/** Faux nœud : HELD est détenu, tout le reste vaut zéro. `down` : aucun appel groupé ne répond ; `mute` : ce contrat se tait. */
+function fakeNode({ down = false, mute = [] as string[] } = {}) {
+  const single: string[] = [];
+  const balance = (contract: string) => word(contract === HELD.contract ? 5n * 10n ** BigInt(HELD.decimals) : 0n);
+  const reply = (req: { id: number; method: string; params: Array<{ to: string; data: string }> }) => {
+    const ok = (result: unknown) => ({ jsonrpc: "2.0", id: req.id, result });
+    const refused = { jsonrpc: "2.0", id: req.id, error: { code: 3, message: "execution reverted" } };
+    const broken = { jsonrpc: "2.0", id: req.id, error: { code: -32603, message: "internal error" } };
+    if (req.method === "eth_chainId") return ok(CHAIN_ID);
+    if (req.method === "eth_blockNumber") return ok(`0x${HEAD.toString(16)}`);
+    if (req.method === "eth_getBalance") return ok("0x0");
+    if (req.method === "eth_getLogs") return ok([]);
+    if (req.method !== "eth_call") return refused;
+    const { to, data } = req.params[0]!;
+    if (to.toLowerCase() !== MULTICALL) { single.push(to.toLowerCase()); return down || mute.includes(to.toLowerCase()) ? broken : ok(`0x${balance(to.toLowerCase())}`); }
+    if (down) return broken;
+    const at = (i: number) => data.slice(10 + i * 64, 10 + (i + 1) * 64), count = Number(BigInt(`0x${at(2)}`));
+    const entries = Array.from({ length: count }, (_, i) => {
+      const contract = `0x${at(3 + Number(BigInt(`0x${at(3 + i)}`)) / 32).slice(24)}`;
+      return mute.includes(contract) ? word(0) + word(64) + word(0) : word(1) + word(64) + word(32) + balance(contract);
+    });
+    let offset = count * 32;
+    const heads = entries.map((entry) => { const head = word(offset); offset += entry.length / 2; return head; });
+    return ok(`0x${word(32)}${word(count)}${heads.join("")}${entries.join("")}`);
+  };
+  const fetchImpl = (async (_url: string, init: { body: string }) => {
+    const body = JSON.parse(init.body);
+    return new Response(JSON.stringify(Array.isArray(body) ? body.map(reply) : reply(body)), { status: 200 });
+  }) as unknown as typeof fetch;
+  return { rpc: new EvmRpc(fetchImpl), single };
+}
+
+let coinGeckoAsked = 0;
+const sources: PricingSourceSet = {
+  defillama: { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null },
+  dexscreener: { getTokenPriceUsd: async () => null },
+  geckoterminal: { getTokenPriceUsd: async () => null },
+  coingecko: { getNativePriceUsd: async () => null, getTokenPriceUsd: async () => { coinGeckoAsked++; return 1; } },
+  jupiter: { getTokenPriceUsd: async () => null },
+  onchainV3: { getTokenPriceUsd: async () => null },
+};
+type Extra = { customTokens?: string[]; strictTokens?: boolean };
+const options = (rpc: EvmRpc, cache: MemoryCacheStore, extra: Extra) => {
+  _blockCache.clear();
+  return { rpc, cache, sources, sharedPriceCache: new MemoryPricingCache(), fxRate: 1, forceRefresh: true, ...extra };
+};
+const engines: Record<string, (rpc: EvmRpc, cache: MemoryCacheStore, extra?: Extra) => Promise<EvmWalletAssets>> = {
+  "une adresse": (rpc, cache, extra = {}) => getEvmWalletAssets(OWNER, CHAIN, options(rpc, cache, extra)),
+  "lot": async (rpc, cache, extra = {}) => (await getEvmWalletsAssets([OWNER], CHAIN, options(rpc, cache, extra))).wallets[0]!.assets,
+};
+const degraded = (assets: EvmWalletAssets) => assets.errors.filter((e) => e.startsWith("[DEGRADED]"));
+
+for (const [name, read] of Object.entries(engines)) {
+  test(`${name} : un jeton de la liste reçu il y a longtemps est lu, les autres ne laissent aucune trace`, async () => {
+    const cache = new MemoryCacheStore(), node = fakeNode();
+    const assets = await read(node.rpc, cache);
+    assert.deepEqual(assets.tokens.map((t) => [t.contract, t.balance]), [[HELD.contract, 5]]);
+    assert.deepEqual(degraded(assets), []);
+    assert.deepEqual(node.single, [], "aucun jeton n'est demandé seul");
+    const kept = (await cache.get<DiscoveredToken[]>(getDiscoveryCacheKey(OWNER, CHAIN))) ?? [];
+    assert.ok(!kept.some((t) => t.source === "watchlist"), "une correction de la liste vaut dès la lecture suivante");
+    const other = LIST.find((t) => t.contract !== HELD.contract)!;
+    assert.equal(await cache.get(`token:${CHAIN.toLowerCase()}:${other.contract}:${OWNER}`), undefined, "aucun solde nul n'est écrit");
+  });
+
+  test(`${name} : être dans la liste ne garantit pas le prix`, async () => {
+    coinGeckoAsked = 0;
+    const assets = await read(fakeNode().rpc, new MemoryCacheStore());
+    assert.equal(assets.tokens[0]!.priceEur, null, "pas de 1 $ accordé au seul nom « USDC »");
+    assert.equal(coinGeckoAsked, 0, "pas de prix cherché par symbole");
+  });
+
+  test(`${name} : si le nœud ne répond pas, une seule erreur le dit`, async () => {
+    const node = fakeNode({ down: true });
+    const assets = await read(node.rpc, new MemoryCacheStore());
+    assert.deepEqual(degraded(assets), [`[DEGRADED] token list: ${LIST.length} known tokens left unread`]);
+    assert.deepEqual(node.single, []);
+  });
+
+  test(`${name} : un jeton de la liste resté muet est relu seul, puis nommé`, async () => {
+    const mute = LIST.find((t) => t.contract !== HELD.contract)!;
+    const assets = await read(fakeNode({ mute: [mute.contract] }).rpc, new MemoryCacheStore());
+    assert.deepEqual(assets.tokens.map((t) => t.contract), [HELD.contract]);
+    assert.equal(degraded(assets).length, 1);
+    assert.match(degraded(assets)[0]!, new RegExp(`^\\[DEGRADED\\] ${mute.symbol.replace(/[^\w]/g, ".")} balance unavailable`));
+  });
+
+  test(`${name} : une lecture limitée à des jetons choisis n'interroge pas la liste`, async () => {
+    const other = LIST.find((t) => t.contract !== HELD.contract)!;
+    const assets = await read(fakeNode().rpc, new MemoryCacheStore(), { customTokens: [other.contract], strictTokens: true });
+    assert.deepEqual(assets.tokens, []);
+  });
+}
+
+test("la liste ne donne aucun des droits du registre et n'en répète rien", async () => {
+  for (const chainKey of Object.keys(WATCHLIST_DATA)) {
+    const list = getWatchlistForChain(chainKey);
+    const known = new Set((await getKnownTokensForChain(chainKey)).map((t) => t.contract.toLowerCase()));
+    const aliases = new Set((getChain(chainKey)!.FLAGS?.EXCLUDE_CONTRACTS ?? []).map((c) => String(c).toLowerCase()));
+    assert.equal(new Set(list.map((t) => t.contract)).size, list.length, `${chainKey} : doublon`);
+    assert.ok(list.length > 0 && list.length <= 200, chainKey);
+    for (const token of list) {
+      assert.match(token.contract, /^0x[0-9a-f]{40}$/);
+      assert.equal(token.source, "watchlist");
+      assert.ok(token.symbol && token.name && Number.isInteger(token.decimals) && token.decimals >= 0 && token.decimals <= 36, `${chainKey} ${token.contract}`);
+      assert.ok(![token.symbol, token.name].some((text) => token.contract.startsWith(text.toLowerCase())), `${chainKey} ${token.contract} : nom non lu`);
+      assert.ok(!isListedToken(chainKey, token.contract), `${chainKey} ${token.symbol} : déjà au registre`);
+      assert.ok(!known.has(token.contract) && !aliases.has(token.contract), `${chainKey} ${token.symbol}`);
+    }
+  }
+});

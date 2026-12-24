@@ -439,3 +439,23 @@ test("LayerBank's own lSTONE stays when GoPlus calls it a honeypot, a copy of it
   assert.equal(check("0xE5C40a3331d4Fb9A26F5e48b494813d977ec0A8E"), "clean");
   assert.equal(check("0x00000000000000000000000000000000000000aa"), "scam");
 });
+
+test("a RealT property token is recognised by its contract, with or without a price", () => {
+  const symbol = "REALTOKEN-S-11222-E-7-MILE-RD-DETROIT-MI";
+  const name = "RealToken 11222 E 7 Mile Rd Detroit MI";
+  const official = "0xD358021Be065bDA24fd1B713b4f9377696b04A3B";
+  for (const [balance, price] of [[2, null], [2, 45], [0.0001, 45]] as const) {
+    assert.equal(detectScam(symbol, name, balance, price, official).level, "clean");
+  }
+  assert.equal(detectScam("REG", "RealToken Ecosystem Governance", 3, null, "0x0AA1e96D2a46Ec6beB2923dE1E61Addf5F5f1dce").level, "clean");
+});
+
+test("a RealT name on any other contract is judged like any token", () => {
+  const other = "0x00000000000000000000000000000000000abcde";
+  const honeypot = { goPlus: { available: true, isHoneypot: true } };
+  for (const [symbol, name] of [["RTY", "RealToken Yield"], ["REALTOKEN-S-1-TEST-ST", "Test Street"]] as const) {
+    assert.equal(detectScam(symbol, name, 10, 5, other, honeypot).level, "scam");
+    assert.equal(detectScam(symbol, name, 200_000, 5, other).isSuspicious, true);
+    assert.equal(detectScam(symbol, name, 200_000, 5).isSuspicious, true);
+  }
+});

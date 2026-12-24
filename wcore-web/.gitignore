@@ -54,6 +54,7 @@ scripts/*
 !scripts/smoke-test.ps1
 !scripts/extract-deploy-chain-data.mjs
 !scripts/survey-token-watchlist.mts
+!scripts/build-listed-contracts.mts
 !scripts/start-api.ps1
 !/scripts/x-cycle/
 !scripts/validate-static.js

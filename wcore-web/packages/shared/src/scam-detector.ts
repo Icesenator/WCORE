@@ -3,9 +3,10 @@
 // disagrees with the totalEur computed by the API. Bump SCAM_RULES_VERSION whenever
 // rules change so consumers can invalidate their cached results.
 
+import { isListedContract } from "./listed-contracts";
 import { isRealTContract } from "./realt-contracts";
 
-export const SCAM_RULES_VERSION = 46;
+export const SCAM_RULES_VERSION = 47;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -241,7 +242,7 @@ function isKnownToken(symbol: string, contract?: string): boolean {
   const s = symbol.toUpperCase();
   if (contract && _adminApprovedContracts.has(contract.toLowerCase())) return true;
   if (contract && _adminBlockedContracts.has(contract.toLowerCase())) return false;
-  return _KNOWN_TOKENS.has(s);
+  return _KNOWN_TOKENS.has(s) || (!!contract && isListedContract(contract));
 }
 
 export type ScamLevel = "clean" | "warning" | "suspicious" | "scam";

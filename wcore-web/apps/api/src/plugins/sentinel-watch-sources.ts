@@ -143,4 +143,21 @@ export const WATCH_SOURCES: readonly WatchSource[] = [
   // Ecartes : blogs Mode (Hashnode) et zkLink (Medium), muets depuis 2024. DBK Chain reste sans source : aucun site joignable.
   { chainKey: "mode", url: "https://www.mode.network/", publisher: "Mode Network", strict: true },
   { chainKey: "zklinknova", url: "https://zklink.io/", publisher: "zkLink Nova", strict: true },
+  // Ajouts du 24/12/2026, apres la fermeture d'EDU Chain passee inapercue : pages officielles lues avec le code de la veille
+  // (texte servi sans JavaScript, aucun mot d'arret aujourd'hui), mode strict. Une page d'accueil n'annonce pas toujours une
+  // fermeture (celle d'EDU Chain ne le faisait pas) : ces sources reduisent le risque sans le supprimer.
+  { chainKey: "apechain", url: "https://apechain.com/", publisher: "ApeChain", strict: true },
+  { chainKey: "appchain", url: "https://www.appchain.xyz/", publisher: "AppChain", strict: true },
+  { chainKey: "b2", url: "https://www.bsquared.network/", publisher: "B² Network", strict: true },
+  { chainKey: "eden", url: "https://docs.eden.zone/", publisher: "Eden (documentation)", strict: true },
+  { chainKey: "geb", url: "https://www.geb.network/", publisher: "GEB", strict: true },
+  { chainKey: "hashkey", url: "https://docs.hashkeychain.net/", publisher: "HashKey Chain (documentation)", strict: true },
+  { chainKey: "hyperevm", url: "https://hyperliquid.xyz/", publisher: "Hyperliquid (HyperEVM)", strict: true },
+  { chainKey: "icb_network", url: "https://docs.icb.network/", publisher: "ICB Network (documentation)", strict: true },
+  { chainKey: "merlin", url: "https://merlinchain.io/", publisher: "Merlin Chain", strict: true },
+  { chainKey: "rollux", url: "https://syscoin.org/", publisher: "Syscoin (Rollux)", strict: true },
+  { chainKey: "stable", url: "https://www.stable.xyz/", publisher: "Stable", strict: true },
+  { chainKey: "swan", url: "https://docs.swanchain.io/", publisher: "Swan Chain (documentation)", strict: true },
+  // Terra : depot maintenu par la Phoenix Directive, a qui le compte officiel de Terra a confie la suite des mises a jour.
+  { chainKey: "terra", url: "https://github.com/phoenix-directive/core/releases.atom", publisher: "Phoenix Directive (Terra)", strict: true },
 ];

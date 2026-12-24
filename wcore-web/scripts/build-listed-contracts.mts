@@ -11,7 +11,7 @@ import { WATCHLIST_DATA } from "../packages/core/src/tokens/watchlist-data.ts";
 const PLATFORMS: Record<string, string[]> = {
   SONIC: ["sonic"], LINEA: ["linea"], MANTLE: ["mantle"], PLASMA: ["plasma"], MONAD: ["monad"], HYPEREVM: ["hyperevm", "hyperliquid"],
   BASE: ["base"], ETHEREUM: ["ethereum"], ARBITRUM_ONE: ["arbitrum-one"], OPTIMISM: ["optimistic-ethereum"], POLYGON: ["polygon-pos"],
-  BSC: ["binance-smart-chain"], AVALANCHE: ["avalanche"], GNOSIS: ["xdai"], ARC: ["arc"], TEMPO: ["tempo"],
+  BSC: ["binance-smart-chain"], ZKSYNC_ERA: ["zksync"], AVALANCHE: ["avalanche"], GNOSIS: ["xdai"], ARC: ["arc"], TEMPO: ["tempo"],
   X_LAYER: ["x-layer"], CRONOS: ["cronos"], BERACHAIN: ["berachain"], ROBINHOOD_CHAIN: ["robinhood"], KATANA: ["katana"], STABLE: ["stable"],
 };
 const answer = await fetch("https://api.coingecko.com/api/v3/coins/list?include_platform=true");

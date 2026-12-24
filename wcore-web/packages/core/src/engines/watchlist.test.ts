@@ -8,6 +8,7 @@ import { _blockCache } from "./evm-balances.js";
 import { MemoryCacheStore } from "../cache/memory-cache.js";
 import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
 import { EvmRpc } from "../rpc/index.js";
+import { detectScam } from "@wcore/shared";
 import { getChain } from "../chains/index.js";
 import { getDiscoveryCacheKey, getKnownTokensForChain, isListedToken } from "../tokens/discovery.js";
 import { getWatchlistForChain } from "../tokens/watchlist.js";
@@ -160,6 +161,7 @@ test("la liste ne donne aucun des droits du registre et n'en répète rien", asy
       assert.ok(![token.symbol, token.name].some((text) => token.contract.startsWith(text.toLowerCase())), `${chainKey} ${token.contract} : nom non lu`);
       assert.ok(!isListedToken(chainKey, token.contract), `${chainKey} ${token.symbol} : déjà au registre`);
       assert.ok(!known.has(token.contract) && !aliases.has(token.contract), `${chainKey} ${token.symbol}`);
+      assert.ok(!detectScam("", "", 1, 1, token.contract).reasons.includes("blocked contract"), `${chainKey} ${token.symbol} : écarté à la main`);
     }
   }
 });

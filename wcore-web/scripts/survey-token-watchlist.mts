@@ -23,6 +23,8 @@ interface Survey { date: string; head: number; seed: number; tokens: Row[] }
 const OUT = fileURLToPath(new URL("../packages/core/src/tokens/watchlist-data.ts", import.meta.url));
 const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const WINDOWS = 1000, WINDOW_BLOCKS = 26, MIN_WINDOWS = 5, HISTORY_SHARE = 0.35, MAX_TOKENS = 200;
+// Nodes that keep the logs of recent blocks only: the draw stays where they still answer.
+const RECENT_SHARE: Record<string, number> = { STABLE: 0.03 };
 const MIN_CONFIDENCE = 0.6; // the engine's own limit: pricing/sources/defillama.ts
 const NOBODY = "0x5f2d0c5a7b1e4c3d8a9f6e2b1c4d7a8e9f0b3c6d";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,14 +51,17 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   if (!chain || chain.vm !== "EVM") throw new Error(`unknown EVM chain: ${key}`);
   const rpc = new EvmRpc(undefined, 10_000), dispatcher = new RpcDispatcher(undefined, { minRpcs: 2, maxRpcs: 3, timeoutMs: 10_000 });
   const endpoints = await getVerifiedEvmRpcEndpoints(key, { rpc });
+  // The node a chain names for its logs first. Public nodes refuse in bursts: six rounds before giving up.
+  const logNodes = [...((chain.RPC as { LOG_ENDPOINTS?: string[] } | undefined)?.LOG_ENDPOINTS ?? []), ...endpoints];
   const ask = async <T>(method: string, params: unknown[]): Promise<T> => {
     let last: unknown;
-    for (const endpoint of [...endpoints, ...endpoints]) {
+    const round = method === "eth_getLogs" ? logNodes : endpoints;
+    for (const endpoint of Array.from({ length: 6 }, () => round).flat()) {
       try {
         const value = await rpc.call<T>(endpoint, method, params as never);
         if (value !== null && value !== undefined) return value;
       } catch (error) { last = error; }
-      await sleep(150);
+      await sleep(400);
     }
     throw last ?? new Error("no answer");
   };
@@ -65,7 +70,7 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", ""));
   let state = seed;
   const random = () => (state = (state * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
-  const starts = Array.from({ length: WINDOWS }, () => head - WINDOW_BLOCKS - Math.floor(random() * head * HISTORY_SHARE));
+  const starts = Array.from({ length: WINDOWS }, () => head - WINDOW_BLOCKS - Math.floor(random() * head * (RECENT_SHARE[key] ?? HISTORY_SHARE)));
   const seen = new Map<string, number>();
   let failed = 0;
   for (let i = 0; i < starts.length; i += 4) {
@@ -102,8 +107,9 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   const refused: string[] = [];
   for (const [contract] of candidates.filter(([c]) => priced.has(c)).slice(0, MAX_TOKENS)) {
     // An unread symbol or name comes back as the start of the address: ask again rather than write it.
+    await sleep(250);
     let token = null;
-    for (let attempt = 0; attempt < 4 && !token; attempt++) {
+    for (let attempt = 0; attempt < 8 && !token; attempt++) {
       if (attempt) await sleep(500 * attempt);
       const { token: answer } = await getErc20Metadata({ contract, endpoints, dispatcher, rpc, chainKey: key, tokenDecimals: chain.RPC?.TOKEN_DECIMALS });
       if (answer && ![answer.symbol, answer.name].some((text) => contract.startsWith(text.toLowerCase()))) token = answer;

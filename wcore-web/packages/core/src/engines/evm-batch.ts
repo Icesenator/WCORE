@@ -372,27 +372,23 @@ export async function getEvmWalletsAssets(
         const cachedBal = await opts.cache.get<{
           nativeBalance: string;
           nativePriceEur: number | null;
-          tokens: Array<{ contract: string; symbol: string; name: string; balance: string; decimals: number; priceEur: number | null }>;
+          tokens?: unknown[];
           block: number;
           ts: number;
         }>(balCacheKey);
-        if (cachedBal && (Date.now() - cachedBal.ts) < BALANCE_CACHE_TTL_MS) {
+        // Kept tokens that this reading no longer finds contradict "no activity": they may have been sold.
+        if (cachedBal && !cachedBal.tokens?.length && (Date.now() - cachedBal.ts) < BALANCE_CACHE_TTL_MS) {
           cacheStats.hits++;
           const nd = Number(chain.CHAIN?.NATIVE_DECIMALS ?? 18);
           const nb = Number(formatUnits(BigInt(cachedBal.nativeBalance), nd));
-          const tokenResults: EvmWalletToken[] = cachedBal.tokens.map(t => ({
-            contract: t.contract, symbol: t.symbol, name: t.name,
-            balance: Number(t.balance), decimals: t.decimals, priceEur: t.priceEur,
-            valueEur: t.priceEur != null ? roundMoney(Number(t.balance) * t.priceEur) : null,
-          }));
           const nve = cachedBal.nativePriceEur != null ? roundMoney(nb * cachedBal.nativePriceEur) : null;
           completedResults.set(addr, {
             chain: key, chainName: chain.CHAIN?.NAME ?? key,
             native: { symbol: res.nativeSymbol, balance: nb, priceEur: cachedBal.nativePriceEur, valueEur: nve, logoUrl: res.nativeLogo },
-            tokens: tokenResults,
+            tokens: [],
             // "No new token" comes from this reading's search: what it could not cover still stands.
             errors: [...logRangeErrors, ...(walletErrors.get(addr) ?? []), "[BAL_CACHE] No activity since last scan"],
-            totalValueEur: roundMoney((nve ?? 0) + tokenResults.reduce((s, t) => s + (t.valueEur ?? 0), 0)),
+            totalValueEur: nve ?? 0,
             scanMs: Date.now() - t0,
             phases: { nativeMs: 0, discoveryMs: 0, balancesMs: 0, pricingMs: 0 },
             cacheStats: { hits: 1, misses: 0, stale: 0, skipped: 0 },

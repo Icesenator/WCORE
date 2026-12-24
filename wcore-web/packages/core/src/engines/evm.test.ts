@@ -2332,7 +2332,6 @@ test("getEvmWalletsAssets: unexpected native read exception is reported as unava
 });
 
 test("getEvmWalletAssets (single): bal_cache v2 ÔÇö cross-read from batch written cache", async () => {
-  const CONTRACT = "0x1111111111111111111111111111111111111111";
   const NATIVE_WEI = 500_000_000_000_000_000n;  // 0.5 ETH (18 decimals)
 
   const discovery: TokenDiscovery = {
@@ -2342,16 +2341,14 @@ test("getEvmWalletAssets (single): bal_cache v2 ÔÇö cross-read from batch wri
   };
 
   // Simulate batch-written bal_cache in the format the single-wallet path expects:
-  // nativeBalance = wei string, tokens[].balance = formatted number string.
+  // nativeBalance = wei string. An entry that holds tokens is not served (see watchlist.test.ts).
   // The single path reads nativeBalance as BigInt and formats with chain's NATIVE_DECIMALS.
   const store = new Map<string, unknown>([[
     `bal_cache:base:${OWNER}`,
     {
       nativeBalance: NATIVE_WEI.toString(),
       nativePriceEur: null,
-      tokens: [
-        { contract: CONTRACT, balance: "1", decimals: 6, symbol: "TST", name: "Test", priceEur: null },
-      ],
+      tokens: [],
       block: 20_000_000,
       ts: Date.now() - 30_000,
     },
@@ -2379,9 +2376,7 @@ test("getEvmWalletAssets (single): bal_cache v2 ÔÇö cross-read from batch wri
 
   // bal_cache v2 should provide native balance from nativeBalance string (wei) + chain NATIVE_DECIMALS
   assert.equal(result.native.balance, 0.5, "0.5 ETH from cached nativeBalance");
-  // Token should have 1.0 balance (formatted string "1" from cache)
-  assert.equal(result.tokens.length, 1);
-  assert.equal(result.tokens[0]?.balance, 1);
+  assert.deepEqual(result.tokens, []);
   // bal_cache shortcut activated (native RPC runs in parallel ÔÇö unavoidable)
   assert.ok(result.errors.some((e: string) => e.includes("[BAL_CACHE]")), "should have BAL_CACHE marker");
 });

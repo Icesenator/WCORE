@@ -23,15 +23,15 @@ const HELD = LIST.find((t) => t.symbol === "USDC")!;
 const word = (n: bigint | number) => BigInt(n).toString(16).padStart(64, "0");
 
 /** Faux nœud : HELD est détenu, tout le reste vaut zéro. `down` : aucun appel groupé ne répond ; `mute` : ce contrat se tait. */
-function fakeNode({ down = false, mute = [] as string[] } = {}) {
+function fakeNode({ down = false, mute = [] as string[], sold = false, head = HEAD } = {}) {
   const single: string[] = [];
-  const balance = (contract: string) => word(contract === HELD.contract ? 5n * 10n ** BigInt(HELD.decimals) : 0n);
+  const balance = (contract: string) => word(contract === HELD.contract && !sold ? 5n * 10n ** BigInt(HELD.decimals) : 0n);
   const reply = (req: { id: number; method: string; params: Array<{ to: string; data: string }> }) => {
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id: req.id, result });
     const refused = { jsonrpc: "2.0", id: req.id, error: { code: 3, message: "execution reverted" } };
     const broken = { jsonrpc: "2.0", id: req.id, error: { code: -32603, message: "internal error" } };
     if (req.method === "eth_chainId") return ok(CHAIN_ID);
-    if (req.method === "eth_blockNumber") return ok(`0x${HEAD.toString(16)}`);
+    if (req.method === "eth_blockNumber") return ok(`0x${head.toString(16)}`);
     if (req.method === "eth_getBalance") return ok("0x0");
     if (req.method === "eth_getLogs") return ok([]);
     if (req.method !== "eth_call") return refused;
@@ -63,7 +63,7 @@ const sources: PricingSourceSet = {
   jupiter: { getTokenPriceUsd: async () => null },
   onchainV3: { getTokenPriceUsd: async () => null },
 };
-type Extra = { customTokens?: string[]; strictTokens?: boolean };
+type Extra = { customTokens?: string[]; strictTokens?: boolean; forceRefresh?: boolean };
 const options = (rpc: EvmRpc, cache: MemoryCacheStore, extra: Extra) => {
   _blockCache.clear();
   return { rpc, cache, sources, sharedPriceCache: new MemoryPricingCache(), fxRate: 1, forceRefresh: true, ...extra };
@@ -126,6 +126,17 @@ for (const [name, read] of Object.entries(engines)) {
     assert.ok(assets.errors.includes("discovery failed; using cached tokens"));
     assert.deepEqual((await cache.get<DiscoveredToken[]>(key))!.map((t) => t.contract), [known.contract], "rien n'est oublié");
     assert.equal(await cache.get(`${key}:block`), HEAD - 500, "les blocs non cherchés le seront à la lecture suivante");
+  });
+
+  test(`${name} : un jeton de la liste vendu depuis la dernière lecture n'est plus compté`, async () => {
+    // Le moteur ressert ses derniers soldes quand il ne trouve aucun jeton : la vente, trop ancienne pour les blocs
+    // cherchés, passait alors inaperçue.
+    const cache = new MemoryCacheStore(), usual = { forceRefresh: false };
+    assert.equal((await read(fakeNode().rpc, cache, usual)).tokens.length, 1);
+    await new Promise((resolve) => setTimeout(resolve, 20)); // écritures en arrière-plan
+    const after = await read(fakeNode({ sold: true, head: HEAD + 200_000 }).rpc, cache, usual);
+    assert.deepEqual(after.tokens, []);
+    assert.ok(!after.errors.some((e) => e.startsWith("[BAL_CACHE]")));
   });
 
   test(`${name} : une lecture limitée à des jetons choisis n'interroge pas la liste`, async () => {

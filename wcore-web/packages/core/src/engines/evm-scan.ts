@@ -494,31 +494,22 @@ export async function getEvmWalletAssets(
       const cachedBal = await cache.get<{
         nativeBalance: string;
         nativePriceEur: number | null;
-        tokens: Array<{ contract: string; symbol: string; name: string; balance: string; decimals: number; priceEur: number | null }>;
+        tokens?: unknown[];
         block: number;
         ts: number;
       }>(balanceCacheKey);
 
-      if (cachedBal && (Date.now() - cachedBal.ts) < BALANCE_CACHE_TTL_MS) {
+      // Kept tokens that this reading no longer finds contradict "no activity": they may have been sold.
+      if (cachedBal && !cachedBal.tokens?.length && (Date.now() - cachedBal.ts) < BALANCE_CACHE_TTL_MS) {
         const scanMs = Date.now() - startTime;
         const nd = Number(chain.CHAIN?.NATIVE_DECIMALS ?? 18);
         const nb = Number(formatUnits(BigInt(cachedBal.nativeBalance), nd));
-        const tokenResults: EvmWalletToken[] = cachedBal.tokens.map(t => ({
-          contract: t.contract,
-          symbol: t.symbol,
-          name: t.name,
-          balance: Number(t.balance),
-          decimals: t.decimals,
-          priceEur: t.priceEur,
-          valueEur: t.priceEur != null ? roundMoney(Number(t.balance) * t.priceEur) : null,
-        }));
-        const totalValueEur = (cachedBal.nativePriceEur != null ? nb * cachedBal.nativePriceEur : 0)
-          + tokenResults.reduce((s, t) => s + (t.valueEur ?? 0), 0);
+        const totalValueEur = cachedBal.nativePriceEur != null ? nb * cachedBal.nativePriceEur : 0;
         return {
           chain: key.toLowerCase(),
           chainName: String(chain.CHAIN?.NAME ?? key),
           native: { symbol: native.symbol, logoUrl: native.logoUrl, balance: nb, priceEur: cachedBal.nativePriceEur, valueEur: cachedBal.nativePriceEur != null ? roundMoney(nb * cachedBal.nativePriceEur) : null },
-          tokens: tokenResults,
+          tokens: [],
           // "No new token" comes from this reading's search: what it could not cover still stands.
           errors: [...errors, "[BAL_CACHE] No activity since last scan"],
           totalValueEur: roundMoney(totalValueEur),

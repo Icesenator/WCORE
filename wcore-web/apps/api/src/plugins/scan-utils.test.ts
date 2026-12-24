@@ -392,6 +392,37 @@ describe("saveScanResult", () => {
     await saveScanResult(cache as never, "k", { ...full(), errors: ["discovery failed; using cached tokens"] }, HOURS);
     assert.deepEqual(cache.ttls, [600_000]);
   });
+  it("keeps ten minutes only a result that shows an older value, stopped early or misses a position", async () => {
+    for (const error of [
+      "[DEGRADED] ETH balance: no_consensus, using cache fallback",
+      "[DEGRADED] bank balances: using cached fallback (REST failed)",
+      "[DEGRADED] token accounts: preserving positive cache (empty live response uncorroborated)",
+      "[DEGRADED] sonic pricing stopped: the caller has left",
+      "[compound-v3] nodes disagree or do not answer",
+      "[compound-v3] discoverer failed: HTTP 429",
+      "delegations HTTP 503",
+      "unbonding fetch: timeout",
+      "rewards error: code 2",
+    ]) {
+      const cache = store();
+      await saveScanResult(cache as never, "k", { ...full(), errors: [error] }, HOURS);
+      assert.deepEqual(cache.ttls, [600_000], error);
+    }
+  });
+  it("keeps for the whole time a result that another reading would not improve", async () => {
+    for (const error of [
+      "[DEGRADED] token list: 12 recent tokens left out",
+      "[DEGRADED] log discovery: 40 contracts left unread",
+      "[logs] PARTIAL coverage none of 0x1-0x2; pending 0x1-0x2; chunks 0/1",
+      "[compound-v3] [0xe3] invalid cached cToken skipped: x",
+      "explorer HTTP 402 for BASE",
+      "native price: NO_PRICE",
+    ]) {
+      const cache = store();
+      await saveScanResult(cache as never, "k", { ...full(), errors: [error] }, HOURS);
+      assert.deepEqual(cache.ttls, [HOURS], error);
+    }
+  });
   it("never replaces a complete result with a real reading whose known tokens did not answer", async () => {
     // The node gives the native balance and stays silent on every contract.
     const answer = (req: { id: number; method: string }) => {

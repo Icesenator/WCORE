@@ -6,8 +6,9 @@
  *
  * Source: the chain itself. Transfers of WINDOWS short block ranges drawn at random, contracts ranked by the number of
  * ranges they appear in. Kept: a DefiLlama price our engine would accept, symbol and decimals read on chain, and no
- * balance for an address nobody uses. A token already on the list stays while it meets the last three conditions: which
- * rare tokens a draw meets is chance, so each survey completes the list. Review the printed changes and same-symbol contracts before committing.
+ * balance for an address nobody uses. A token already on the list leaves only for that last reason, or once our registry has it: which rare tokens a
+ * draw meets is chance, and a missing price or name may be a source that did not answer. Those are printed as "to review",
+ * to be removed by hand, so each survey completes the list. Review the printed changes and same-symbol contracts before committing.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,8 @@ interface Survey { date: string; head: number; seed: number; tokens: Row[] }
 const OUT = fileURLToPath(new URL("../packages/core/src/tokens/watchlist-data.ts", import.meta.url));
 const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const WINDOWS = 1000, WINDOW_BLOCKS = 26, MIN_WINDOWS = 5, HISTORY_SHARE = 0.35, MAX_TOKENS = 200;
+// Nodes that keep the logs of recent blocks only: the draw stays where they still answer.
+const RECENT_SHARE: Record<string, number> = { STABLE: 0.02 };
 const MIN_CONFIDENCE = 0.6; // the engine's own limit: pricing/sources/defillama.ts
 const NOBODY = "0x5f2d0c5a7b1e4c3d8a9f6e2b1c4d7a8e9f0b3c6d";
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,14 +52,17 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   if (!chain || chain.vm !== "EVM") throw new Error(`unknown EVM chain: ${key}`);
   const rpc = new EvmRpc(undefined, 10_000), dispatcher = new RpcDispatcher(undefined, { minRpcs: 2, maxRpcs: 3, timeoutMs: 10_000 });
   const endpoints = await getVerifiedEvmRpcEndpoints(key, { rpc });
+  // The node a chain names for its logs first. Public nodes refuse in bursts: six rounds before giving up.
+  const logNodes = [...((chain.RPC as { LOG_ENDPOINTS?: string[] } | undefined)?.LOG_ENDPOINTS ?? []), ...endpoints];
   const ask = async <T>(method: string, params: unknown[]): Promise<T> => {
     let last: unknown;
-    for (const endpoint of [...endpoints, ...endpoints]) {
+    const round = method === "eth_getLogs" ? logNodes : endpoints;
+    for (const endpoint of Array.from({ length: 6 }, () => round).flat()) {
       try {
         const value = await rpc.call<T>(endpoint, method, params as never);
         if (value !== null && value !== undefined) return value;
       } catch (error) { last = error; }
-      await sleep(150);
+      await sleep(400);
     }
     throw last ?? new Error("no answer");
   };
@@ -65,7 +71,7 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   const seed = Number(new Date().toISOString().slice(0, 10).replaceAll("-", ""));
   let state = seed;
   const random = () => (state = (state * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
-  const starts = Array.from({ length: WINDOWS }, () => head - WINDOW_BLOCKS - Math.floor(random() * head * HISTORY_SHARE));
+  const starts = Array.from({ length: WINDOWS }, () => head - WINDOW_BLOCKS - Math.floor(random() * head * (RECENT_SHARE[key] ?? HISTORY_SHARE)));
   const seen = new Map<string, number>();
   let failed = 0;
   for (let i = 0; i < starts.length; i += 4) {
@@ -99,21 +105,31 @@ async function survey(key: string, listed: Row[]): Promise<Survey> {
   }
 
   const tokens: Row[] = [];
-  const refused: string[] = [];
-  for (const [contract] of candidates.filter(([c]) => priced.has(c)).slice(0, MAX_TOKENS)) {
+  const refused: string[] = [], toReview: string[] = [];
+  const asked = candidates.filter(([c]) => priced.has(c) || onList.has(c));
+  const kept = new Set([...asked.filter(([c]) => onList.has(c)), ...asked.filter(([c]) => !onList.has(c))].slice(0, MAX_TOKENS));
+  for (const [contract] of asked.filter((candidate) => kept.has(candidate))) {
     // An unread symbol or name comes back as the start of the address: ask again rather than write it.
+    await sleep(250);
     let token = null;
-    for (let attempt = 0; attempt < 4 && !token; attempt++) {
+    for (let attempt = 0; attempt < 8 && !token; attempt++) {
       if (attempt) await sleep(500 * attempt);
       const { token: answer } = await getErc20Metadata({ contract, endpoints, dispatcher, rpc, chainKey: key, tokenDecimals: chain.RPC?.TOKEN_DECIMALS });
       if (answer && ![answer.symbol, answer.name].some((text) => contract.startsWith(text.toLowerCase()))) token = answer;
     }
     const nobody = await ask<string>("eth_call", [{ to: contract, data: `0x70a08231${NOBODY.slice(2).padStart(64, "0")}` }, "latest"]).catch(() => "unread");
+    const old = listed.find(([c]) => c === contract);
+    const missing = !priced.has(contract) ? "price" : !token ? "metadata" : nobody === "unread" ? "balance" : null;
+    if (old && missing && (nobody === "unread" || /^0x0{64}$/.test(nobody))) {
+      toReview.push(`${old[1]} ${contract} (no ${missing})`);
+      tokens.push(old);
+      continue;
+    }
     if (!token || !/^0x0{64}$/.test(nobody)) { refused.push(`${token?.symbol ?? contract} (${token ? `balance of nobody: ${nobody.slice(0, 12)}` : "metadata"})`); continue; }
     const clean = (text: string) => text.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, "").trim().slice(0, 60);
     tokens.push([contract, clean(token.symbol), clean(token.name), token.decimals]);
   }
-  console.log(`${key}: ${seen.size} contracts, ${candidates.length} on the list or in ${MIN_WINDOWS}+ ranges, ${tokens.length} kept, ${failed} ranges unread${refused.length ? `; refused: ${refused.join(", ")}` : ""}`);
+  console.log(`${key}: ${seen.size} contracts, ${candidates.length} on the list or in ${MIN_WINDOWS}+ ranges, ${tokens.length} kept, ${failed} ranges unread${refused.length ? `; refused: ${refused.join(", ")}` : ""}${toReview.length ? `; to review: ${toReview.join(", ")}` : ""}`);
   return { date: new Date().toISOString().slice(0, 10), head, seed, tokens };
 }
 

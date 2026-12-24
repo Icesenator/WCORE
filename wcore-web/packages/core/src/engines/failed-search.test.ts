@@ -97,8 +97,8 @@ for (const [name, read] of ENGINES) {
     const cache = new MemoryCacheStore();
     await read(network({ head: HEAD }), cache, true);
 
-    // Only the last 100 blocks are read twice: a node behind the others knows nothing about them yet.
-    const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 101 });
+    // Only the last 102 blocks are read twice: a node behind the others knows nothing about them yet.
+    const next = network({ head: HEAD + 1_000, transferBlock: HEAD - 103 });
     await read(next, cache, true);
     assert.equal(next.findsToken(), false, "the cursor moved");
   });
@@ -172,8 +172,8 @@ test("batch: a wallet whose search is refused neither moves its own cursor nor h
     (await getEvmWalletsAssets(wallets, net.chain, options(net, cache, true))).wallets.map((w) => w.assets.errors);
   await readAll([OWNER], network({ head: HEAD, chain: CAPPED }));
   await readAll([OTHER], network({ head: HEAD + 3 * MAX_RANGE, chain: CAPPED }));
-  // A cursor stays 100 blocks behind the head it was written at.
-  const [owner, other] = [HEAD - 99, HEAD + 3 * MAX_RANGE - 99];
+  // A cursor stays 102 blocks behind the head it was written at.
+  const [owner, other] = [HEAD - 101, HEAD + 3 * MAX_RANGE - 101];
 
   const head = HEAD + 5 * MAX_RANGE;
   const first = network({ head, chain: CAPPED, refusedWallet: OWNER });
@@ -183,5 +183,5 @@ test("batch: a wallet whose search is refused neither moves its own cursor nor h
 
   const next = network({ head: head + 1_000, chain: CAPPED });
   assert.deepEqual((await readAll([OWNER, OTHER], next)).map(refused), [false, false]);
-  assert.deepEqual([OWNER, OTHER].map(next.oldestBlockAsked), [owner, head - 99], "the refused blocks are asked again, the others are not");
+  assert.deepEqual([OWNER, OTHER].map(next.oldestBlockAsked), [owner, head - 101], "the refused blocks are asked again, the others are not");
 });

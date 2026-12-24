@@ -459,3 +459,11 @@ test("a RealT name on any other contract is judged like any token", () => {
     assert.equal(detectScam(symbol, name, 200_000, 5).isSuspicious, true);
   }
 });
+
+test("a chain's own currency is never a scam: its symbol comes from our registry", () => {
+  for (const [symbol, balance, price] of [["xDAI", 50, 0.9], ["KAIA", 200, 0.1], ["ZRO", 250_000, 1.5], ["PLS", 90_000_000, 0.00002], ["xDAI", 5, null]] as const) {
+    assert.equal(detectScam(symbol, symbol, balance, price, "native").level, "clean", symbol);
+  }
+  // The same symbol on a contract is still judged.
+  assert.equal(detectScam("ZRO", "ZRO", 250_000, 1.5, "0x00000000000000000000000000000000000abcde").isSuspicious, true);
+});

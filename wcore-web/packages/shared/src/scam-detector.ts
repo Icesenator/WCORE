@@ -5,7 +5,7 @@
 
 import { isRealTContract } from "./realt-contracts";
 
-export const SCAM_RULES_VERSION = 45;
+export const SCAM_RULES_VERSION = 46;
 
 const SCAM_PATTERNS = [
   /claim/i, /airdrop/i, /reward/i, /gift/i, /giveaway/i,
@@ -281,6 +281,11 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   }
   // RealT property tokens have intentionally long symbols (40-60 chars), a generic name and often no price.
   if (contract && isRealTContract(contract)) {
+    return { isSuspicious: false, level: "clean", score: 0, reasons: [] };
+  }
+
+  // The chain's own currency: its symbol comes from our registry, nobody can airdrop a fake one.
+  if (contract === "native") {
     return { isSuspicious: false, level: "clean", score: 0, reasons: [] };
   }
 

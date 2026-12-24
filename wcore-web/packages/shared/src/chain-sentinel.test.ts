@@ -570,4 +570,26 @@ describe("adaptateur scans -> expositions", () => {
     expect(a.exposure).toBe("POSITIVE");
     expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
   });
+  it("Scroll : positions a fermer avant le 01/01/2027, sans jamais dire les fonds bloques ensuite (le bridge reste ouvert)", () => {
+    const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "scroll")!;
+    expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate])).toEqual([["DEFI_EXIT_LAST", "2027-01-01T00:00:00Z", true]]);
+    const at = (now: string) => {
+      const ex = exposuresFromScans([scan({ chainKey: "SCROLL", native: tok("ETH", 1), tokens: [], errors: [], degraded: false, cachedAt: now })], ["scroll"]);
+      const a = evaluateChain(r, ex, Date.parse(now))!;
+      return [a.exposure, a.code, a.severity, a.deadlineKind];
+    };
+    expect(at("2026-12-24T09:00:00Z")).toEqual(["POSITIVE", "ACTION_REQUIRED_BEFORE_DEADLINE", "P1", "DEFI_EXIT_LAST"]);
+    expect(at("2026-12-26T09:00:00Z")[2]).toBe("P0");
+    expect(at("2027-01-02T09:00:00Z")[1]).toBe("RECOVERY_WINDOW_OPEN");
+  });
+  it("Boba : retrait et arret au 21/02/2027, BOBA en staking a sortir avant", () => {
+    const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "boba")!;
+    expect(r.chainId).toBe(288);
+    expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate, d.assets])).toEqual([
+      ["UNSTAKE_LAST", "2027-02-21T00:00:00Z", true, ["BOBA"]], ["WITHDRAW_LAST", "2027-02-21T00:00:00Z", true, undefined], ["NETWORK_SHUTDOWN", "2027-02-21T00:00:00Z", true, undefined],
+    ]);
+    const ex = exposuresFromScans([scan({ chainKey: "BOBA", native: tok("ETH", 1), tokens: [], errors: [], degraded: false, cachedAt: "2026-12-24T08:00:00Z" })], ["boba"]);
+    const a = evaluateChain(r, ex, Date.parse("2026-12-24T09:00:00Z"))!;
+    expect([a.exposure, a.code, a.severity]).toEqual(["POSITIVE", "ACTION_REQUIRED_BEFORE_DEADLINE", "P2"]);
+  });
 });

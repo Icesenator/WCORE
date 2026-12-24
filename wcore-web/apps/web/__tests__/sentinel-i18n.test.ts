@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  formatCountdown, sentinelText, statusLabel, codeLabel, deadlineLabel, recoveryLabel,
+  chainStatusLabel, formatCountdown, sentinelText, statusLabel, codeLabel, deadlineLabel, recoveryLabel,
   STATUS_LABEL, CODE_LABEL, DEADLINE_LABEL, type SentinelLang,
 } from "../lib/sentinel-view";
 
@@ -33,6 +33,13 @@ test("libellés : chaque statut, code, échéance et récupération existe dans 
   assert.equal(statusLabel("WINDING_DOWN", "en"), "Shutdown announced");
   assert.equal(codeLabel("ACTION_REQUIRED_BEFORE_DEADLINE", "en"), "Action required before the deadline");
   assert.equal(deadlineLabel("WITHDRAW_LAST", "en"), "Last withdrawal");
+});
+
+test("un réseau qui se transforme sans fermer n'est pas dit en fermeture", () => {
+  const chain = (kind: string) => ({ status: "WINDING_DOWN", deadlines: [{ kind }] }) as never;
+  assert.equal(chainStatusLabel(chain("DEFI_EXIT_LAST"), "fr"), "Transformation annoncée");
+  assert.equal(chainStatusLabel(chain("DEFI_EXIT_LAST"), "en"), "Transition announced");
+  assert.equal(chainStatusLabel(chain("NETWORK_SHUTDOWN"), "fr"), "Fermeture annoncée");
 });
 
 test("libellés : un code inconnu reste affiché tel quel", () => {

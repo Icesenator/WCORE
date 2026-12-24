@@ -115,6 +115,7 @@ const DEADLINE_LABELS: Record<SentinelLang, Record<string, string>> = {
     WITHDRAW_LAST: "Dernier retrait",
     NETWORK_SHUTDOWN: "Arrêt du réseau",
     CLAIM_END: "Fin de la réclamation",
+    DEFI_EXIT_LAST: "Positions DeFi à fermer, actifs à sortir",
   },
   en: {
     NON_NATIVE_BRIDGE_LAST: "Last bridge (non-native assets)",
@@ -123,6 +124,7 @@ const DEADLINE_LABELS: Record<SentinelLang, Record<string, string>> = {
     WITHDRAW_LAST: "Last withdrawal",
     NETWORK_SHUTDOWN: "Network shutdown",
     CLAIM_END: "End of claims",
+    DEFI_EXIT_LAST: "Close DeFi positions, move assets out",
   },
 };
 
@@ -138,6 +140,11 @@ export const CODE_LABEL = CODE_LABELS.fr;
 export const DEADLINE_LABEL = DEADLINE_LABELS.fr;
 
 export const statusLabel = (s: SentinelStatus, lang: SentinelLang): string => STATUS_LABELS[lang][s] ?? s;
+/** Un reseau qui se transforme sans fermer (echeance DEFI_EXIT_LAST) n'est jamais dit en fermeture. */
+export function chainStatusLabel(chain: Pick<SentinelChainView, "status" | "deadlines">, lang: SentinelLang): string {
+  if (chain.status !== "WINDING_DOWN" || !chain.deadlines.some((d) => d.kind === "DEFI_EXIT_LAST")) return statusLabel(chain.status, lang);
+  return lang === "en" ? "Transition announced" : "Transformation annoncée";
+}
 /** Un code ou une echeance inconnus restent affiches tels quels. */
 export const codeLabel = (code: string, lang: SentinelLang): string => CODE_LABELS[lang][code] ?? code;
 export const deadlineLabel = (kind: string, lang: SentinelLang): string => DEADLINE_LABELS[lang][kind] ?? kind;
@@ -275,7 +282,7 @@ export function nextDeadline(chain: SentinelChainView): SentinelDeadlineView | n
 /** Infobulle et libelle accessible du badge : meme compte a rebours que la page (jamais a l'heure pres sur une echeance approximative). */
 export function sentinelBadgeTitle(chain: SentinelChainView, lang: SentinelLang = "fr"): string {
   const d = nextDeadline(chain);
-  return `${chain.name} — ${statusLabel(chain.status, lang)}${d ? `${lang === "fr" ? " :" : ":"} ${formatDeadlineCountdown(d.countdownMs, d.approximate, lang, d.kind)}` : ""}`;
+  return `${chain.name} — ${chainStatusLabel(chain, lang)}${d ? `${lang === "fr" ? " :" : ":"} ${formatDeadlineCountdown(d.countdownMs, d.approximate, lang, d.kind)}` : ""}`;
 }
 
 export function normalizeKey(k: string): string { return String(k || "").trim().toLowerCase().replace(/[\s-]+/g, "_"); }

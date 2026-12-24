@@ -43,6 +43,14 @@ describe("guides de recuperation", () => {
     }
   });
 
+  it("Scroll et Boba : le guide mene a l'outil officiel et previent de ce qui ne sort pas ou prend du temps", () => {
+    const scroll = RECOVERY_GUIDES.scroll!;
+    expect(scroll.links.map((l) => scroll.sources[l.sourceId]!.url)).toEqual(["https://positions.scroll.io/", "https://portal.scroll.io/bridge"]);
+    expect(scroll.eligibility!.some((i) => /ETH, USDC, USDT, SCR et USX/.test(i.fr) && /ETH, USDC, USDT, SCR and USX/.test(i.en))).toBe(true);
+    const boba = RECOVERY_GUIDES.boba!;
+    expect(boba.links[0] && boba.sources[boba.links[0].sourceId]!.url).toBe("https://hub.boba.network/bridge");
+    expect(boba.feesAndRisks!.some((i) => /7 jours/.test(i.fr) && /7-day/.test(i.en))).toBe(true);
+  });
   it("une fiche dont l'etat de recuperation a change ne recoit pas le guide perime", () => {
     const lisk = VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "lisk")!;
     expect(recoveryGuideFor({ ...lisk, recoveryAfterShutdown: "AVAILABLE" })).toBeNull();

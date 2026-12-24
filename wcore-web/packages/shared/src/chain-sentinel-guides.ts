@@ -38,6 +38,7 @@ const READ_20261223 = "2026-12-23T03:50:00Z"; // BOB et Stride
 const READ_GRAVITY = "2026-12-23T05:45:00Z"; // portail de reclamation ouvert
 const READ_ECLIPSE = "2026-12-23T07:47:53Z"; // avis de fermeture
 const READ_2027 = "2026-12-23T09:11:00Z"; // Constellation, Acala et Karura : fermetures de janvier et fevrier 2027
+const READ_20261224 = "2026-12-24T07:45:00Z"; // Scroll et Boba
 const READ_ZILLIQA = "2026-12-23T06:45:00Z"; // reseau gele, reclamation pas encore ouverte
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
@@ -384,6 +385,55 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
       site: { url: "https://app.stride.zone/", publisher: "Stride (site officiel)", publisherEn: "Stride (official site)", official: true, retrievedAt: READ_20261223 },
     },
     verifiedAt: READ_20261223,
+  },
+
+  // Scroll ne ferme pas : le guide porte sur la sortie avant la fin des applications DeFi. Le bridge officiel reste ouvert ensuite.
+  scroll: {
+    appliesWhen: "AVAILABLE",
+    links: [
+      { sourceId: "positions", labelFr: "Vérifier ses positions sur Scroll", labelEn: "Check your positions on Scroll" },
+      { sourceId: "bridge", labelFr: "Bridge officiel Scroll (vers Ethereum)", labelEn: "Official Scroll bridge (to Ethereum)" },
+    ],
+    steps: [
+      { fr: "Entrer son adresse sur positions.scroll.io pour voir ses jetons et ses positions DeFi : la vérification est en lecture seule.", en: "Enter your address at positions.scroll.io to see your tokens and DeFi positions: checking is read-only.", sourceIds: ["positions"] },
+      { fr: "Fermer ses positions DeFi (prêt, pool, coffre) avant le 1er janvier 2027 : les applications DeFi ne seront plus prises en charge après la mise à niveau prévue début janvier.", en: "Close your DeFi positions (lending, pool, vault) before January 1, 2027: DeFi applications will no longer be supported after the upgrade planned for early January.", sourceIds: ["proposal"] },
+      { fr: "Ramener ses actifs sur Ethereum par le bridge officiel.", en: "Move your assets to Ethereum through the official bridge.", sourceIds: ["proposal", "bridge"] },
+    ],
+    eligibility: [
+      { fr: "Le bridge officiel ne sort que ETH, USDC, USDT, SCR et USX. Tout autre jeton est à échanger contre l'un d'eux, ou à gérer soi-même, avant la transition.", en: "The official bridge only withdraws ETH, USDC, USDT, SCR and USX. Any other token has to be swapped for one of them, or handled by its holder, before the transition.", sourceIds: ["positions"] },
+      { fr: "Le bridge est annoncé comme maintenu après la mise à niveau pour ETH, USDC, USDT « et d'autres actifs » ; les instructions détaillées restent à publier.", en: "The bridge is announced to continue after the upgrade for ETH, USDC, USDT “and other assets”; detailed instructions are still to be published.", sourceIds: ["proposal"] },
+    ],
+    sources: {
+      positions: { url: "https://positions.scroll.io/", publisher: "Scroll (page officielle de vérification des positions)", publisherEn: "Scroll (official positions checker)", official: true, retrievedAt: READ_20261224 },
+      bridge: { url: "https://portal.scroll.io/bridge", publisher: "Scroll (bridge officiel, lié depuis positions.scroll.io)", publisherEn: "Scroll (official bridge, linked from positions.scroll.io)", official: true, retrievedAt: READ_20261224 },
+      proposal: { url: "https://forum.scroll.io/t/revised-proposal-evolving-scroll-into-a-privacy-focused-application-specific-network-for-ai/1887", publisher: "Scroll (forum officiel de gouvernance, proposition révisée)", publisherEn: "Scroll (official governance forum, revised proposal)", official: true, retrievedAt: READ_20261224 },
+    },
+    verifiedAt: READ_20261224,
+  },
+
+  boba: {
+    appliesWhen: "UNKNOWN",
+    links: [
+      { sourceId: "bridge", labelFr: "Bridge officiel Boba (vers Ethereum)", labelEn: "Official Boba bridge (to Ethereum)" },
+      { sourceId: "thread", labelFr: "Annonce officielle de l'arrêt", labelEn: "Official wind-down announcement" },
+    ],
+    steps: [
+      { fr: "BOBA en staking : le retirer du staking et réclamer ses récompenses avant le 21 février 2027. Le contrat de staking doit être mis en pause, les récompenses déjà acquises restant dues.", en: "Staked BOBA: unstake it and claim your rewards before 21 February 2027. The staking contract is due to be paused, with rewards already earned still payable.", sourceIds: ["thread"] },
+      { fr: "Lancer le retrait vers Ethereum depuis hub.boba.network/bridge.", en: "Start the withdrawal to Ethereum from hub.boba.network/bridge.", sourceIds: ["thread", "bridge"] },
+      { fr: "Prouver le retrait sur Ethereum, attendre la fin de la période de contestation, puis le finaliser sur Ethereum.", en: "Prove the withdrawal on Ethereum, wait for the challenge period to end, then finalize it on Ethereum.", sourceIds: ["thread"] },
+    ],
+    eligibility: [
+      { fr: "Le BOBA détenu sur Ethereum ou BNB Chain n'est pas concerné : ni échange, ni migration.", en: "BOBA held on Ethereum or BNB Chain is unaffected: no swap, no migration.", sourceIds: ["thread"] },
+    ],
+    feesAndRisks: [
+      { fr: "Le bridge officiel impose 7 jours d'attente : ne pas s'y prendre la dernière semaine.", en: "The official bridge has a 7-day challenge period: do not wait until the last week.", sourceIds: ["thread"] },
+      { fr: "Prévoir un peu d'ETH sur Ethereum pour payer les deux dernières étapes.", en: "Keep a little ETH on Ethereum to pay for the last two steps.", sourceIds: ["thread"] },
+    ],
+    sources: {
+      thread: { url: "https://x.com/bobanetwork/status/2135475377338204470", publisher: "@bobanetwork (compte officiel, 22/12/2026)", publisherEn: "@bobanetwork (official account, 2026-12-22)", official: true, retrievedAt: READ_20261224 },
+      bridge: { url: "https://hub.boba.network/bridge", publisher: "Boba Network (bridge officiel, lié depuis l'annonce)", publisherEn: "Boba Network (official bridge, linked from the announcement)", official: true, retrievedAt: READ_20261224 },
+    },
+    verifiedAt: READ_20261224,
   },
 };
 

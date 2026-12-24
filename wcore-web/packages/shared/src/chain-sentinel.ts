@@ -23,6 +23,8 @@ export const DEADLINE_KINDS = [
   "WITHDRAW_LAST",
   "NETWORK_SHUTDOWN",
   "CLAIM_END",
+  /** Le reseau continue sans ses applications DeFi : positions a fermer et actifs a sortir, la sortie officielle reste ouverte ensuite. */
+  "DEFI_EXIT_LAST",
 ] as const;
 export type DeadlineKind = (typeof DEADLINE_KINDS)[number];
 
@@ -733,6 +735,50 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     recoveryNote: "Réseau encore en service, sans date d'arrêt : l'arrêt prévu le 30/06/2026 a été reporté à « at least the end of the year ». Sonic Labs prépare la fermeture des ponts FTM vers S et annoncera la date limite à l'avance. Convertir les FTM en S par le portail officiel (my.soniclabs.com/upgrade) et sortir les autres actifs sans attendre cette date. Aucune récupération après l'arrêt n'est décrite.",
     recoveryNoteEn: "Network still running, with no shutdown date: the halt planned for 2026-06-30 was postponed to “at least the end of the year”. Sonic Labs is preparing to close the FTM to S bridges and will announce the deadline in advance. Convert FTM to S through the official portal (my.soniclabs.com/upgrade) and move other assets out without waiting for that date. No recovery after the halt is described.",
     lastVerifiedAt: "2026-12-23T03:50:00Z",
+  },
+  {
+    chainKey: "scroll",
+    chainId: 534352,
+    name: "Scroll",
+    status: "WINDING_DOWN",
+    // 2026-12-24 : pas une fermeture. Proposition revisee du 10/12/2026 lue en entier : reseau prive et a acces restreint pour l'IA,
+    // « planned for early January 2027 », « DeFi applications on Scroll will no longer be supported after the upgrade », etapes a faire
+    // « before January 1, 2027 », et « Bridge support for ETH, USDC, USDT, and other assets will continue after the upgrade ». D'ou
+    // DEFI_EXIT_LAST (jamais « dernier retrait ») et AVAILABLE. positions.scroll.io : le bridge officiel ne sort que cinq jetons. Une FAQ
+    // officielle plus ancienne et non datee parle encore du deuxieme trimestre 2027 : la date la plus prudente est retenue.
+    deadlines: [
+      { kind: "DEFI_EXIT_LAST", at: "2027-01-01T00:00:00Z", sourceIds: ["scroll-proposal"], approximate: true },
+    ],
+    sources: {
+      "scroll-proposal": { url: "https://forum.scroll.io/t/revised-proposal-evolving-scroll-into-a-privacy-focused-application-specific-network-for-ai/1887", publisher: "Scroll (forum officiel de gouvernance, proposition révisée)", publisherEn: "Scroll (official governance forum, revised proposal)", official: true, retrievedAt: "2026-12-24T07:45:00Z" },
+      "scroll-positions": { url: "https://positions.scroll.io/", publisher: "Scroll (page officielle de vérification des positions)", publisherEn: "Scroll (official positions checker)", official: true, retrievedAt: "2026-12-24T07:45:00Z" },
+    },
+    recoveryAfterShutdown: "AVAILABLE",
+    recoveryNote: "Scroll ne ferme pas : le réseau doit devenir privé et réservé à l'IA début janvier 2027, et ses applications DeFi ne seront plus prises en charge. Scroll demande de fermer ses positions DeFi et de ramener ses actifs sur Ethereum avant le 01/01/2027. Le bridge officiel reste annoncé après la mise à niveau, mais il ne sort que ETH, USDC, USDT, SCR et USX : tout autre jeton est à échanger ou à sortir par ses propres moyens avant.",
+    recoveryNoteEn: "Scroll is not shutting down: the network is due to become private and dedicated to AI in early January 2027, and its DeFi applications will no longer be supported. Scroll asks users to close their DeFi positions and move their assets to Ethereum before 2027-01-01. The official bridge is announced to stay after the upgrade, but it only withdraws ETH, USDC, USDT, SCR and USX: any other token has to be swapped or moved out by its holder before then.",
+    lastVerifiedAt: "2026-12-24T07:45:00Z",
+  },
+  {
+    chainKey: "boba",
+    chainId: 288,
+    name: "Boba Network",
+    status: "WINDING_DOWN",
+    // 2026-12-24 : fil officiel du 22/12/2026 lu en entier. « Now through Feb 21, 2027, unstake and withdraw assets », « On Feb 21, 2027,
+    // it's planned that Boba L2 will stop producing new blocks », sans heure : debut de journee UTC retenu. Le fil ne dit rien de ce qui
+    // resterait apres l'arret : UNKNOWN. BOBA sur Ethereum et BNB Chain non concerne.
+    deadlines: [
+      { kind: "UNSTAKE_LAST", at: "2027-02-21T00:00:00Z", sourceIds: ["boba-winddown"], assets: ["BOBA"], approximate: true },
+      { kind: "WITHDRAW_LAST", at: "2027-02-21T00:00:00Z", sourceIds: ["boba-winddown"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-02-21T00:00:00Z", sourceIds: ["boba-winddown"], approximate: true },
+    ],
+    sources: {
+      "boba-winddown": { url: "https://x.com/bobanetwork/status/2135475377338204470", publisher: "@bobanetwork (compte officiel, 22/12/2026)", publisherEn: "@bobanetwork (official account, 2026-12-22)", official: true, retrievedAt: "2026-12-24T07:45:00Z" },
+      "boba-bridge": { url: "https://hub.boba.network/bridge", publisher: "Boba Network (bridge officiel)", publisherEn: "Boba Network (official bridge)", official: true, retrievedAt: "2026-12-24T07:45:00Z" },
+    },
+    recoveryAfterShutdown: "UNKNOWN",
+    recoveryNote: "Arrêt du réseau prévu le 21/02/2027. Les actifs et le BOBA mis en staking sont à ramener sur Ethereum avant, par le bridge officiel hub.boba.network/bridge. Un retrait dure au moins 7 jours et compte trois étapes, dont deux sur Ethereum : s'y prendre bien avant la date. Le BOBA détenu sur Ethereum ou BNB Chain n'est pas concerné. L'annonce ne dit pas ce que deviendraient les fonds restés après l'arrêt.",
+    recoveryNoteEn: "Network shutdown planned for 2027-02-21. Assets and staked BOBA have to be moved back to Ethereum before then, through the official bridge hub.boba.network/bridge. A withdrawal takes at least 7 days and has three steps, two of them on Ethereum: start well ahead. BOBA held on Ethereum or BNB Chain is unaffected. The announcement does not say what would happen to funds left after the shutdown.",
+    lastVerifiedAt: "2026-12-24T07:45:00Z",
   },
 ];
 

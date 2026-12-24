@@ -278,5 +278,6 @@ test("a chain the Pro API no longer serves is not asked, and its reading is not 
 test("sans explorateur, les jetons reçus il y a longtemps échappent à la lecture", () => {
   assert.deepEqual(["SONIC", "sonic", "BSC"].map(readsOnlyRecentTokens), [true, true, true]);
   assert.deepEqual(["BASE", "FLARE"].map(readsOnlyRecentTokens), [false, false], "explorateur Pro ou tenu par la chaîne");
+  assert.equal(readsOnlyRecentTokens("ZERO_ATLAS"), false, "aucun jeton n'y a de contrat : son API donne tous les soldes");
   assert.deepEqual(["SOLANA", "INCONNUE"].map(readsOnlyRecentTokens), [false, false], "hors EVM, la lecture demande tous les jetons");
 });

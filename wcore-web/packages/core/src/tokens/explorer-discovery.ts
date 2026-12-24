@@ -1,3 +1,4 @@
+import { isAtlasBalanceChain } from "@wcore/shared";
 import { getChain } from "../chains/index.js";
 import type { DiscoveredToken } from "./types.js";
 import type { CacheStore } from "../cache/index.js";
@@ -107,7 +108,8 @@ export function hasExplorerDiscovery(chainKey: string): boolean {
  */
 export function readsOnlyRecentTokens(chainKey: string): boolean {
   const key = chainKey.toUpperCase();
-  return getChain(key)?.vm === "EVM" && !BLOCKSCOUT_CHAIN_IDS[key] && !HOSTED_BLOCKSCOUT_HOSTS[key];
+  const chain = getChain(key);
+  return chain?.vm === "EVM" && !isAtlasBalanceChain(chain) && !BLOCKSCOUT_CHAIN_IDS[key] && !HOSTED_BLOCKSCOUT_HOSTS[key];
 }
 
 export async function discoverTokensFromExplorer(

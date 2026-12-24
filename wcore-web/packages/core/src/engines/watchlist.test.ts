@@ -97,7 +97,7 @@ for (const [name, read] of Object.entries(engines)) {
   test(`${name} : si le nœud ne répond pas, une seule erreur le dit`, async () => {
     const node = fakeNode({ down: true });
     const assets = await read(node.rpc, new MemoryCacheStore());
-    assert.deepEqual(degraded(assets), [`[DEGRADED] token list: ${LIST.length} known tokens left unread`]);
+    assert.deepEqual(degraded(assets), [`[DEGRADED] token list balance unavailable: ${LIST.length} known tokens left unread`]);
     assert.deepEqual(node.single, []);
   });
 

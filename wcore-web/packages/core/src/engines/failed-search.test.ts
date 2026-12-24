@@ -17,7 +17,8 @@ import { EvmRpc } from "../rpc/index.js";
 const OWNER = "0x00000000000000000000000000000000000000a1";
 const OTHER = "0x00000000000000000000000000000000000000a2";
 const TOKEN = "0x1111111111111111111111111111111111111111";
-// No explorer, no known token: the logs are the only search. The nodes of CAPPED bound it (RPC.MAX_LOG_RANGE).
+// No explorer: the logs are the only search. The nodes of CAPPED bound it (RPC.MAX_LOG_RANGE), and it has no watchlist
+// (CHAIN has one: a node that refuses every contract makes its readings partial, and those are not kept).
 const CHAIN = "SONIC";
 const CAPPED = "CITREA";
 const MAX_RANGE = Number(getChain(CAPPED)!.RPC!.MAX_LOG_RANGE);
@@ -73,13 +74,13 @@ const shortcut = (errors: string[]) => errors.some((e) => e.startsWith("[BAL_CAC
 for (const [name, read] of ENGINES) {
   test(`${name}: the one-hour shortcut keeps the errors of the search it relies on`, async () => {
     const cache = new MemoryCacheStore();
-    assert.ok(refused(await read(network({ head: HEAD, refusesLogs: true }), cache)), "first reading");
+    assert.ok(refused(await read(network({ chain: CAPPED, head: HEAD, refusesLogs: true }), cache)), "first reading");
 
-    const second = await read(network({ head: HEAD, refusesLogs: true }), cache);
+    const second = await read(network({ chain: CAPPED, head: HEAD, refusesLogs: true }), cache);
     assert.ok(shortcut(second), "the shortcut is used");
     assert.ok(refused(second), `an incomplete search must not look clean: ${second.join(" | ")}`);
 
-    const third = await read(network({ head: HEAD }), cache);
+    const third = await read(network({ chain: CAPPED, head: HEAD }), cache);
     assert.ok(shortcut(third) && !refused(third), "a search that succeeds clears it");
   });
 

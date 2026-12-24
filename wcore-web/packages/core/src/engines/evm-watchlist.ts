@@ -32,6 +32,7 @@ export async function findHeldWatchlistTokens(args: {
     });
   }
   if (pending.length <= MAX_READ_APART) return [...kept, ...pending];
-  args.errors.push(`[DEGRADED] token list: ${pending.length} known tokens left unread`);
+  // "balance unavailable" marks a partial reading for bal_cache and the API result cache (saveScanResult).
+  args.errors.push(`[DEGRADED] token list balance unavailable: ${pending.length} known tokens left unread`);
   return kept;
 }

@@ -175,6 +175,13 @@ describe("calcCleanChainValue", () => {
     const pls = { ...native, symbol: "PLS", name: "PLS", balance: 90_000_000, priceEur: 0.00002, valueEur: 1800 };
     assert.equal(calcCleanChainValue(makeChainScan({ chainKey: "PULSECHAIN", native: pls, totals: { valueEur: 1800, tokenCount: 0, pricedCount: 1 } }), detectScam), 1800);
   });
+  it("counts a large holding of an identified contract, not a false price on a token without a known market", () => {
+    const row = (contract: string, symbol: string, name: string, balance: number, priceEur: number) => ({ contract, symbol, name, decimals: 18, balance, priceEur, priceSource: "dexscreener", valueEur: balance * priceEur, flags: [] }) as any;
+    const usdt0 = row("0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb", "USDT0", "USDT0", 500_000, 0.87);
+    const bonsai = row("0x474f4cb764df9da079d94052fed39625c147c12c", "BONSAI", "Bonsai Token", 1_491.775, 73.23642618);
+    const total = usdt0.valueEur + bonsai.valueEur;
+    assert.equal(Math.round(calcCleanChainValue(makeChainScan({ native, totals: { valueEur: total, tokenCount: 2, pricedCount: 2 }, tokens: [usdt0, bonsai] }), detectScam)), 435_000);
+  });
   it("returns total when no scam tokens", () => {
     const chain = makeChainScan({ totals: { valueEur: 1000, tokenCount: 2, pricedCount: 2 } });
     assert.equal(calcCleanChainValue(chain, mockDetectScam as any), 1000);

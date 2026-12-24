@@ -1,7 +1,7 @@
 // Run: pnpm --filter @wcore/shared test
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { detectScam, SCAM_RULES_VERSION, type GoPlusSignal } from "./scam-detector.js";
+import { addAdminBlocked, detectScam, SCAM_RULES_VERSION, type GoPlusSignal } from "./scam-detector.js";
 
 test("SCAM_RULES_VERSION includes confirmed honeypot blocking", () => {
   assert.ok(SCAM_RULES_VERSION >= 30, "rules version must be bumped to 30");
@@ -466,4 +466,31 @@ test("a chain's own currency is never a scam: its symbol comes from our registry
   }
   // The same symbol on a contract is still judged.
   assert.equal(detectScam("ZRO", "ZRO", 250_000, 1.5, "0x00000000000000000000000000000000000abcde").isSuspicious, true);
+});
+
+test("a contract of established identity is not judged on its name or its amount", () => {
+  assert.ok(SCAM_RULES_VERSION >= 47);
+  const cases = [
+    ["mUSD", "MetaMask USD", 300, 0.87, "0xacA92E438df0B2401fF60dA7E4337B687a2435DA"], // Linea: "impersonates Meta"
+    ["USDT0", "USDT0", 500_000, 0.87, "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb"], // Plasma: "inflated value"
+    ["AERO", "Aerodrome Finance", 1_000, 0.8, "0x940181a94A35A4569E4529A3CDfB74e38FD98631"], // Base: "generic name"
+  ] as const;
+  for (const [symbol, name, balance, price, contract] of cases) {
+    const check = detectScam(symbol, name, balance, price, contract);
+    assert.deepEqual([check.level, check.reasons], ["clean", []], symbol);
+    assert.equal(detectScam(symbol, name, balance, price, "0x00000000000000000000000000000000000abcde").isSuspicious, true, `${symbol} on another contract`);
+    assert.equal(detectScam(symbol, name, balance, price, contract, { goPlus: { available: true, isHoneypot: true } }).level, "scam", `${symbol}: a confirmed honeypot stays one`);
+  }
+});
+
+test("an established identity does not hide a dead market", () => {
+  const dead = { dexLiquidityUsd: 20, dexVolume24h: 0, dexBuys24h: 0 };
+  assert.equal(detectScam("AERO", "Aerodrome Finance", 1_000, 0.8, "0x940181a94A35A4569E4529A3CDfB74e38FD98631", dead).level, "scam");
+});
+
+test("an administrator's block wins over an established identity", () => {
+  const contract = "0x4186bfc76e2e237523cbc30fd220fe055156b41f"; // no other test uses it
+  assert.equal(detectScam("rsETH", "KelpDao Restaked ETH", 1, 3_000, contract).level, "clean");
+  addAdminBlocked("rsETH", contract);
+  assert.equal(detectScam("rsETH", "KelpDao Restaked ETH", 1, 3_000, contract).level, "scam");
 });

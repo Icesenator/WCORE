@@ -171,6 +171,10 @@ describe("calcCleanChainValue", () => {
   // The total of a chain is always the sum of its rows.
   const native = { contract: "native", symbol: "ETH", name: "Ether", decimals: 18, balance: 0, priceEur: 3000, priceSource: "pricing-cascade", valueEur: 0, flags: [] } as any;
 
+  it("keeps a large balance of the chain's own currency", () => {
+    const pls = { ...native, symbol: "PLS", name: "PLS", balance: 90_000_000, priceEur: 0.00002, valueEur: 1800 };
+    assert.equal(calcCleanChainValue(makeChainScan({ chainKey: "PULSECHAIN", native: pls, totals: { valueEur: 1800, tokenCount: 0, pricedCount: 1 } }), detectScam), 1800);
+  });
   it("returns total when no scam tokens", () => {
     const chain = makeChainScan({ totals: { valueEur: 1000, tokenCount: 2, pricedCount: 2 } });
     assert.equal(calcCleanChainValue(chain, mockDetectScam as any), 1000);

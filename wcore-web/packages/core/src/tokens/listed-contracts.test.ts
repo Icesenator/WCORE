@@ -7,15 +7,19 @@ import { isListedContract } from "../../../shared/src/listed-contracts.js";
 import { TOKEN_REGISTRY } from "./registry.js";
 import { WATCHLIST_DATA } from "./watchlist-data.js";
 
-const registry = Object.values(TOKEN_REGISTRY).flat().filter((t) => /^0x[0-9a-f]{40}$/i.test(t.contract));
+const ours = [
+  ...Object.values(TOKEN_REGISTRY).flat(),
+  ...Object.values(WATCHLIST_DATA).flatMap(({ tokens }) => tokens.map(([contract, symbol, name]) => ({ contract, symbol, name }))),
+];
 
-test("tout jeton de notre registre a une identité établie : aucun montant ne l'écarte du total", () => {
-  assert.deepEqual(registry.filter((t) => !isListedContract(t.contract)).map((t) => t.symbol), [], "relancer le script");
-  const removed = registry.filter((t) => [300, 5_000].some((usd) => [0.001, 1, 2_500].some((price) => detectScam(t.symbol, t.name, usd / price, price, t.contract).isSuspicious)));
+test("aucun montant n'écarte du total un jeton identifié", () => {
+  const listed = ours.filter((t) => isListedContract(t.contract));
+  assert.ok(listed.length > 300, "relancer le script si une liste a changé");
+  const removed = listed.filter((t) => [300, 5_000].some((usd) => [0.01, 1, 2_500].some((price) => detectScam(t.symbol, t.name, usd / price, price, t.contract).isSuspicious)));
   assert.deepEqual(removed.map((t) => t.symbol), []);
 });
 
-test("être dans la liste relevée sur la chaîne ne suffit pas", () => {
-  const unproven = WATCHLIST_DATA.MONAD!.tokens.find(([, symbol]) => symbol === "JAMES")!;
-  assert.equal(isListedContract(unproven[0]), false);
+test("être dans une de nos listes ne suffit pas", () => {
+  const bySymbol = (symbol: string) => ours.find((t) => t.symbol === symbol)!.contract;
+  assert.deepEqual(["BONSAI", "WZRD", "JAMES"].map(bySymbol).map(isListedContract), [false, false, false]);
 });

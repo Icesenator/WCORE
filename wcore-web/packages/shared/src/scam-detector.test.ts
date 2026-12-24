@@ -483,6 +483,11 @@ test("a contract of established identity is not judged on its name or its amount
   }
 });
 
+test("an established identity does not hide a dead market", () => {
+  const dead = { dexLiquidityUsd: 20, dexVolume24h: 0, dexBuys24h: 0 };
+  assert.equal(detectScam("AERO", "Aerodrome Finance", 1_000, 0.8, "0x940181a94A35A4569E4529A3CDfB74e38FD98631", dead).level, "scam");
+});
+
 test("an administrator's block wins over an established identity", () => {
   const contract = "0x4186bfc76e2e237523cbc30fd220fe055156b41f"; // no other test uses it
   assert.equal(detectScam("rsETH", "KelpDao Restaked ETH", 1, 3_000, contract).level, "clean");

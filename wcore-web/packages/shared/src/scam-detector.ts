@@ -242,7 +242,16 @@ function isKnownToken(symbol: string, contract?: string): boolean {
   const s = symbol.toUpperCase();
   if (contract && _adminApprovedContracts.has(contract.toLowerCase())) return true;
   if (contract && _adminBlockedContracts.has(contract.toLowerCase())) return false;
-  return _KNOWN_TOKENS.has(s) || (!!contract && isListedContract(contract));
+  return _KNOWN_TOKENS.has(s);
+}
+
+/**
+ * Known by its ticker, or by a contract of established identity: its name, its amount and the shape of its address say
+ * nothing against it. The state of its market still does (rules 15 to 17), so those ask isKnownToken.
+ */
+function hasKnownIdentity(symbol: string, contract?: string): boolean {
+  if (contract && _adminBlockedContracts.has(contract.toLowerCase())) return false;
+  return isKnownToken(symbol, contract) || (!!contract && isListedContract(contract));
 }
 
 export type ScamLevel = "clean" | "warning" | "suspicious" | "scam";
@@ -316,7 +325,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
 
   // 2. Impersonating a known token or brand (strong)
   for (const [pat, brand] of IMPERSONATION_PATTERNS) {
-    if (pat.test(n) && !isKnownToken(s.toUpperCase(), contract)) {
+    if (pat.test(n) && !hasKnownIdentity(s.toUpperCase(), contract)) {
       signals.push({ reason: `impersonates ${brand}`, weight: 3 });
       break;
     }
@@ -340,7 +349,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   }
 
   // 6. Unknown token with suspiciously high value (moderate)
-  if (priceEur != null && priceEur > 0 && balance * priceEur > 10 && !isKnownToken(s.toUpperCase(), contract)) {
+  if (priceEur != null && priceEur > 0 && balance * priceEur > 10 && !hasKnownIdentity(s.toUpperCase(), contract)) {
     const genericPatterns = /AI|coin|token|protocol|finance|swap|chain|network|defi|web3/i;
     if (genericPatterns.test(n) && n.split(" ").length <= 3) {
       signals.push({ reason: `generic name + high value (${(balance * priceEur).toFixed(0)} €)`, weight: 2 });
@@ -348,7 +357,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   }
 
   // 7. Fake high-value game token from name (strong when value is material)
-  if (/games?/i.test(n) && balance > 100_000 && !isKnownToken(s.toUpperCase(), contract)) {
+  if (/games?/i.test(n) && balance > 100_000 && !hasKnownIdentity(s.toUpperCase(), contract)) {
     const value = priceEur != null ? balance * priceEur : 0;
     signals.push({ reason: `game token with inflated supply`, weight: 1 });
     if (value > 1_000) {
@@ -357,7 +366,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   }
 
   // 8. No-price token with suspicious generic name (moderate)
-  if (priceEur == null && !isKnownToken(s.toUpperCase(), contract)) {
+  if (priceEur == null && !hasKnownIdentity(s.toUpperCase(), contract)) {
     const badPatterns = /coin|token|swap|finance|protocol|chain|network|defi|web3|ai|crypto|bridge|dao|pad|game|meme/i;
     if (badPatterns.test(n) && balance > 0) {
       signals.push({ reason: `generic name, no price: "${n}"`, weight: 2 });
@@ -367,7 +376,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   // 9. Unknown token with near-zero value despite non-zero price (fake pool).
   // Weak alone: legitimate micro-cap holdings (e.g. 0.57 CWIF) are worth << €0.01
   // but still have real DEX identity. Needs another signal to mark suspicious.
-  if (priceEur != null && priceEur > 0 && !isKnownToken(s.toUpperCase(), contract)) {
+  if (priceEur != null && priceEur > 0 && !hasKnownIdentity(s.toUpperCase(), contract)) {
     const value = balance * priceEur;
     if (value > 0 && value < 0.01) {
       signals.push({ reason: `dust amount (${value.toExponential(1)} EUR) at price ${priceEur.toFixed(2)} — likely fake`, weight: 1 });
@@ -377,7 +386,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   // 10. Unknown token with absurdly high total value (>1000 EUR) and massive supply.
   // Exclude when GT score >= 50 (GT considers the project borderline or better) —
   // protects legitimate micro-caps like XCLAW (score 53.1, real $149k liquidity).
-  if (priceEur != null && priceEur > 0 && !isKnownToken(s.toUpperCase(), contract)) {
+  if (priceEur != null && priceEur > 0 && !hasKnownIdentity(s.toUpperCase(), contract)) {
     const value = balance * priceEur;
     if (value > 1000 && balance > 100_000) {
       const gtOk = typeof enrichment?.gt?.gtScore === "number" && enrichment.gt.gtScore >= 50;
@@ -391,7 +400,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   // used to bypass naive filters while looking legitimate (e.g. "Secury" -> "Secure",
   // "Saef" -> "Safe", "Valut" -> "Vault", "Wallat" -> "Wallet").
   // These are the canonical typo-phishing patterns observed on Base / World Chain airdrops.
-  if (!isKnownToken(s.toUpperCase(), contract)) {
+  if (!hasKnownIdentity(s.toUpperCase(), contract)) {
     const typoPattern = /\b(secury|saef|safty|securty|valut|wallat|wallett|offical|0fficial)\b/i;
     if (typoPattern.test(n) || typoPattern.test(s)) {
       signals.push({ reason: `typo-phishing name (sounds like "secure/safe/wallet/official" but misspelled)`, weight: 4 });
@@ -402,7 +411,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   // "Based", "BaseCoin", "Base Token" are the canonical names used by scammers to
   // impersonate the official Base chain meme. Symbol length <= 6 AND name is just
   // the chain name with optional "Coin/Token" suffix -> strong scam signal.
-  if (!isKnownToken(s.toUpperCase(), contract)) {
+  if (!hasKnownIdentity(s.toUpperCase(), contract)) {
     const genericBase = /^(Based|BaseCoin|Base Token|BaseToken|World Coin|WorldCoin)$/i;
     if (genericBase.test(s) || genericBase.test(n)) {
       signals.push({ reason: `ultra-generic chain impersonation (${s} / ${n})`, weight: 4 });
@@ -450,7 +459,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   // $11-22 unit price produce a phantom €100-600 holding.
   // Safe by design: excluded when the name shares the ticker or a real brand
   // (LINK "ChainLink Token", UNI "Uniswap", AAVE "Aave", COMP "Compound").
-  if (priceEur != null && priceEur > 0 && !isKnownToken(s.toUpperCase(), contract)) {
+  if (priceEur != null && priceEur > 0 && !hasKnownIdentity(s.toUpperCase(), contract)) {
     const lowerName = n.toLowerCase();
     const genericNounCoin = /^[a-z]+(coin|token)$/i.test(lowerName.replace(/[^a-z]/g, ""));
     const value = balance * priceEur;
@@ -468,7 +477,7 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   // vanity addresses by chance) so the old zero-enrichment guard was removed
   // and the rule requires no enrichment data. Short-circuit: excluded when
   // enrichment data shows real market activity (liq > $50k).
-  if (contract && !isKnownToken(s.toUpperCase(), contract)) {
+  if (contract && !hasKnownIdentity(s.toUpperCase(), contract)) {
     const body = contract.toLowerCase().replace(/^0x/, "");
     const tailRun = body.match(/([0-9])\1{3,}$/);
     // Placeholder addresses (0x1111…1111) carry no entropy and are never real
@@ -486,13 +495,13 @@ export function detectScam(symbol: string, name: string, balance: number, priceE
   // social-media cashtag, a common trait of tokens pushed to wallets unsolicited. Weak alone
   // (weight 1, warning): it only tips a token over the scam line when a market signal, such as
   // a GeckoTerminal sub-scam score, already points the same way (Elysium $Montra, 2026-11-11).
-  if (!isKnownToken(s.replace(/^\$+/, "").toUpperCase(), contract) && /^\$[A-Za-z0-9]/.test(s)) {
+  if (!hasKnownIdentity(s.replace(/^\$+/, "").toUpperCase(), contract) && /^\$[A-Za-z0-9]/.test(s)) {
     signals.push({ reason: `cashtag ticker "${s}"`, weight: 1 });
   }
 
   // 14c. Non-latin ticker/name with no price: dust airdrop using CJK/emoji
   // names that bypass Anglo-centric generic-name heuristics.
-  if (priceEur == null && !isKnownToken(s.toUpperCase(), contract)) {
+  if (priceEur == null && !hasKnownIdentity(s.toUpperCase(), contract)) {
     const nonLatin = /[^ -~]/;
     if (nonLatin.test(s) || nonLatin.test(n)) {
       signals.push({ reason: `non-latin ticker/name ("${s}"/"${n}") with no price`, weight: 1 });

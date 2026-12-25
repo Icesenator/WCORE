@@ -16,6 +16,7 @@ interface ExplorerTokenResult {
 // Seules les chaînes listées sur https://chains.blockscout.com/ sont supportées par la Pro API.
 // Une chaîne non supportée répond 404 : chaque lecture serait dite incomplète. Ne pas l'ajouter ici.
 // Retirées le 2026-12-23, absentes de l'annuaire : EDU_CHAIN, GENSYN, ICB_NETWORK, MATCHAIN, MODE.
+// Retirées le 2026-12-25, refusées à chaque demande : BASE et POLYGON (402), SHIBARIUM et ZKSYNC_ERA (404).
 // BSC (56) et AVALANCHE (43114) exclus — utilisent BscScan/SnowTrace (Etherscan fork).
 const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
   // WCORE existantes avec Blockscout Pro API confirmé
@@ -23,14 +24,11 @@ const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
   OPTIMISM: 10,
   ROOTSTOCK: 30,
   GNOSIS: 100,
-  SHIBARIUM: 109,
   FUSE: 122,
   UNICHAIN: 130,
-  POLYGON: 137,
   HASHKEY: 177,
   TAC: 239,
   FVM: 314,
-  ZKSYNC_ERA: 324,
   SHAPE: 360,
   ASTAR: 592,
   FLOW: 747,
@@ -42,7 +40,6 @@ const BLOCKSCOUT_CHAIN_IDS: Record<string, number> = {
   WORLDCHAIN: 480,
   MEGAETH: 4326,
   INK: 57073,
-  BASE: 8453,
   ARBITRUM_ONE: 42161,
   ARBITRUM_NOVA: 42170,
   CELO: 42220,
@@ -141,20 +138,21 @@ export async function discoverTokensFromExplorer(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const stop = () => controller.abort();
+  let outcome = "no answer";
   if (signal?.aborted) stop();
   signal?.addEventListener("abort", stop, { once: true });
 
   try {
     const query = `module=account&action=tokenlist&address=${address.toLowerCase()}`;
     const url = hostedHost ? `https://${hostedHost}/api?${query}` : `${BLOCKSCOUT_PRO_URL}?${query}&chain_id=${chainId}&apikey=${apiKey}`;
-    console.log(`[Blockscout] Calling ${normalizedChain} (${hostedHost ?? `chain_id=${chainId}`})`);
     const res = await fetchImpl(url, { headers: { accept: "application/json" }, signal: controller.signal });
-    console.log(`[Blockscout] ${normalizedChain} response: ${res.status}`);
+    outcome = `HTTP ${res.status}`;
     if (!res.ok) {
       if (shouldCooldown(res.status)) startCooldown(normalizedChain);
       errors.push(`explorer HTTP ${res.status} for ${normalizedChain}`);
       return { tokens: [], errors };
     }
+    outcome += ", unreadable";
     const data = (await readBoundedJson(res, MAX_ANSWER_BYTES)) as {
       status?: string;
       message?: string;
@@ -181,7 +179,7 @@ export async function discoverTokensFromExplorer(
 
     const result = noTokens ? [] : data.result!;
     const maxTokenlist = getPositiveEnvNumber("BLOCKSCOUT_MAX_TOKENLIST", 500);
-    let usable = 0;
+    let usable = 0, leftOut = 0;
 
     const tokens: DiscoveredToken[] = [];
     for (const item of result) {
@@ -193,9 +191,7 @@ export async function discoverTokensFromExplorer(
       const decimals = Number(listedDecimals ?? 18);
       const symbol = String(item.tokenSymbol ?? item.symbol ?? "");
       const name = String(item.tokenName ?? item.name ?? "");
-      if (!symbol || symbol.length < 2) { console.log(`[Blockscout] Skip ${normalizedChain}: empty symbol for ${contract}`); continue; }
-      if (name === "Unknown Token" || name === "" || symbol === "UNKNOWN") { console.log(`[Blockscout] Skip ${normalizedChain}: ${symbol} / ${name}`); continue; }
-      if (isLikelySpam(symbol, name)) { console.log(`[Blockscout] Skip ${normalizedChain}: spam ${symbol}`); continue; }
+      if (symbol.length < 2 || name === "Unknown Token" || name === "" || symbol === "UNKNOWN" || isLikelySpam(symbol, name)) { leftOut++; continue; }
       // Counted once the spam is out: anyone can send it, and it must not hide what the wallet holds.
       if (++usable > maxTokenlist) continue;
       const logoUrl = await resolveTokenLogoCachedOrFallback({ symbol, chainKey, contract, cache });
@@ -221,6 +217,7 @@ export async function discoverTokensFromExplorer(
       }
     }
 
+    outcome = `HTTP ${res.status}, ${result.length} listed, ${leftOut} left out`;
     if (usable > maxTokenlist) errors.push(`explorer tokenlist too large for ${normalizedChain}: ${usable}`);
     return { tokens, errors };
   } catch (error) {
@@ -229,6 +226,7 @@ export async function discoverTokensFromExplorer(
     errors.push(`explorer error ${normalizedChain}: ${error instanceof Error ? error.message : String(error)}`);
     return { tokens: [], errors };
   } finally {
+    console.log(`[Blockscout] ${normalizedChain}: ${outcome}`);
     clearTimeout(timeout);
     signal?.removeEventListener("abort", stop);
   }

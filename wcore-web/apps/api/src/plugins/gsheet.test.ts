@@ -2531,3 +2531,26 @@ describe("POST /api/gsheet/scan : échéance et appelant parti (audit du 11/11, 
     await app.close();
   });
 });
+
+test("a Chainbase staking that cannot be read leaves the scan incomplete when the tab shows it", async () => {
+  const LOCKED = "0x0297E997b56017164110f75F71ecd58dA823085B";
+  const app = Fastify();
+  await app.register(gsheetPlugin, {
+    token: "secret",
+    priceBatcher: async () => ({ prices: {}, fxRate: 0.88 }),
+    chainbaseStakingProvider: async () => { throw new Error("node down"); },
+    scanRunner: async () => ({
+      ok: true, chain: "BASE", chainName: "Base", vm: "EVM", timestamp: new Date().toISOString(),
+      native: { symbol: "ETH", balance: 0, priceEur: null, valueEur: null },
+      tokens: [], totalValueEur: 0, errors: [], degraded: false, fxRate: 0.88, scanMs: 1,
+    }),
+  });
+  const read = async (heldContracts: string[]) => {
+    const res = await app.inject({ method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" }, payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "BASE", heldContracts } });
+    const { degraded, errors } = JSON.parse(res.body);
+    return [degraded, errors];
+  };
+  assert.deepEqual(await read([LOCKED]), [true, ["[DEGRADED] Chainbase staking balance unavailable"]]);
+  assert.deepEqual(await read([]), [false, []]);
+  await app.close();
+});

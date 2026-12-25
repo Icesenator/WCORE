@@ -6,8 +6,8 @@ import { resetBlockscoutExplorerStateForTests } from "../tokens/explorer-discove
 
 const OWNER = "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
 
-/** One scan of BASE through the real discovery: only the explorer answer and the chain are simulated. */
-async function scanBase(explorer: () => Response, balance: bigint, requested: string[] = [], refused?: string) {
+/** One scan of ETHEREUM through the real discovery: only the explorer answer and the chain are simulated. */
+async function scanEthereum(explorer: () => Response, balance: bigint, requested: string[] = [], refused?: string) {
   const word = "0x" + balance.toString(16).padStart(64, "0");
   const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
   const saved = { fetch: globalThis.fetch, log: console.log, key: process.env.BLOCKSCOUT_API_KEY };
@@ -20,7 +20,7 @@ async function scanBase(explorer: () => Response, balance: bigint, requested: st
   }) as typeof fetch;
   console.log = (...args: unknown[]) => { lines.push(args.join(" ")); };
   try {
-    const assets = await getEvmWalletAssets(OWNER, "base", {
+    const assets = await getEvmWalletAssets(OWNER, "ethereum", {
       ...(requested.length ? { customTokens: requested, strictTokens: true } : {}),
       dispatcher: {
         async run<T>(_e: ReadonlyArray<string>, call: (endpoint: string, opts: unknown) => Promise<T>) {
@@ -48,16 +48,16 @@ async function scanBase(explorer: () => Response, balance: bigint, requested: st
   }
 }
 
-const explorerCheck = async (explorer: () => Response, balance: bigint) => (await scanBase(explorer, balance)).lines;
+const explorerCheck = async (explorer: () => Response, balance: bigint) => (await scanEthereum(explorer, balance)).lines;
 
 // Blockscout answers "No tokens found" for an empty wallet, and nothing told whether it is ever wrong:
 // the balances the scan reads itself on chain are the reference.
 test("an explorer that finds no token is checked against the balances read on chain", async () => {
   const empty = () => new Response(JSON.stringify({ status: "0", message: "No tokens found", result: [] }), { status: 200 });
 
-  assert.deepEqual(await explorerCheck(empty, 0n), ["[explorer-check] BASE explorer says empty, tokens held: 0"]);
+  assert.deepEqual(await explorerCheck(empty, 0n), ["[explorer-check] ETHEREUM explorer says empty, tokens held: 0"]);
   const [wrong, ...others] = await explorerCheck(empty, 10n ** 18n);
-  assert.match(wrong ?? "", /^\[explorer-check\] BASE explorer says empty, tokens held: [1-9]\d*$/, "a count only: no wallet, no token");
+  assert.match(wrong ?? "", /^\[explorer-check\] ETHEREUM explorer says empty, tokens held: [1-9]\d*$/, "a count only: no wallet, no token");
   assert.deepEqual(others, []);
 
   assert.deepEqual(await explorerCheck(() => new Response("", { status: 402 }), 10n ** 18n), [], "a refusal says nothing about the wallet");
@@ -72,13 +72,13 @@ test("a requested token that cannot be read says when the explorer knows it as a
     { contractAddress: coin, symbol: "COIN", name: "Coin", decimals: "18", type: "ERC-20" },
   ] }), { status: 200 });
   const outcome = async (refused: string) => {
-    const { requestedTokens } = await scanBase(explorer, 5n, [nft, coin, unlisted], refused);
+    const { requestedTokens } = await scanEthereum(explorer, 5n, [nft, coin, unlisted], refused);
     const { status, nonFungible } = requestedTokens.find(({ contract }) => contract === refused)!;
     return [status, nonFungible];
   };
 
   assert.deepEqual(await outcome(nft), ["unknown", true]);
-  const { tokens } = await scanBase(explorer, 5n, [nft, coin]);
+  const { tokens } = await scanEthereum(explorer, 5n, [nft, coin]);
   assert.deepEqual(tokens.map((token) => [token.contract, token.nonFungible]), [[nft, true], [coin, undefined]], "the same mark when it is read");
   assert.deepEqual(await outcome(coin), ["unknown", undefined]);
   assert.deepEqual(await outcome(unlisted), ["unknown", undefined], "a token the explorer does not list is never called an NFT");

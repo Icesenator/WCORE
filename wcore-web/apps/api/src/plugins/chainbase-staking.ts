@@ -9,6 +9,9 @@ import { safeFetch } from "../lib/safe-http.js";
 
 const STAKING_PROXY = "0x0297E997b56017164110f75F71ecd58dA823085B";
 const AIRDROP_PROXY = "0x3F2061547174d206613Bc70869A454c25F84A0dF";
+/** Lines this module adds to a scan: their balance is not the one an ERC-20 gives. */
+const CHAINBASE_CONTRACTS: ReadonlySet<string> = new Set([STAKING_PROXY.toLowerCase(), AIRDROP_PROXY.toLowerCase()]);
+export const isChainbaseContract = (contract: string): boolean => CHAINBASE_CONTRACTS.has(contract.trim().toLowerCase());
 const CHAINBASE_RPC_TIMEOUT_MS = Math.max(1_000, Math.floor(Number(process.env.CHAINBASE_RPC_TIMEOUT_MS) || 5_000));
 /** For the whole reading: the scan that waits for it holds one of the few slots. */
 const CHAINBASE_BUDGET_MS = 20_000;

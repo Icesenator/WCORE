@@ -144,7 +144,7 @@ test("discoverTokensFromExplorer does not fetch token logos on the hot path", as
     }), { status: 200, headers: { "content-type": "application/json" } });
   };
 
-  const result = await discoverTokensFromExplorer("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "BASE", fetchImpl as typeof fetch);
+  const result = await discoverTokensFromExplorer("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "ETHEREUM", fetchImpl as typeof fetch);
 
   assert.equal(result.tokens.length, 1);
   assert.equal(calls, 1, "only the Blockscout tokenlist request should run synchronously");
@@ -156,11 +156,11 @@ test("discoverTokensFromExplorer: spam sent to a wallet does not hide its tokens
   const row = (n: number, symbol: string, name: string) => ({ contractAddress: `0x${String(n).repeat(40)}`, tokenSymbol: symbol, tokenName: name, tokenDecimal: "18" });
   const spam = [4, 5, 6].map((n) => row(n, "CLAIM", "Visit reward-site.com to claim"));
   const read = async (result: object[]) => {
-    const answer = await discoverTokensFromExplorer("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "BASE", (async () => Response.json({ status: "1", message: "OK", result })) as typeof fetch);
+    const answer = await discoverTokensFromExplorer("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "ETHEREUM", (async () => Response.json({ status: "1", message: "OK", result })) as typeof fetch);
     return [answer.tokens.map((t) => t.symbol), answer.errors];
   };
   assert.deepEqual(await read([...spam, row(1, "AAA", "Alpha"), row(2, "BBB", "Beta")]), [["AAA", "BBB"], []]);
-  assert.deepEqual(await read([row(1, "AAA", "Alpha"), row(2, "BBB", "Beta"), row(3, "CCC", "Gamma")]), [["AAA", "BBB"], ["explorer tokenlist too large for BASE: 3"]]);
+  assert.deepEqual(await read([row(1, "AAA", "Alpha"), row(2, "BBB", "Beta"), row(3, "CCC", "Gamma")]), [["AAA", "BBB"], ["explorer tokenlist too large for ETHEREUM: 3"]]);
 });
 
 test("discoverTokensFromExplorer returns empty for unknown chain", async () => {
@@ -267,7 +267,7 @@ test("explorateur tenu par la chaîne : coupé par le même réglage, et jamais 
 test("a chain the Pro API no longer serves is not asked, and its reading is not called incomplete", async () => {
   resetBlockscoutExplorerStateForTests();
   let calls = 0;
-  for (const chain of ["EDU_CHAIN", "GENSYN", "ICB_NETWORK", "MATCHAIN", "MODE"]) {
+  for (const chain of ["EDU_CHAIN", "GENSYN", "ICB_NETWORK", "MATCHAIN", "MODE", "BASE", "POLYGON", "ZKSYNC_ERA", "SHIBARIUM"]) {
     const result = await discoverTokensFromExplorer("0x0000000000000000000000000000000000000001", chain, (async () => { calls++; return new Response("", { status: 404 }); }) as typeof fetch);
     assert.deepEqual(result, { tokens: [], errors: [] }, chain);
     assert.equal(hasExplorerDiscovery(chain), false, chain);
@@ -277,7 +277,26 @@ test("a chain the Pro API no longer serves is not asked, and its reading is not 
 
 test("sans explorateur, les jetons reçus il y a longtemps échappent à la lecture", () => {
   assert.deepEqual(["SONIC", "sonic", "BSC"].map(readsOnlyRecentTokens), [true, true, true]);
-  assert.deepEqual(["BASE", "FLARE"].map(readsOnlyRecentTokens), [false, false], "explorateur Pro ou tenu par la chaîne");
+  assert.deepEqual(["BASE", "POLYGON", "ZKSYNC_ERA", "SHIBARIUM"].map(readsOnlyRecentTokens), [true, true, true, true], "refusées par la Pro API");
+  assert.deepEqual(["ETHEREUM", "FLARE"].map(readsOnlyRecentTokens), [false, false], "explorateur Pro ou tenu par la chaîne");
   assert.equal(readsOnlyRecentTokens("ZERO_ATLAS"), false, "aucun jeton n'y a de contrat : son API donne tous les soldes");
   assert.deepEqual(["SOLANA", "INCONNUE"].map(readsOnlyRecentTokens), [false, false], "hors EVM, la lecture demande tous les jetons");
+});
+
+// 2026-12-25 : une ligne par jeton indésirable faisait 41 % du journal de l'API, qui ne couvrait plus que trois heures.
+test("the tokens left out of the list make one line in the log, not one each", async (t) => {
+  process.env.BLOCKSCOUT_API_KEY = "test-key";
+  const lines: string[] = [];
+  t.mock.method(console, "log", (line: unknown) => { lines.push(String(line)); });
+  const row = (n: number, tokenSymbol: string, tokenName: string) => ({ contractAddress: `0x${String(n).repeat(40)}`, tokenSymbol, tokenName, tokenDecimal: "18" });
+  const result = [row(1, "AAA", "Alpha"), row(2, "", "Empty"), row(3, "UNKNOWN", "x"), row(4, "claim now", "Reward"), row(5, "claim more", "Reward")];
+  const { tokens } = await discoverTokensFromExplorer(HOLDER, "GNOSIS", answer({ status: "1", message: "OK", result }));
+  assert.deepEqual(tokens.map((token) => token.symbol), ["AAA"]);
+  assert.deepEqual(lines.splice(0), ["[Blockscout] GNOSIS: HTTP 200, 5 listed, 4 left out"]);
+  const down = (async () => { throw new Error("socket closed"); }) as typeof fetch;
+  for (const [reply, line] of [[answer("x", 500), "HTTP 500"], [answer({ status: "0", message: "NOTOK" }), "HTTP 200, unreadable"], [answer("<html>"), "HTTP 200, unreadable"], [down, "no answer"]] as const) {
+    resetBlockscoutExplorerStateForTests();
+    await discoverTokensFromExplorer(HOLDER, "GNOSIS", reply);
+    assert.deepEqual(lines.splice(0), [`[Blockscout] GNOSIS: ${line}`]);
+  }
 });

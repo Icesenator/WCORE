@@ -8,6 +8,7 @@ import { safeEq } from "../admin-auth.js";
 import { apiConfig } from "../config.js";
 import { summarizeScanErrors } from "../lib/scan-error-summary.js";
 import { hasDegradingErrors } from "../server-helpers.js";
+import { isChainbaseContract } from "./chainbase-staking.js";
 import { goPlusWeight, type ScamEnrichmentLoader, type ScamScanLogEntry } from "./scam-enrichment.js";
 import { runWithTimeout } from "./scan-utils.js";
 import type { StockValuation } from "../stocks/stock-valuation.js";
@@ -700,6 +701,7 @@ async function injectChainbaseStakingTokens(
   address: string,
   cache?: CacheStore,
   provider?: (address: string) => Promise<unknown>,
+  heldContracts: string[] = [],
 ): Promise<GsheetScanResult> {
   if (String(result.chain || "").toUpperCase() !== "BASE") return result;
   try {
@@ -772,7 +774,9 @@ async function injectChainbaseStakingTokens(
     const tokens = Array.isArray(result.tokens) ? [...result.tokens, ...injected] : injected;
     return { ...result, tokens, chainbaseStaking: cb };
   } catch {
-    return result;
+    // The sheet drops a line missing from a complete scan.
+    if (!heldContracts.some(isChainbaseContract)) return result;
+    return { ...result, errors: [...result.errors, "[DEGRADED] Chainbase staking balance unavailable"], degraded: true };
   }
 }
 
@@ -1203,6 +1207,7 @@ async function defaultScanRunner(
     cache,
     sharedPriceCache: pricingCache,
     customTokens: input.customTokens,
+    heldContracts: input.heldContracts.filter((contract) => !isChainbaseContract(contract)),
     strictTokens: input.strictTokens,
     forceRefresh: input.forceRefresh,
     fxRate,
@@ -1397,7 +1402,7 @@ async function gsheetProtectedRoutes(app: FastifyInstance, opts: GsheetPluginOpt
       // Le nom de l'onglet (« Portefeuille - Chaine ») est applique par le script Google lui-meme
       // (12_WALLET_NAMES) : aucune table d'adresses privees cote API (audit du 11/11/2026).
       const labeled = sanitized;
-      const injected = await injectChainbaseStakingTokens(labeled, parsed.input.address, opts.cache, opts.chainbaseStakingProvider);
+      const injected = await injectChainbaseStakingTokens(labeled, parsed.input.address, opts.cache, opts.chainbaseStakingProvider, parsed.input.heldContracts);
       // After the scam screening (which sees the scanner's own values), a token the failed repair
       // left without price and value is sent as unknown (null), never as 0: the sheet merges a
       // degraded scan into its cache, and a 0 there would overwrite the value it already knows.

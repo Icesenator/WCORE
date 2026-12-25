@@ -8,7 +8,7 @@ import { _blockCache } from "./evm-balances.js";
 import { MemoryCacheStore } from "../cache/memory-cache.js";
 import { MemoryPricingCache, type PricingSourceSet } from "../pricing/index.js";
 import { EvmRpc } from "../rpc/index.js";
-import { detectScam } from "@wcore/shared";
+import { cacheKey, detectScam } from "@wcore/shared";
 import { getChain } from "../chains/index.js";
 import { getDiscoveryCacheKey, getKnownTokensForChain, isListedToken } from "../tokens/discovery.js";
 import { getWatchlistForChain } from "../tokens/watchlist.js";
@@ -23,34 +23,42 @@ const LIST = getWatchlistForChain(CHAIN);
 const HELD = LIST.find((t) => t.symbol === "USDC")!;
 const word = (n: bigint | number) => BigInt(n).toString(16).padStart(64, "0");
 
+/** Un jeton hors de nos listes, reçu trop loin pour la recherche dans les blocs. */
+const OLD = "0x5555555555555555555555555555555555555555";
+const text = (value: string) => `0x${word(32)}${word(value.length)}${Buffer.from(value).toString("hex").padEnd(64, "0")}`;
+const META: Record<string, string> = { "0x95d89b41": text("OLD"), "0x06fdde03": text("Old Token"), "0x313ce567": `0x${word(18)}` };
+
 /** Faux nœud : HELD est détenu, tout le reste vaut zéro. `down` : aucun appel groupé ne répond ; `mute` : ce contrat se tait. */
-function fakeNode({ down = false, mute = [] as string[], sold = false, head = HEAD } = {}) {
-  const single: string[] = [];
-  const balance = (contract: string) => word(contract === HELD.contract && !sold ? 5n * 10n ** BigInt(HELD.decimals) : 0n);
-  const reply = (req: { id: number; method: string; params: Array<{ to: string; data: string }> }) => {
+function fakeNode({ down = false, mute = [] as string[], sold = false, head = HEAD, nameless = false, alone = [] as string[], refused = [] as string[], lone = [] as string[] } = {}) {
+  const single: string[] = [], urls: string[] = [];
+  const balance = (contract: string) => word(contract === OLD && !sold ? 7n * 10n ** 18n : contract === HELD.contract && !sold ? 5n * 10n ** BigInt(HELD.decimals) : 0n);
+  const reply = (req: { id: number; method: string; params: Array<{ to: string; data: string }> }, url: string) => {
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id: req.id, result });
-    const refused = { jsonrpc: "2.0", id: req.id, error: { code: 3, message: "execution reverted" } };
+    const refusal = { jsonrpc: "2.0", id: req.id, error: { code: 3, message: "execution reverted" } };
     const broken = { jsonrpc: "2.0", id: req.id, error: { code: -32603, message: "internal error" } };
     if (req.method === "eth_chainId") return ok(CHAIN_ID);
     if (req.method === "eth_blockNumber") return ok(`0x${head.toString(16)}`);
     if (req.method === "eth_getBalance") return ok("0x0");
     if (req.method === "eth_getLogs") return ok([]);
-    if (req.method !== "eth_call") return refused;
+    if (req.method !== "eth_call") return refusal;
     const { to, data } = req.params[0]!;
+    if (to.toLowerCase() === OLD && META[data]) return nameless ? broken : ok(META[data]);
+    if (refused.includes(to.toLowerCase())) return refusal;
+    if (lone.includes(to.toLowerCase())) { if (!urls.includes(url)) urls.push(url); return url === urls[0] ? ok(`0x${word(0)}`) : broken; }
     if (to.toLowerCase() !== MULTICALL) { single.push(to.toLowerCase()); return down || mute.includes(to.toLowerCase()) ? broken : ok(`0x${balance(to.toLowerCase())}`); }
     if (down) return broken;
     const at = (i: number) => data.slice(10 + i * 64, 10 + (i + 1) * 64), count = Number(BigInt(`0x${at(2)}`));
     const entries = Array.from({ length: count }, (_, i) => {
       const contract = `0x${at(3 + Number(BigInt(`0x${at(3 + i)}`)) / 32).slice(24)}`;
-      return mute.includes(contract) ? word(0) + word(64) + word(0) : word(1) + word(64) + word(32) + balance(contract);
+      return [...mute, ...alone, ...refused, ...lone].includes(contract) ? word(0) + word(64) + word(0) : word(1) + word(64) + word(32) + balance(contract);
     });
     let offset = count * 32;
     const heads = entries.map((entry) => { const head = word(offset); offset += entry.length / 2; return head; });
     return ok(`0x${word(32)}${word(count)}${heads.join("")}${entries.join("")}`);
   };
-  const fetchImpl = (async (_url: string, init: { body: string }) => {
+  const fetchImpl = (async (url: string, init: { body: string }) => {
     const body = JSON.parse(init.body);
-    return new Response(JSON.stringify(Array.isArray(body) ? body.map(reply) : reply(body)), { status: 200 });
+    return new Response(JSON.stringify(Array.isArray(body) ? body.map((req) => reply(req, url)) : reply(body, url)), { status: 200 });
   }) as unknown as typeof fetch;
   return { rpc: new EvmRpc(fetchImpl), single };
 }
@@ -64,7 +72,7 @@ const sources: PricingSourceSet = {
   jupiter: { getTokenPriceUsd: async () => null },
   onchainV3: { getTokenPriceUsd: async () => null },
 };
-type Extra = { customTokens?: string[]; strictTokens?: boolean; forceRefresh?: boolean };
+type Extra = { heldContracts?: string[]; customTokens?: string[]; strictTokens?: boolean; forceRefresh?: boolean };
 const options = (rpc: EvmRpc, cache: MemoryCacheStore, extra: Extra) => {
   _blockCache.clear();
   return { rpc, cache, sources, sharedPriceCache: new MemoryPricingCache(), fxRate: 1, forceRefresh: true, ...extra };
@@ -146,6 +154,76 @@ for (const [name, read] of Object.entries(engines)) {
     assert.deepEqual(assets.tokens, []);
   });
 }
+
+// 2026-12-25 : le classeur supprime une ligne absente d'une lecture complète. Il dit lesquelles il montre : chacune est relue.
+const readHeld = (node: ReturnType<typeof fakeNode>, heldContracts: string[], extra: Extra = {}, cache = new MemoryCacheStore()) => engines["une adresse"]!(node.rpc, cache, { heldContracts, ...extra });
+
+test("un jeton déjà montré, que rien d'autre ne trouve, est relu à chaque lecture", async () => {
+  const assets = await readHeld(fakeNode(), [OLD.toUpperCase().replace("0X", "0x"), HELD.contract, "native", OLD]);
+  assert.deepEqual(assets.tokens.map((t) => [t.symbol, t.balance]).sort(), [["OLD", 7], ["USDC", 5]]);
+  assert.deepEqual(degraded(assets), []);
+});
+
+test("un jeton déjà montré puis vendu disparaît, sans erreur", async () => {
+  const assets = await readHeld(fakeNode({ sold: true }), [OLD]);
+  assert.deepEqual([assets.tokens, degraded(assets)], [[], []]);
+});
+
+test("un jeton déjà montré dont le solde ou la fiche reste muet rend la lecture incomplète", async () => {
+  for (const node of [fakeNode({ mute: [OLD] }), fakeNode({ nameless: true })]) {
+    const assets = await readHeld(node, [OLD]);
+    assert.ok(!assets.tokens.some((t) => t.contract === OLD));
+    assert.ok(assets.errors.includes("[DEGRADED] held token balance unavailable: 1 contracts left unread"), assets.errors.join(" | "));
+  }
+});
+
+test("un portefeuille dit vide par une lecture précédente est relu si le classeur montre des jetons", async () => {
+  const cache = new MemoryCacheStore(), usual = { forceRefresh: false };
+  await cache.set(cacheKey("emptyWallet", { chainKey: CHAIN.toLowerCase(), address: OWNER }), { chain: "sonic", chainName: "Sonic", nativeSymbol: "S" }, 600_000);
+  assert.ok((await engines["une adresse"]!(fakeNode({ sold: true }).rpc, cache, usual)).errors.some((e) => e.startsWith("[CACHED_EMPTY]")), "le vide est bien gardé");
+  assert.ok((await readHeld(fakeNode(), [OLD], usual, cache)).tokens.some((t) => t.contract === OLD));
+});
+
+const UNREAD = "[DEGRADED] held token balance unavailable: 1 contracts left unread";
+const known: DiscoveredToken = { contract: OLD, symbol: "OLD", name: "Old Token", decimals: 18, source: "logs" };
+
+test("un jeton déjà montré et déjà connu, que les nœuds refusent ou qu'un seul dit à zéro, rend la lecture incomplète", async () => {
+  for (const node of [{ refused: [OLD] }, { lone: [OLD] }]) {
+    const cache = new MemoryCacheStore();
+    await cache.set(getDiscoveryCacheKey(OWNER, CHAIN), [known], 86_400_000);
+    for (const pass of [1, 2]) {
+      const assets = await readHeld(fakeNode(node), [OLD], {}, cache);
+      assert.ok(assets.errors.includes(UNREAD), `${Object.keys(node)[0]}, lecture ${pass} : ${assets.errors.join(" | ")}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(!(await readHeld(fakeNode(node), [], {}, cache)).errors.includes(UNREAD), "seulement s'il est montré");
+  }
+});
+
+test("un jeton déjà montré qui ne répond que seul est lu ; un seul nœud ne prouve pas un zéro", async () => {
+  const alone = await readHeld(fakeNode({ alone: [OLD] }), [OLD]);
+  assert.deepEqual([alone.tokens.find((t) => t.contract === OLD)?.balance, degraded(alone)], [7, []]);
+  assert.deepEqual(degraded(await readHeld(fakeNode({ lone: [OLD] }), [OLD])), [UNREAD]);
+});
+
+test("beaucoup de jetons déjà montrés restés muets font une seule erreur, sans demande un par un", async () => {
+  const many = Array.from({ length: 11 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, "7")}`), node = fakeNode({ mute: many });
+  assert.deepEqual(degraded(await readHeld(node, many)), ["[DEGRADED] held token balance unavailable: 11 contracts left unread"]);
+  assert.deepEqual(node.single, []);
+});
+
+test("le raccourci « pas d'activité » ne cache ni un jeton déjà montré, ni son silence", async () => {
+  const cache = new MemoryCacheStore(), usual = { forceRefresh: false };
+  await engines["une adresse"]!(fakeNode({ sold: true }).rpc, cache, usual);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok((await readHeld(fakeNode(), [OLD], usual, cache)).tokens.some((t) => t.contract === OLD));
+  assert.ok((await readHeld(fakeNode({ sold: true, mute: [OLD] }), [OLD], usual, cache)).errors.includes(UNREAD));
+});
+
+test("une lecture limitée à des jetons choisis ne relit pas les autres", async () => {
+  const assets = await readHeld(fakeNode(), [OLD], { customTokens: [HELD.contract], strictTokens: true });
+  assert.deepEqual(assets.tokens.map((t) => t.contract), [HELD.contract]);
+});
 
 test("la liste ne donne aucun des droits du registre et n'en répète rien", async () => {
   for (const chainKey of Object.keys(WATCHLIST_DATA)) {

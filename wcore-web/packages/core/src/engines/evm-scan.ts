@@ -47,7 +47,9 @@ import {
 } from "./evm-types.js";
 import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, canServeEmptyCache, readErc20Balance, isAbiWord } from "./evm-balances.js";
 import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey, onchainReader } from "./evm-pricing.js";
-import { findHeldWatchlistTokens } from "./evm-watchlist.js";
+import { getWatchlistForChain } from "../tokens/watchlist.js";
+import { WRONG_KNOWN_CONTRACTS } from "../tokens/registry.js";
+import { findHeldWatchlistTokens, findStillHeldTokens, heldUnreadError } from "./evm-watchlist.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
@@ -114,6 +116,8 @@ export async function getEvmWalletAssets(
     cache?: CacheStore;
     logBlockRange?: number;
     customTokens?: string[];
+    /** Contracts the caller already shows: each is read again, or the scan says it is incomplete. */
+    heldContracts?: string[];
     strictTokens?: boolean;
     intraScanCache?: IntraScanCache;
     forceRefresh?: boolean;
@@ -175,7 +179,7 @@ export async function getEvmWalletAssets(
   // Negative cache: empty wallet/chain results are cached for a short TTL so
   // repeated scans of inactive (wallet, chain) pairs skip the full RPC cascade.
   const hasCustomTokens = (opts.customTokens?.length ?? 0) > 0;
-  const emptyCacheKey = cache && !hasCustomTokens && !opts.forceRefresh ? cacheKey("emptyWallet", { chainKey: key.toLowerCase(), address: normalizedAddress }) : undefined;
+  const emptyCacheKey = cache && !hasCustomTokens && !opts.heldContracts?.length && !opts.forceRefresh ? cacheKey("emptyWallet", { chainKey: key.toLowerCase(), address: normalizedAddress }) : undefined;
   if (cache && emptyCacheKey) {
     const cachedEmpty = await cache.get<{ chain: string; chainName: string; nativeSymbol: string; nativeLogo?: string }>(emptyCacheKey);
     if (cachedEmpty && await canServeEmptyCache(dispatcher, rpc, effectiveEndpoints, normalizedAddress, key, cache, disableNative)) {
@@ -393,6 +397,18 @@ export async function getEvmWalletAssets(
   const strictTokenSet = opts.strictTokens && opts.customTokens?.length
     ? new Set(opts.customTokens.map((ct) => ct.trim().toLowerCase()).filter((ct) => /^0x[0-9a-f]{40}$/.test(ct)))
     : null;
+  if (opts.heldContracts?.length && !strictTokenSet) {
+    const read = new Set([
+      ...discoveredTokens.map((t) => t.contract.toLowerCase()), ...(readsWatchlist ? getWatchlistForChain(key) : []).map((t) => t.contract),
+      ...(opts.customTokens ?? []).map((ct) => ct.trim().toLowerCase()), ...SKIP_NATIVE_PRECOMPILES, ...(WRONG_KNOWN_CONTRACTS[key] ?? []),
+    ]);
+    const contracts = [...new Set(opts.heldContracts.map((contract) => contract.trim().toLowerCase()))]
+      .filter((contract) => /^0x[0-9a-f]{40}$/.test(contract) && !read.has(contract));
+    discoveredTokens.push(...await findStillHeldTokens({
+      owner: normalizedAddress, chainKey: key, rpc, dispatcher, endpoints: effectiveEndpoints, errors, contracts,
+      metadata: (contract) => getErc20Metadata({ contract, endpoints, dispatcher, rpc, cache, chainKey: key, tokenDecimals: chain.RPC?.TOKEN_DECIMALS }),
+    }));
+  }
   const filteredTokens = discoveredTokens.filter(t => {
     const contract = t.contract.toLowerCase();
     if (SKIP_NATIVE_PRECOMPILES.has(contract)) return false;
@@ -412,8 +428,12 @@ export async function getEvmWalletAssets(
       ...(seenContracts.get(addr)?.nonFungible ? { nonFungible: true as const } : {}),
     });
   }
+  /** Same outcome for each contract the caller already shows and that the usual reading asks for. */
+  const heldStatus = new Map<string, RequestedTokenStatus>();
   const recordRequested = (contract: string, balance: number, reliable: boolean, reason: string) => {
-    const entry = requestedStatus.get(contract.toLowerCase());
+    for (const status of [requestedStatus, heldStatus]) recordOutcome(status.get(contract.toLowerCase()), balance, reliable, reason);
+  };
+  const recordOutcome = (entry: RequestedTokenStatus | undefined, balance: number, reliable: boolean, reason: string) => {
     // A positive read is final: a second variant of the same contract never downgrades it.
     if (!entry || entry.status === "held") return;
     if (balance > 0) {
@@ -519,6 +539,14 @@ export async function getEvmWalletAssets(
         };
       }
     } catch { /* balance cache miss or error — proceed with full scan */ }
+  }
+
+  if (!strictTokenSet) {
+    const shown = new Set((opts.heldContracts ?? []).map((contract) => contract.trim().toLowerCase()));
+    for (const { contract } of filteredTokens) {
+      const addr = contract.toLowerCase();
+      if (shown.has(addr) && !requestedStatus.has(addr)) heldStatus.set(addr, { contract: addr, status: "unknown", reason: "not_read" });
+    }
   }
 
   // Phase 1: Batch all balanceOf calls via Multicall3 (1 RPC instead of N).
@@ -647,6 +675,9 @@ export async function getEvmWalletAssets(
       if (item) withBalances.push(item);
     }
   }
+
+  const unreadHeld = [...heldStatus.values()].filter(({ status }) => status === "unknown").length;
+  if (unreadHeld > 0) errors.push(heldUnreadError(unreadHeld));
 
   const balancesMs = Date.now() - balancesStart;
 

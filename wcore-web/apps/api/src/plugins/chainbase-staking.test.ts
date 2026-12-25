@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { getRpcEndpoints } from "@wcore/core";
-import { getChainbaseLocked, getChainbaseRpcEndpoints, getChainbaseStaking } from "./chainbase-staking.js";
+import { getChainbaseLocked, getChainbaseRpcEndpoints, getChainbaseStaking, isChainbaseContract } from "./chainbase-staking.js";
 
 test("Chainbase staking uses project BASE RPC endpoints", () => {
   assert.deepEqual(getChainbaseRpcEndpoints(), getRpcEndpoints("BASE"));
@@ -100,4 +100,9 @@ test("Chainbase staking keeps to one time budget, however many delegations the n
     assert.equal(staking.liquidityStatus, "lock");
     assert.ok(calls < 40, `${calls} calls`);
   } finally { globalThis.fetch = previousFetch; }
+});
+
+test("the two Chainbase lines are told apart from tokens, whatever their case", () => {
+  const lines = ["0x0297E997b56017164110f75F71ecd58dA823085B", "0x3f2061547174d206613bc70869a454c25f84a0df"];
+  assert.deepEqual([...lines, "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"].filter(isChainbaseContract), lines);
 });

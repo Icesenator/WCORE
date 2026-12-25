@@ -42,8 +42,8 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Close your positions, repay your loans and withdraw your funds. The team says the rest will be returned automatically between January 1 and 7, 2027, but positions still open will be force closed, often at a worse price. Claiming DFX, for the April 2026 Drift incident, is separate and continues with Drift Foundation.",
     },
     after: {
-      fr: "L'application est fermée. Selon l'équipe, les soldes restants sont renvoyés automatiquement à leur wallet entre le 1er et le 7 janvier 2027, sans démarche de votre part. La réclamation des DFX, pour l'incident de Drift d'avril 2026, est distincte : elle reste ouverte auprès de Drift Foundation jusqu'au 1er janvier 2028.",
-      en: "The app is closed. According to the team, remaining balances are returned automatically to their wallet between January 1 and 7, 2027, with nothing to do on your side. Claiming DFX, for the April 2026 Drift incident, is separate: it stays open with Drift Foundation until January 1, 2028.",
+      fr: "L'application est fermée. Selon l'équipe, les soldes restants doivent être renvoyés automatiquement à leur wallet entre le 1er et le 7 janvier 2027, sans démarche de votre part. La réclamation des DFX, pour l'incident de Drift d'avril 2026, est distincte : elle reste ouverte auprès de Drift Foundation jusqu'au 1er janvier 2028.",
+      en: "The app is closed. According to the team, remaining balances are to be returned automatically to their wallet between January 1 and 7, 2027, with nothing to do on your side. Claiming DFX, for the April 2026 Drift incident, is separate: it stays open with Drift Foundation until January 1, 2028.",
     },
     later: {
       from: "2027-01-08T00:00:00Z",
@@ -61,8 +61,8 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Repay your loans and withdraw your funds. The app will then go offline.",
     },
     after: {
-      fr: "La date de fermeture annoncée est passée. L'annonce ne disait pas comment récupérer des fonds restés dans l'application : voyez si l'équipe a publié une consigne depuis.",
-      en: "The announced closing date has passed. The notice did not say how to recover funds left in the app: check whether the team has published instructions since.",
+      fr: "La date annoncée est passée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced date has passed. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
     },
     source: { url: "https://x.com/Ensofi_xyz/status/2136021020138181089", publisher: "EnsoFi (X)" }, verifiedAt: "2026-12-24T19:06:00Z",
   },
@@ -73,8 +73,8 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Withdraw your funds before December 31. If you provided liquidity, first redeem your dAUSD shares for AUSD on the Earn page. Positions were force closed on December 4.",
     },
     after: {
-      fr: "La date de fermeture annoncée est passée. L'annonce ne disait pas comment récupérer des fonds restés dans l'application : voyez si l'équipe a publié une consigne depuis.",
-      en: "The announced closing date has passed. The notice did not say how to recover funds left in the app: check whether the team has published instructions since.",
+      fr: "La date annoncée est passée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced date has passed. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
     },
     source: { url: "https://x.com/DrakeExchange/status/2126528750980379031", publisher: "Drake Exchange (X)" }, verifiedAt: "2026-12-24T19:06:00Z",
   },
@@ -85,8 +85,8 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Close your positions, cancel your open limit orders and withdraw all your funds.",
     },
     after: {
-      fr: "La date de fermeture annoncée est passée. L'annonce ne disait pas comment récupérer des fonds restés dans l'application : voyez si l'équipe a publié une consigne depuis.",
-      en: "The announced closing date has passed. The notice did not say how to recover funds left in the app: check whether the team has published instructions since.",
+      fr: "La date annoncée est passée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced date has passed. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
     },
     source: { url: "https://x.com/DeFiTuna/status/2128573541272424675", publisher: "DefiTuna (X)" }, verifiedAt: "2026-12-24T19:06:00Z",
   },

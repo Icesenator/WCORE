@@ -51,6 +51,11 @@ describe("applications qui ferment", () => {
   test("rien dans la page préparée d'avance : le compte à rebours y serait figé", () => {
     assert.equal(renderToStaticMarkup(createElement(ClosingApps, { lang: "fr", now: at("2026-12-25T12:00:00Z") })), "");
   });
+  test("date passée sans consigne de l'équipe : essayer encore de retirer", () => {
+    const shown = visibleClosingApps(at("2026-12-31T15:00:00Z")).filter((x) => ["ensofi", "drake", "defituna"].includes(x.id));
+    assert.equal(shown.length, 3);
+    for (const x of shown) { assert.match(x.text.fr, /Si l'application répond encore, retirez vos fonds sans attendre/); assert.match(x.text.en, /If the app still answers, withdraw without waiting/); }
+  });
   test("la page Sentinel affiche la section", () => {
     const src = readFileSync(new URL("../app/sentinel/SentinelClient.tsx", import.meta.url), "utf8");
     assert.match(src, /<ClosingApps lang=\{lang === "fr" \? "fr" : "en"\} now=\{now\} \/>/);

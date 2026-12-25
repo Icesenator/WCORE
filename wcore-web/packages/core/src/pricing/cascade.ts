@@ -21,6 +21,8 @@ const MAX_STALE_FALLBACK_MS = 6 * 60 * 60 * 1000;
 // margin. A depth nobody measured counts as the least the sources ask of a pool.
 const MAX_VALUE_PER_DEPTH = 10;
 const MIN_POOL_DEPTH_USD = 50;
+// Our own list holds real tokens with thin pools, and others nobody trades, whose pool anyone could set.
+const MIN_LISTED_DEPTH_USD = 1_000;
 let _setPriceLogged = false;
 const _symbolOnlyLogged = new Set<string>();
 
@@ -74,7 +76,7 @@ export function holdingValue(balance: number, priced: { priceEur: number | null;
 
 function maxValue({ token, fxRate }: PriceTokenCascadeOptions, source: string | undefined, depthUsd: number | undefined): { maxValueEur?: number } {
   if (token.vouched || (source && !isUntrustedStalePoolSource(source))) return {};
-  return { maxValueEur: MAX_VALUE_PER_DEPTH * Math.max(depthUsd ?? 0, MIN_POOL_DEPTH_USD) * fxRate };
+  return { maxValueEur: MAX_VALUE_PER_DEPTH * Math.max(depthUsd ?? 0, token.listed ? MIN_LISTED_DEPTH_USD : MIN_POOL_DEPTH_USD) * fxRate };
 }
 
 export async function priceTokenCascade(options: PriceTokenCascadeOptions): Promise<PricingResult> {

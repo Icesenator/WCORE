@@ -172,7 +172,8 @@ export async function priceToken(
     chain,
     isStable: vetted && getStablecoinType(known.symbol) !== null,
     peg: getStablecoinType(known.symbol) ?? "USD",
-    vouched: requested || vetted || isListedToken(chain.key, pricingContract),
+    vouched: requested,
+    listed: vetted || isListedToken(chain.key, pricingContract),
   };
   const pricing = { token, fxRate, cache, sources, allowCoinGeckoTokenFallback: vetted };
   let priced = await priceTokenCascade({ ...pricing, skipCache: skipCache || chain.key === "GNOSIS", intraScanCache });

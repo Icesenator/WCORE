@@ -982,6 +982,12 @@ test("a holding cannot be worth more than its pool can support", async () => {
   assert.deepEqual(await values(10, 5000, undefined, "llama-pool"), [null, null]);
   assert.deepEqual(await values(10, 49, undefined, "llama-pool"), [450.8, 450.8]);
   assert.deepEqual(await values(10, 5000, undefined, "llama-pool", { vouched: true }), [46_000, 46_000]);
+  // A token of our own list may have a thin pool: it counts as 1,000 $ at least, but is not without limit.
+  assert.deepEqual(await values(2, 5000, 60, "dex", { listed: true }), [9200, 9200]);
+  assert.deepEqual(await values(3, 5000, 60, "dex", { listed: true }), [null, null]);
+  assert.deepEqual(await values(3, 5000, undefined, "gt", { listed: true }), [null, null]);
+  assert.deepEqual(await values(10, 5000, 20_000, "dex", { listed: true }), [46_000, 46_000]);
+  assert.deepEqual(await values(10, 5000, 60, "dex", { listed: true, vouched: true }), [46_000, 46_000]);
   // The unit price goes with the value: a price without a value would still be read as a price.
   const [live] = await priced(5000, 60);
   assert.deepEqual(holdingValue(10, live!), { priceEur: null, valueEur: null });

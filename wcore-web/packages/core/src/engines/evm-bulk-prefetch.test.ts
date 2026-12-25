@@ -5,6 +5,7 @@ import { getEvmWalletsAssets } from "./evm-batch.js";
 import { onchainReader } from "./evm-pricing.js";
 import { MemoryPricingCache } from "../pricing/index.js";
 import { gtConfirmMarkerKey } from "../pricing/markers.js";
+import { TOKEN_REGISTRY } from "../tokens/registry.js";
 
 const OWNER = "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
 const TOKEN = "0x1111111111111111111111111111111111111111";
@@ -13,10 +14,10 @@ const TOKEN = "0x1111111111111111111111111111111111111111";
 function scanHarness(batches: {
   onLlama: () => Promise<Map<string, number>>;
   onGt: () => Promise<Map<string, number>>;
-}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[]; ownedContracts?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void; onDex?: () => Promise<unknown>; onNativePrice?: () => void } = {}) {
+}, priceCache: MemoryPricingCache, over: { contract?: string; batch?: boolean; customTokens?: string[]; ownedContracts?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void; onDex?: () => Promise<unknown>; onNativePrice?: () => void } = {}) {
   const discovery = {
     async discoverTokensForWallet() {
-      return [{ contract: TOKEN, symbol: "TKN", name: "Token", decimals: 18 }];
+      return [{ contract: over.contract ?? TOKEN, symbol: "TKN", name: "Token", decimals: 18 }];
     },
   };
   const dispatcher = {
@@ -150,6 +151,21 @@ test("a token sent by anyone gets no value its pool could not pay, in both scans
   }
   assert.deepEqual(await read(90_000, { customTokens: [TOKEN], ownedContracts: [] }), [null, null, null, 0], "asked for, but not among the holdings the caller names");
   assert.deepEqual(await read(90_000, { ownedContracts: [TOKEN.toUpperCase().replace("0X", "0x")] }), [90_000, 90_000, "gt-batch", 90_000], "a named holding");
+});
+
+test("a token of our own list has a wider limit, not none, in both scans", async () => {
+  const contract = TOKEN_REGISTRY.BASE!.find((t) => t.symbol === "LOUDER")!.contract.toLowerCase();
+  for (const batch of [false, true]) {
+    const read = async (price: number, over: { customTokens?: string[] } = {}) => {
+      const priceCache = new MemoryPricingCache();
+      priceCache.setMarker(gtConfirmMarkerKey("base", contract), "GT_OK");
+      const result = await scanHarness({ onLlama: async () => new Map(), onGt: async () => new Map([[contract, price]]) }, priceCache, { batch, contract, ...over });
+      return result.tokens.find((t) => t.contract.toLowerCase() === contract)!.valueEur;
+    };
+    assert.equal(await read(9_000), 9_000, `batch ${batch}`);
+    assert.equal(await read(90_000), null, `batch ${batch}`);
+    assert.equal(await read(90_000, { customTokens: [contract] }), 90_000, "asked for by its owner");
+  }
 });
 
 test("no token is priced once the caller has left, and nothing half priced is kept", async () => {

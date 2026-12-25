@@ -9,8 +9,12 @@ export const shutdownSlug = (chainKey: string): string => chainKey.replace(/_/g,
 const deadline = (chain: SentinelChainView, ...kinds: string[]): SentinelDeadlineView | undefined =>
   chain.deadlines.filter((d) => kinds.includes(d.kind)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
 
+// Fermeture annoncee sans date : liste explicite, car « WINDING_DOWN » couvre aussi des reseaux qui ne
+// ferment pas (Scroll change de modele).
+const UNDATED_SHUTDOWNS: ReadonlySet<string> = new Set(["abstract"]);
+
 export const closingChains = (chains: readonly SentinelChainView[]): SentinelChainView[] =>
-  chains.filter((c) => (c.status === "WINDING_DOWN" || c.status === "RETIRED") && deadline(c, "NETWORK_SHUTDOWN"));
+  chains.filter((c) => (c.status === "WINDING_DOWN" || c.status === "RETIRED") && (deadline(c, "NETWORK_SHUTDOWN") || UNDATED_SHUTDOWNS.has(c.chainKey)));
 
 export const closingChain = (chains: readonly SentinelChainView[], slug: string): SentinelChainView | null =>
   closingChains(chains).find((c) => shutdownSlug(c.chainKey) === slug) ?? null;
@@ -25,12 +29,15 @@ const de = (name: string): string => (/^[aeiouyéè]/i.test(name) ? `d'${name}` 
 
 export function shutdownTitle(chain: SentinelChainView, lang: SentinelLang, now: number): string {
   const en = lang === "en";
-  const stop = deadline(chain, "NETWORK_SHUTDOWN")!;
+  const stop = deadline(chain, "NETWORK_SHUTDOWN");
   const exit = deadline(chain, "BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST");
-  if (chain.status === "RETIRED" || passed(stop, now)) {
+  if (chain.status === "RETIRED" || (stop && passed(stop, now))) {
     const recoverable = chain.recoveryAfterShutdown === "AVAILABLE" || chain.recoveryAfterShutdown === "PLANNED";
     if (en) return `${chain.name} has shut down: ${recoverable ? "how to recover funds" : "what to know"}`;
     return `${chain.name} a fermé : ${recoverable ? "comment récupérer ses fonds" : "ce qu'il faut savoir"}`;
+  }
+  if (!stop) {
+    return en ? `${chain.name} is shutting down: final date not yet announced` : `Fermeture ${de(chain.name)} : date finale pas encore annoncée`;
   }
   const stopDate = longDate(stop.at, lang);
   // Sans date de retrait publiee, le titre annonce l'arret : rien ne prouve qu'on peut retirer jusque-la.
@@ -53,13 +60,14 @@ export function shutdownTitle(chain: SentinelChainView, lang: SentinelLang, now:
 export function shutdownDescription(chain: SentinelChainView, lang: SentinelLang): string {
   const dates = [...chain.deadlines].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
     .map((d) => `${deadlineLabel(d.kind, lang)}${lang === "fr" ? " :" : ":"} ${formatDeadlineAt(d.at, d.approximate, lang)}`);
-  const tail = lang === "en" ? "Official sources and what to check." : "Sources officielles et points à vérifier.";
-  return `${chain.name}. ${dates.join(" · ")}. ${tail}`;
+  const none = lang === "en" ? "Final shutdown date not yet announced" : "Date d'arrêt final pas encore annoncée";
+  const tail = lang === "en" ? "Sources and what to check." : "Sources et points à vérifier.";
+  return `${chain.name}. ${dates.join(" · ") || none}. ${tail}`;
 }
 
 export function walletLine(chain: SentinelChainView, read: readonly ReadChain[] | null, lang: SentinelLang, now: number): string {
   const en = lang === "en";
-  if (chain.status === "RETIRED" || passed(deadline(chain, "NETWORK_SHUTDOWN")!, now)) {
+  if (chain.status === "RETIRED" || (deadline(chain, "NETWORK_SHUTDOWN") && passed(deadline(chain, "NETWORK_SHUTDOWN")!, now))) {
     return en ? `${chain.name} has shut down: a wallet balance read does not show what can still be recovered.`
       : `${chain.name} a fermé : la lecture des soldes d'un portefeuille ne montre pas ce qui reste récupérable.`;
   }

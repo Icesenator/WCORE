@@ -69,3 +69,13 @@ test("titre en francais : elision devant une voyelle", () => {
   assert.match(shutdownTitle(chain({ name: "Acala" }), "fr", NOW), /^Fermeture d'Acala /);
   assert.match(shutdownTitle(chain({ name: "IOTA EVM" }), "fr", NOW), /^Fermeture d'IOTA EVM /);
 });
+
+test("fermeture annoncee sans date : page et titre sans date ; un changement de modele n'en a pas", () => {
+  const abstract = chain({ chainKey: "abstract", chainId: 2741, name: "Abstract", deadlines: [] });
+  const scroll = chain({ chainKey: "scroll", name: "Scroll", deadlines: [d("WITHDRAW_LAST", "2027-03-01T00:00:00Z")] });
+  assert.deepEqual(closingChains([abstract, scroll]).map((c) => c.chainKey), ["abstract"]);
+  assert.equal(shutdownTitle(abstract, "en", NOW), "Abstract is shutting down: final date not yet announced");
+  assert.equal(shutdownTitle(abstract, "fr", NOW), "Fermeture d'Abstract : date finale pas encore annoncée");
+  assert.equal(shutdownDescription(abstract, "en"), "Abstract. Final shutdown date not yet announced. Sources and what to check.");
+  assert.match(walletLine(abstract, [{ chainId: 2741 }], "en", NOW), /^WCORE reads token balances on Abstract/);
+});

@@ -25,6 +25,7 @@ export function ShutdownView({ chain, read, now }: { chain: SentinelChainView; r
       <h1 className="text-2xl font-bold">{shutdownTitle(chain, lang, now)}</h1>
       <section>
         <h2 className="text-lg font-semibold">Dates (UTC)</h2>
+        {deadlines.length === 0 && <p className="mt-2">{fr ? "Date d'arrêt final pas encore annoncée." : "Final shutdown date not yet announced."}</p>}
         <ul className="mt-2 space-y-2">
           {deadlines.map((d) => (
             <li key={`${d.kind}-${d.at}`}>

@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { readFileSync } from "node:fs";
+import { CLOSING_APPS, visibleClosingApps } from "../lib/closing-apps";
+import { safeHttpsUrl } from "../lib/admin-sentinel";
+
+const at = (iso: string) => Date.parse(iso);
+const names = (iso: string) => visibleClosingApps(at(iso)).map((x) => x.name);
+
+describe("applications qui ferment", () => {
+  test("la plus proche d'abord", () => {
+    assert.deepEqual(names("2026-12-25T12:00:00Z"), ["Moola Market", "Velocity", "EnsoFi", "Drake Exchange", "DefiTuna"]);
+  });
+  test("avant la date : quoi faire ; après : ce qui reste possible", () => {
+    const moola = (iso: string) => visibleClosingApps(at(iso)).find((x) => x.id === "moola")!;
+    assert.match(moola("2026-12-26T23:59:00Z").text.fr, /Remboursez/);
+    assert.equal(moola("2026-12-26T23:59:00Z").closed, false);
+    assert.match(moola("2026-12-27T00:00:00Z").text.fr, /peut maintenant être liquidé/);
+    assert.equal(moola("2026-12-27T00:00:00Z").closed, true);
+  });
+  test("une appli fermée passe après celles qui ferment, puis disparaît au bout de 30 jours", () => {
+    assert.equal(names("2026-12-28T00:00:00Z").at(-1), "Moola Market");
+    assert.ok(names("2027-01-25T00:00:00Z").includes("Moola Market"));
+    assert.ok(!names("2027-01-27T00:00:00Z").includes("Moola Market"));
+    assert.deepEqual(names("2027-03-01T00:00:00Z"), []);
+  });
+  test("chaque fiche : date lisible, source https, textes dans les deux langues, identifiant unique", () => {
+    assert.equal(new Set(CLOSING_APPS.map((x) => x.id)).size, CLOSING_APPS.length);
+    for (const x of CLOSING_APPS) {
+      assert.ok(Number.isFinite(at(x.closesAt)), x.id);
+      assert.ok(safeHttpsUrl(x.source.url), x.id);
+      for (const t of [x.before, x.after]) assert.ok(t.fr.length > 20 && t.en.length > 20, x.id);
+      assert.ok(at(x.verifiedAt) < at(x.closesAt), x.id);
+    }
+  });
+  test("la page Sentinel affiche la section", () => {
+    const src = readFileSync(new URL("../app/sentinel/SentinelClient.tsx", import.meta.url), "utf8");
+    assert.match(src, /<ClosingApps lang=\{lang === "fr" \? "fr" : "en"\} now=\{now\} \/>/);
+  });
+});

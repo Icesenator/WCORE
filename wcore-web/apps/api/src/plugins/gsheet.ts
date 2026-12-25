@@ -8,7 +8,7 @@ import { safeEq } from "../admin-auth.js";
 import { apiConfig } from "../config.js";
 import { summarizeScanErrors } from "../lib/scan-error-summary.js";
 import { hasDegradingErrors } from "../server-helpers.js";
-import { CHAINBASE_CONTRACTS } from "./chainbase-staking.js";
+import { isChainbaseContract } from "./chainbase-staking.js";
 import { goPlusWeight, type ScamEnrichmentLoader, type ScamScanLogEntry } from "./scam-enrichment.js";
 import { runWithTimeout } from "./scan-utils.js";
 import type { StockValuation } from "../stocks/stock-valuation.js";
@@ -775,7 +775,7 @@ async function injectChainbaseStakingTokens(
     return { ...result, tokens, chainbaseStaking: cb };
   } catch {
     // The sheet drops a line missing from a complete scan.
-    if (!heldContracts.some((contract) => CHAINBASE_CONTRACTS.has(contract.toLowerCase()))) return result;
+    if (!heldContracts.some(isChainbaseContract)) return result;
     return { ...result, errors: [...result.errors, "[DEGRADED] Chainbase staking balance unavailable"], degraded: true };
   }
 }
@@ -1207,7 +1207,7 @@ async function defaultScanRunner(
     cache,
     sharedPriceCache: pricingCache,
     customTokens: input.customTokens,
-    heldContracts: input.heldContracts.filter((contract) => !CHAINBASE_CONTRACTS.has(contract.toLowerCase())),
+    heldContracts: input.heldContracts.filter((contract) => !isChainbaseContract(contract)),
     strictTokens: input.strictTokens,
     forceRefresh: input.forceRefresh,
     fxRate,

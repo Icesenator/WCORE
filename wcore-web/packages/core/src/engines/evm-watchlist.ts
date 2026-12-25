@@ -47,6 +47,8 @@ export async function findHeldWatchlistTokens(args: ReadArgs): Promise<Discovere
   return held;
 }
 
+export const heldUnreadError = (count: number): string => `[DEGRADED] held token balance unavailable: ${count} contracts left unread`;
+
 /**
  * The tokens the caller already shows and that no search found again: it drops a line missing from a complete reading.
  * One read at zero is gone; one whose balance or name gives no answer leaves the reading incomplete.
@@ -67,6 +69,6 @@ export async function findStillHeldTokens(args: ReadArgs & {
   }));
   const tokens = (await mapWithConcurrencyLimit(held, 8, ({ contract }) => args.metadata(contract))).flatMap(({ token }) => token ?? []);
   missing += held.length - tokens.length;
-  if (missing > 0) args.errors.push(`[DEGRADED] held token balance unavailable: ${missing} contracts left unread`);
+  if (missing > 0) args.errors.push(heldUnreadError(missing));
   return tokens;
 }

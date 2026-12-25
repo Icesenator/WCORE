@@ -187,14 +187,14 @@ const TWO_READS = [{ to: TOKEN, data: "0x01" }, { to: TOKEN, data: "0x02" }];
 
 test("a price read on the chain needs two nodes that say the same", async () => {
   const read = async (values: Array<number | null>) => {
-    const asked: string[] = [];
+    const asked: string[] = [], clock = now(); // one clock for all nodes: a second passing between two of them is a disagreement
     const rpc = {
       async call(endpoint: string, method: string) {
         if (method === "eth_blockNumber") return "0x64";
         asked.push(endpoint);
         const value = values[nodeIndex(endpoint)];
         if (value == null) throw new Error("HTTP 503");
-        return grouped([value, value, now()]);
+        return grouped([value, value, clock]);
       },
     };
     const rows = await onchainReader("base", nodes(values.length), rpc as never).batch(TWO_READS);
@@ -210,6 +210,7 @@ test("a price read on the chain needs two nodes that say the same", async () => 
 test("both nodes read a pool at the same block, one that each of them has", async () => {
   const read = async (heads: Array<number | null>) => {
     let headReads = 0;
+    const clock = now();
     const rpc = {
       async call(endpoint: string, method: string, params: unknown[]) {
         const head = heads[nodeIndex(endpoint)];
@@ -218,7 +219,7 @@ test("both nodes read a pool at the same block, one that each of them has", asyn
         // A pool that moves with every block, as busy ones do.
         const at = params[1] === "latest" ? head : Number(params[1]);
         if (at > head) throw new Error("header not found");
-        return grouped([at, at, now() - (1_003 - at)]);
+        return grouped([at, at, clock - (1_003 - at)]);
       },
     };
     const reader = onchainReader("base", nodes(heads.length), rpc as never);

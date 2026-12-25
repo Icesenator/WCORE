@@ -49,7 +49,7 @@ import { answeredLive, getRecentLogRange, headAnswersLive, readNativeBalance, ca
 import { sharedPriceCache, defaultSources, priceNative, priceToken, priceCacheKey, onchainReader } from "./evm-pricing.js";
 import { getWatchlistForChain } from "../tokens/watchlist.js";
 import { WRONG_KNOWN_CONTRACTS } from "../tokens/registry.js";
-import { findHeldWatchlistTokens, findStillHeldTokens } from "./evm-watchlist.js";
+import { findHeldWatchlistTokens, findStillHeldTokens, heldUnreadError } from "./evm-watchlist.js";
 import { mapWithConcurrencyLimit } from "../concurrency.js";
 import { cacheKey, isAtlasBalanceChain } from "@wcore/shared";
 import type { RequestedTokenStatus } from "./types.js";
@@ -428,8 +428,12 @@ export async function getEvmWalletAssets(
       ...(seenContracts.get(addr)?.nonFungible ? { nonFungible: true as const } : {}),
     });
   }
+  /** Same outcome for each contract the caller already shows and that the usual reading asks for. */
+  const heldStatus = new Map<string, RequestedTokenStatus>();
   const recordRequested = (contract: string, balance: number, reliable: boolean, reason: string) => {
-    const entry = requestedStatus.get(contract.toLowerCase());
+    for (const status of [requestedStatus, heldStatus]) recordOutcome(status.get(contract.toLowerCase()), balance, reliable, reason);
+  };
+  const recordOutcome = (entry: RequestedTokenStatus | undefined, balance: number, reliable: boolean, reason: string) => {
     // A positive read is final: a second variant of the same contract never downgrades it.
     if (!entry || entry.status === "held") return;
     if (balance > 0) {
@@ -535,6 +539,14 @@ export async function getEvmWalletAssets(
         };
       }
     } catch { /* balance cache miss or error — proceed with full scan */ }
+  }
+
+  if (!strictTokenSet) {
+    const shown = new Set((opts.heldContracts ?? []).map((contract) => contract.trim().toLowerCase()));
+    for (const { contract } of filteredTokens) {
+      const addr = contract.toLowerCase();
+      if (shown.has(addr) && !requestedStatus.has(addr)) heldStatus.set(addr, { contract: addr, status: "unknown", reason: "not_read" });
+    }
   }
 
   // Phase 1: Batch all balanceOf calls via Multicall3 (1 RPC instead of N).
@@ -663,6 +675,9 @@ export async function getEvmWalletAssets(
       if (item) withBalances.push(item);
     }
   }
+
+  const unreadHeld = [...heldStatus.values()].filter(({ status }) => status === "unknown").length;
+  if (unreadHeld > 0) errors.push(heldUnreadError(unreadHeld));
 
   const balancesMs = Date.now() - balancesStart;
 

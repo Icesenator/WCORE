@@ -1174,3 +1174,17 @@ test("Solana: names are asked with the scan's signal, for held tokens, and a min
   await getSvmWalletAssets(OWNER, "solana", options);
   assert.equal(asked.length, 4);
 });
+
+test("Solana: only the holdings the caller names keep a price a small pool gave", async () => {
+  const read = async (lists: { customTokens?: string[]; ownedContracts?: string[] }) => {
+    const rpc = mockRpc({ getBalance: () => ({ value: 0 }), getTokenAccountsByOwner: heldAccounts });
+    const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
+    const sources = { defillama: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: none, dexscreener: { ...none, getTokenPriceUsd: async () => ({ priceUsd: 9_000, source: "dex", depthUsd: 60 }) } } as never;
+    const { tokens } = await getSvmWalletAssets(OWNER, "solana", { rpc: rpc as never, sources, fxRate: 1, priceCache: new MemoryPricingCache(), ...lists });
+    return tokens[0]?.valueEur;
+  };
+  assert.equal(await read({}), null);
+  assert.equal(await read({ customTokens: [HELD_MINT] }), 45_000, "no list of holdings: a requested token is one");
+  assert.equal(await read({ customTokens: [HELD_MINT], ownedContracts: [] }), null);
+  assert.equal(await read({ ownedContracts: [HELD_MINT] }), 45_000);
+});

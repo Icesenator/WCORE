@@ -13,7 +13,7 @@ const TOKEN = "0x1111111111111111111111111111111111111111";
 function scanHarness(batches: {
   onLlama: () => Promise<Map<string, number>>;
   onGt: () => Promise<Map<string, number>>;
-}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void; onDex?: () => Promise<unknown>; onNativePrice?: () => void } = {}) {
+}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[]; ownedContracts?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void; onDex?: () => Promise<unknown>; onNativePrice?: () => void } = {}) {
   const discovery = {
     async discoverTokensForWallet() {
       return [{ contract: TOKEN, symbol: "TKN", name: "Token", decimals: 18 }];
@@ -51,6 +51,7 @@ function scanHarness(batches: {
     sharedPriceCache: priceCache,
     fxRate: 1,
     ...(over.customTokens ? { customTokens: over.customTokens } : {}),
+    ...(over.ownedContracts ? { ownedContracts: over.ownedContracts } : {}),
     ...(over.signal ? { signal: over.signal } : {}),
     ...(over.cache ? { cache: over.cache as never } : {}),
   };
@@ -133,7 +134,7 @@ test("a GeckoTerminal bulk price diverging from DefiLlama by more than 3x is dro
 
 test("a token sent by anyone gets no value its pool could not pay, in both scans", async () => {
   // The wallet holds one token, priced by GeckoTerminal alone: the depth of its pools is unknown.
-  const read = async (price: number, over: { batch?: boolean; customTokens?: string[] }) => {
+  const read = async (price: number, over: { batch?: boolean; customTokens?: string[]; ownedContracts?: string[] }) => {
     const priceCache = new MemoryPricingCache();
     priceCache.setMarker(gtConfirmMarkerKey("base", TOKEN), "GT_OK");
     const result = await scanHarness({ onLlama: async () => new Map(), onGt: async () => new Map([[TOKEN, price]]) }, priceCache, over);
@@ -147,6 +148,8 @@ test("a token sent by anyone gets no value its pool could not pay, in both scans
     assert.deepEqual(await read(90_000, { batch }), [null, null, null, 0], `batch ${batch}`);
     assert.deepEqual(await read(90_000, { batch, customTokens: [TOKEN] }), [90_000, 90_000, "gt-batch", 90_000], "asked for by its owner");
   }
+  assert.deepEqual(await read(90_000, { customTokens: [TOKEN], ownedContracts: [] }), [null, null, null, 0], "asked for, but not among the holdings the caller names");
+  assert.deepEqual(await read(90_000, { ownedContracts: [TOKEN.toUpperCase().replace("0X", "0x")] }), [90_000, 90_000, "gt-batch", 90_000], "a named holding");
 });
 
 test("no token is priced once the caller has left, and nothing half priced is kept", async () => {

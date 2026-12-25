@@ -118,6 +118,8 @@ export async function getEvmWalletAssets(
     customTokens?: string[];
     /** Contracts the caller already shows: each is read again, or the scan says it is incomplete. */
     heldContracts?: string[];
+    /** See DispatchOptions.ownedContracts. */
+    ownedContracts?: string[];
     strictTokens?: boolean;
     intraScanCache?: IntraScanCache;
     forceRefresh?: boolean;
@@ -732,9 +734,10 @@ export async function getEvmWalletAssets(
   applyBulkPrices(llamaBatch, "llama-batch");
   applyBulkPrices(await confirmGtBatchPrices(gtNetwork, gtBatch, llamaBatch, priceCache), "gt-batch");
 
+  const ownedContracts = new Set((opts.ownedContracts ?? opts.customTokens ?? []).map((contract) => contract.trim().toLowerCase()));
   const PRICE_CONCURRENCY = 10;
   tokens.push(...await mapWithConcurrencyLimit(withBalances, PRICE_CONCURRENCY, async ({ known, balance, stale }) => ({
-    ...await priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase()), requestedStatus.has(known.contract.toLowerCase())),
+    ...await priceToken(chain, known, balance, fxRate, sources, priceCache, cache, errors, opts.intraScanCache, opts.forceRefresh && !livePrefetchedPriceContracts.has(known.contract.toLowerCase()), ownedContracts.has(known.contract.toLowerCase())),
     ...stale,
     ...(known.nonFungible ? { nonFungible: true } : {}),
   })));

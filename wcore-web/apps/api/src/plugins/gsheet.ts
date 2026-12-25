@@ -133,9 +133,10 @@ export interface GsheetScanInput {
    */
   heldContracts: string[];
   /**
-   * Contracts the owner filed as real holdings. Like customTokens, they keep a price that comes from a
-   * small pool; heldContracts does not, since anything sent to the wallet is shown there. No other effect.
-   * Absent when the sheet could not read them: then no token loses its price for that reason.
+   * Contracts the owner filed as real holdings: they keep a price that comes from a small pool. The sheet
+   * also puts the tokens it already shows in customTokens and heldContracts, and anyone can send one: they
+   * give no such right. Absent when the sheet could not read them: then customTokens keep their price, and
+   * the price repair takes none away. No other effect.
    */
   filedContracts?: string[];
 }
@@ -663,7 +664,7 @@ async function repairMissingGsheetScanPrices(
   if (repairIds.length === 0) return result;
 
   const { holdingValue } = await import("@wcore/core");
-  const owned = input.filedContracts && new Set([...input.customTokens, ...input.filedContracts].map((contract) => contract.toLowerCase()));
+  const owned = input.filedContracts && new Set(input.filedContracts.map((contract) => contract.toLowerCase()));
   const priceResult = await batcher({ chain: input.chain, tokens: repairIds, forceRefresh: input.forceRefresh === true });
   const repairedSymbols = new Set<string>();
   const repairedTokens = tokens.map((token) => {
@@ -1208,6 +1209,7 @@ async function defaultScanRunner(
     sharedPriceCache: pricingCache,
     customTokens: input.customTokens,
     heldContracts: input.heldContracts.filter((contract) => !isChainbaseContract(contract)),
+    ownedContracts: input.filedContracts,
     strictTokens: input.strictTokens,
     forceRefresh: input.forceRefresh,
     fxRate,

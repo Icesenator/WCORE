@@ -172,7 +172,8 @@ export async function priceToken(
     chain,
     isStable: vetted && getStablecoinType(known.symbol) !== null,
     peg: getStablecoinType(known.symbol) ?? "USD",
-    vouched: requested,
+    // A DeFi position is read from its protocol: nobody can send one.
+    vouched: requested || (vetted && known.pricingContract != null),
     listed: vetted || isListedToken(chain.key, pricingContract),
   };
   const pricing = { token, fxRate, cache, sources, allowCoinGeckoTokenFallback: vetted };

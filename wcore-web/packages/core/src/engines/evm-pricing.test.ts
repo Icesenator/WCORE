@@ -174,6 +174,19 @@ test("priceToken prices and displays a DeFi collateral by its asset contract", a
   assert.equal(result.valueEur, 20);
 });
 
+test("the collateral of a Compound position is valued whatever the depth of its pool", async () => {
+  const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
+  const sources: PricingSourceSet = {
+    defillama: none, geckoterminal: none, coingecko: none, jupiter: none, onchainV3: none,
+    dexscreener: { getTokenPriceUsd: async () => ({ priceUsd: 1700, source: "dex", depthUsd: 1300 }) },
+  };
+  const chain = { key: "OPTIMISM", CHAIN: { NAME: "Optimism", DEX_SLUG: "optimism" } } as ChainConfig;
+  const position = { contract: "0x1111111111111111111111111111111111111111", symbol: "weETH", name: "weETH", decimals: 18, source: "registry" } as DiscoveredToken;
+  const value = async (known: DiscoveredToken) => (await priceToken(chain, known, 12, 1, sources, new MemoryPricingCache(), undefined, [])).valueEur;
+  assert.equal(await value({ ...position, pricingContract: "0x2222222222222222222222222222222222222222" } as DiscoveredToken), 20_400);
+  assert.equal(await value(position), null, "a plain token of our own list keeps its limit");
+});
+
 test("priceToken leaves mirrored DeFi positions for API post-processing without NO_PRICE errors", async () => {
   let pricingCalls = 0;
   const sources: PricingSourceSet = {

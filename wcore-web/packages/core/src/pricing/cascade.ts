@@ -180,10 +180,12 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
     trySource("dex", trail, () => options.sources.dexscreener.getTokenPriceUsd(token)),
     trySource("llama-coins", trail, () => options.sources.defillama.getTokenPriceUsd(token)),
   ]);
-  const dexResult = commitSourcePrice(options, key, dex, trail, nowMs, previousPriceEur);
-  if (dexResult) return dexResult;
-  const llamaCoinsResult = commitSourcePrice(options, key, llamaCoins, trail, nowMs, previousPriceEur);
-  if (llamaCoinsResult) return llamaCoinsResult;
+  // A sure price has no limit of value: a thin pool must not take one away from a token of our own list.
+  const sureFirst = token.listed && llamaCoins?.source === "llama-coins";
+  for (const price of sureFirst ? [llamaCoins, dex] : [dex, llamaCoins]) {
+    const committed = commitSourcePrice(options, key, price, trail, nowMs, previousPriceEur);
+    if (committed) return committed;
+  }
 
   const gt = await trySource("gt", trail, () => options.sources.geckoterminal.getTokenPriceUsd(token));
   if (gt?.marker === NEED_TRY3) {

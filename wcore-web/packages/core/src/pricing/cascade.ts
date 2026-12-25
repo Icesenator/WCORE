@@ -84,10 +84,12 @@ export async function priceTokenCascade(options: PriceTokenCascadeOptions): Prom
 
   // Intra-scan cache: deduplicate price lookups across concurrent workers
   if (options.intraScanCache) {
-    const cached = options.intraScanCache.get(key);
+    // The limit of value depends on how the token is held, not only on its contract.
+    const heldKey = `${key}|${options.token.vouched ? "vouched" : options.token.listed ? "listed" : ""}`;
+    const cached = options.intraScanCache.get(heldKey);
     if (cached) return cached;
     const promise = priceTokenCascadeInner(options);
-    options.intraScanCache.set(key, promise);
+    options.intraScanCache.set(heldKey, promise);
     return promise;
   }
 

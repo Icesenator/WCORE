@@ -1006,6 +1006,18 @@ test("a token of our own list keeps the sure price of DefiLlama rather than that
   assert.deepEqual(await read("llama-coins", {}), ["dex", null], "unchanged for a token found in a wallet");
 });
 
+test("within one scan, the limit of a token is not that of the same contract held another way", async () => {
+  const sources = sourceSet({});
+  let asked = 0;
+  sources.dexscreener.getTokenPriceUsd = async () => { asked++; return { priceUsd: 1700, source: "dex", depthUsd: 60 }; };
+  const intraScanCache = new Map<string, Promise<PricingResult>>();
+  const cache = new MemoryPricingCache();
+  const read = async (over: Partial<PricingToken>) =>
+    holdingValue(12, await priceTokenCascade({ token: token({ symbol: "TEST", ...over }), fxRate: 1, cache, sources, intraScanCache, skipCache: true })).valueEur;
+  assert.deepEqual(await Promise.all([read({}), read({ vouched: true }), read({ listed: true }), read({ vouched: true })]), [null, 20_400, null, 20_400]);
+  assert.equal(asked, 3, "the same holding is still asked once");
+});
+
 test("a token that GeckoTerminal reports as untraded is not priced from its own pool", async () => {
   const asked: string[] = [];
   const read = async (reason: string) => {

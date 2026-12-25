@@ -292,5 +292,11 @@ test("the tokens left out of the list make one line in the log, not one each", a
   const result = [row(1, "AAA", "Alpha"), row(2, "", "Empty"), row(3, "UNKNOWN", "x"), row(4, "claim now", "Reward"), row(5, "claim more", "Reward")];
   const { tokens } = await discoverTokensFromExplorer(HOLDER, "GNOSIS", answer({ status: "1", message: "OK", result }));
   assert.deepEqual(tokens.map((token) => token.symbol), ["AAA"]);
-  assert.deepEqual(lines, ["[Blockscout] GNOSIS: HTTP 200, 5 listed, 4 left out"]);
+  assert.deepEqual(lines.splice(0), ["[Blockscout] GNOSIS: HTTP 200, 5 listed, 4 left out"]);
+  const down = (async () => { throw new Error("socket closed"); }) as typeof fetch;
+  for (const [reply, line] of [[answer("x", 500), "HTTP 500"], [answer({ status: "0", message: "NOTOK" }), "HTTP 200, unreadable"], [answer("<html>"), "HTTP 200, unreadable"], [down, "no answer"]] as const) {
+    resetBlockscoutExplorerStateForTests();
+    await discoverTokensFromExplorer(HOLDER, "GNOSIS", reply);
+    assert.deepEqual(lines.splice(0), [`[Blockscout] GNOSIS: ${line}`]);
+  }
 });

@@ -138,6 +138,7 @@ export async function discoverTokensFromExplorer(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const stop = () => controller.abort();
+  let outcome = "no answer";
   if (signal?.aborted) stop();
   signal?.addEventListener("abort", stop, { once: true });
 
@@ -145,12 +146,13 @@ export async function discoverTokensFromExplorer(
     const query = `module=account&action=tokenlist&address=${address.toLowerCase()}`;
     const url = hostedHost ? `https://${hostedHost}/api?${query}` : `${BLOCKSCOUT_PRO_URL}?${query}&chain_id=${chainId}&apikey=${apiKey}`;
     const res = await fetchImpl(url, { headers: { accept: "application/json" }, signal: controller.signal });
+    outcome = `HTTP ${res.status}`;
     if (!res.ok) {
-      console.log(`[Blockscout] ${normalizedChain}: HTTP ${res.status}`);
       if (shouldCooldown(res.status)) startCooldown(normalizedChain);
       errors.push(`explorer HTTP ${res.status} for ${normalizedChain}`);
       return { tokens: [], errors };
     }
+    outcome += ", unreadable";
     const data = (await readBoundedJson(res, MAX_ANSWER_BYTES)) as {
       status?: string;
       message?: string;
@@ -215,7 +217,7 @@ export async function discoverTokensFromExplorer(
       }
     }
 
-    console.log(`[Blockscout] ${normalizedChain}: HTTP ${res.status}, ${result.length} listed, ${leftOut} left out`);
+    outcome = `HTTP ${res.status}, ${result.length} listed, ${leftOut} left out`;
     if (usable > maxTokenlist) errors.push(`explorer tokenlist too large for ${normalizedChain}: ${usable}`);
     return { tokens, errors };
   } catch (error) {
@@ -224,6 +226,7 @@ export async function discoverTokensFromExplorer(
     errors.push(`explorer error ${normalizedChain}: ${error instanceof Error ? error.message : String(error)}`);
     return { tokens: [], errors };
   } finally {
+    console.log(`[Blockscout] ${normalizedChain}: ${outcome}`);
     clearTimeout(timeout);
     signal?.removeEventListener("abort", stop);
   }

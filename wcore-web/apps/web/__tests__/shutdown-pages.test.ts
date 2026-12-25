@@ -37,7 +37,7 @@ test("titre : sans date de retrait publiee, ne promet pas un retrait jusqu'a l'a
 test("titre apres les dates : retrait passe, puis reseau arrete", () => {
   assert.equal(shutdownTitle(chain(), "en", Date.parse("2027-01-06T00:00:00Z")), "Cyber shutdown on January 11, 2027: the withdrawal deadline has passed");
   const after = Date.parse("2027-02-01T00:00:00Z");
-  assert.equal(shutdownTitle(chain(), "en", after), "Cyber has shut down: how to recover funds");
+  assert.equal(shutdownTitle(chain(), "en", after), "Cyber has shut down: what is announced for recovering funds");
   assert.equal(shutdownTitle(chain({ recoveryAfterShutdown: "NOT_AVAILABLE" }), "en", after), "Cyber has shut down: what to know");
   assert.equal(shutdownTitle(chain({ status: "RETIRED", recoveryAfterShutdown: "UNKNOWN" }), "fr", NOW), "Cyber a fermé : ce qu'il faut savoir");
 });
@@ -78,4 +78,17 @@ test("fermeture annoncee sans date : page et titre sans date ; un changement de 
   assert.equal(shutdownTitle(abstract, "fr", NOW), "Fermeture d'Abstract : date finale pas encore annoncée");
   assert.equal(shutdownDescription(abstract, "en"), "Abstract. Final shutdown date not yet announced. Sources and what to check.");
   assert.match(walletLine(abstract, [{ chainId: 2741 }], "en", NOW), /^WCORE reads token balances on Abstract/);
+});
+
+test("titre : une recuperation seulement annoncee n'est pas presentee comme ouverte", () => {
+  const c = chain({ status: "RETIRED", recoveryAfterShutdown: "PLANNED" });
+  assert.equal(shutdownTitle(c, "en", NOW), "Cyber has shut down: what is announced for recovering funds");
+  assert.equal(shutdownTitle(c, "fr", NOW), "Cyber a fermé : ce qui est annoncé pour récupérer ses fonds");
+  assert.equal(shutdownTitle(chain({ status: "RETIRED", recoveryAfterShutdown: "AVAILABLE" }), "en", NOW), "Cyber has shut down: how to recover funds");
+});
+
+test("titre : retrait jusqu'a l'arret, il faut partir bien avant (un retrait peut prendre des jours)", () => {
+  const c = chain({ name: "Boba Network", deadlines: [d("WITHDRAW_LAST", "2027-02-21T00:00:00Z", true), d("NETWORK_SHUTDOWN", "2027-02-21T00:00:00Z", true)] });
+  assert.equal(shutdownTitle(c, "en", NOW), "Boba Network shutdown: how to withdraw well before February 21, 2027");
+  assert.equal(shutdownTitle(c, "fr", NOW), "Fermeture de Boba Network : comment retirer bien avant le 21 février 2027");
 });

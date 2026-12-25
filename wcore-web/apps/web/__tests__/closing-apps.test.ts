@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { readFileSync } from "node:fs";
-import { CLOSING_APPS, visibleClosingApps } from "../lib/closing-apps";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ClosingApps } from "../app/sentinel/ClosingApps";
+import { CLOSING_APPS, closingDateLabel, visibleClosingApps } from "../lib/closing-apps";
 import { safeHttpsUrl } from "../lib/admin-sentinel";
 
 const at = (iso: string) => Date.parse(iso);
@@ -29,9 +32,24 @@ describe("applications qui ferment", () => {
     for (const x of CLOSING_APPS) {
       assert.ok(Number.isFinite(at(x.closesAt)), x.id);
       assert.ok(safeHttpsUrl(x.source.url), x.id);
-      for (const t of [x.before, x.after]) assert.ok(t.fr.length > 20 && t.en.length > 20, x.id);
+      for (const t of [x.before, x.after, ...(x.later ? [x.later.text] : [])]) assert.ok(t.fr.length > 20 && t.en.length > 20, x.id);
       assert.ok(at(x.verifiedAt) < at(x.closesAt), x.id);
     }
+  });
+  test("Velocity : le texte suit les étapes annoncées, et rappelle la réclamation DFX des anciens de Drift", () => {
+    const velocity = (iso: string) => visibleClosingApps(at(iso)).find((x) => x.id === "velocity")!.text.fr;
+    assert.match(velocity("2027-01-07T12:00:00Z"), /entre le 1er et le 7 janvier 2027/);
+    assert.match(velocity("2027-01-08T00:00:00Z"), /auraient dû être renvoyés/);
+    for (const day of ["2026-12-30T00:00:00Z", "2027-01-02T00:00:00Z", "2027-01-20T00:00:00Z"]) assert.match(velocity(day), /DFX/);
+  });
+  test("une date sans heure est une limite, jamais « vers le »", () => {
+    const [moola, velocity] = visibleClosingApps(at("2026-12-25T12:00:00Z"));
+    assert.equal(closingDateLabel(moola!, "fr"), "avant le 2026-12-27 (heure non annoncée)");
+    assert.equal(closingDateLabel(moola!, "en"), "before 2026-12-27 (time not announced)");
+    assert.equal(closingDateLabel(velocity!, "fr"), "2026-12-31 00:00 UTC");
+  });
+  test("rien dans la page préparée d'avance : le compte à rebours y serait figé", () => {
+    assert.equal(renderToStaticMarkup(createElement(ClosingApps, { lang: "fr", now: at("2026-12-25T12:00:00Z") })), "");
   });
   test("la page Sentinel affiche la section", () => {
     const src = readFileSync(new URL("../app/sentinel/SentinelClient.tsx", import.meta.url), "utf8");

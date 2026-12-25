@@ -87,7 +87,7 @@ export async function discoverTokensForWallet(
   const tokens = await getKnownTokensForChain(chainKey);
   const seen = new Set(tokens.map((token) => token.contract.toLowerCase()));
   // The engines never count these: reading their name would only call the scan incomplete when they have none.
-  const nativeAliases = getChain(chainKey.toUpperCase())?.FLAGS?.EXCLUDE_CONTRACTS;
+  const nativeAliases = getChain(normalizeTokenChainKey(chainKey))?.FLAGS?.EXCLUDE_CONTRACTS;
   if (Array.isArray(nativeAliases)) for (const alias of nativeAliases) seen.add(String(alias).toLowerCase());
   let explorerHadErrors = false;
 

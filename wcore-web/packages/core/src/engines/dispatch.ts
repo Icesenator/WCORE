@@ -23,6 +23,8 @@ export interface DispatchOptions {
   sharedPriceCache?: PricingCache;
   logBlockRange?: number;
   customTokens?: string[];
+  /** EVM only, see getEvmWalletAssets. */
+  heldContracts?: string[];
   strictTokens?: boolean;
   deepScan?: boolean;
   intraScanCache?: IntraScanCache;

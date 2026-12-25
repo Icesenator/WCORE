@@ -107,7 +107,7 @@ test("DefiLlama contract source accepts confidence at 0.6", async () => {
 
   const result = await source.getTokenPriceUsd(token());
 
-  assert.deepEqual(result, { priceUsd: 10, source: "llama-coins" });
+  assert.deepEqual(result, { priceUsd: 10, source: "llama-pool" });
 });
 
 test("DexScreener picks highest liquidity pair and infers quote token price", async () => {
@@ -828,4 +828,23 @@ test("RealT: a stale registry is still served during an outage (no failure pause
   const source = new RealTPriceSource(cache, down.impl);
   for (let i = 0; i < 3; i++) assert.equal((await source.getTokenPriceUsd(realtToken(RT_A, "REALTOKEN-A", "RealToken A")))?.priceUsd, 40);
   assert.equal(down.calls.registry, 1);
+});
+
+test("DefiLlama says which of its prices are fully sure, one by one and in bulk", async () => {
+  const at = (confidence?: number) => new DefiLlamaPriceSource((async (url: string) => {
+    const keys = decodeURIComponent(String(url).split("/current/")[1]!).split(",");
+    return new Response(JSON.stringify({ coins: Object.fromEntries(keys.map((key) => [key, { price: 2, confidence }])) }));
+  }) as unknown as typeof fetch);
+  const contract = `0x${"a1".repeat(20)}`;
+  const token = { key: contract, contract, chain: { key: "BASE", CHAIN: { LLAMA_CHAIN_SLUG: "base" } } } as never;
+  const read = async (confidence?: number) => {
+    const one = await at(confidence).getTokenPriceUsd(token) as { source: string } | null;
+    return [one?.source ?? null, (await at(confidence).batchTokenPrices("base", [contract])).get(contract) ?? null];
+  };
+  assert.deepEqual(await read(0.99), ["llama-coins", 2]);
+  assert.deepEqual(await read(), ["llama-coins", 2]);
+  // Left out of the bulk answer: the token is then priced on its own, exchanges first.
+  assert.deepEqual(await read(0.94), ["llama-pool", null]);
+  assert.deepEqual(await read(0.5), [null, null]);
+  assert.deepEqual(await at(0.94).getTokenPriceUsd(token, "coingecko:x"), { priceUsd: 2, source: "llama-map" }, "an identity we mapped ourselves");
 });

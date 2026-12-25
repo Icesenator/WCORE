@@ -1,6 +1,10 @@
 import type { DefiLlamaSource, PricingToken, SourcePriceLike } from "../types.js";
 import { isPositiveFinite, normalizePriceKey } from "../types.js";
 
+/** Listed coins come with at least this confidence. Below it, DefiLlama works the price out from pools. */
+const SURE_CONFIDENCE = 0.99;
+const isSure = (confidence: number | undefined): boolean => confidence == null || confidence >= SURE_CONFIDENCE;
+
 export class DefiLlamaPriceSource implements DefiLlamaSource {
   constructor(private readonly fetchImpl: typeof fetch = fetch) {}
 
@@ -15,16 +19,16 @@ export class DefiLlamaPriceSource implements DefiLlamaSource {
     if (!slug || !/^0x[0-9a-f]{40}$/.test(contract)) return null;
     const key = `${String(slug).toLowerCase()}:${contract}`;
     const price = await this.fetchCoinsKey(key);
-    return price == null ? null : { priceUsd: price, source: "llama-coins" };
+    return price && { priceUsd: price.usd, source: price.sure ? "llama-coins" : "llama-pool" };
   }
 
   private async fetchLlamaId(llamaId?: string, source = "llama-map"): Promise<SourcePriceLike> {
     if (!llamaId) return null;
     const price = await this.fetchCoinsKey(String(llamaId));
-    return price == null ? null : { priceUsd: price, source };
+    return price && { priceUsd: price.usd, source };
   }
 
-  private async fetchCoinsKey(key: string): Promise<number | null> {
+  private async fetchCoinsKey(key: string): Promise<{ usd: number; sure: boolean } | null> {
     const url = `https://coins.llama.fi/prices/current/${encodeURIComponent(key)}`;
     const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
@@ -32,7 +36,7 @@ export class DefiLlamaPriceSource implements DefiLlamaSource {
     const rec = json.coins?.[key];
     if (!rec || !isPositiveFinite(rec.price)) return null;
     if (rec.confidence != null && rec.confidence < 0.6) return null;
-    return rec.price;
+    return { usd: rec.price, sure: isSure(rec.confidence) };
   }
 
   async batchTokenPrices(chainSlug: string, contracts: string[]): Promise<Map<string, number>> {
@@ -62,7 +66,8 @@ export class DefiLlamaPriceSource implements DefiLlamaSource {
         for (const k of chunk) {
           const rec = coins[k];
           if (!rec || !isPositiveFinite(rec.price)) continue;
-          if (rec.confidence != null && rec.confidence < 0.6) continue;
+          // The others are priced one by one, exchanges first.
+          if (!isSure(rec.confidence)) continue;
           const contract = keyToContract.get(k);
           if (contract) out.set(contract, rec.price);
         }

@@ -979,6 +979,9 @@ test("a holding cannot be worth more than its pool can support", async () => {
   // Prices that do not come from one pool, and tokens someone vouches for, are not concerned.
   assert.deepEqual(await values(10, 5000, undefined, "llama-coins"), [46_000, 46_000]);
   assert.deepEqual(await values(10, 5000, undefined, "gt", { vouched: true }), [46_000, 46_000]);
+  assert.deepEqual(await values(10, 5000, undefined, "llama-pool"), [null, null]);
+  assert.deepEqual(await values(10, 49, undefined, "llama-pool"), [450.8, 450.8]);
+  assert.deepEqual(await values(10, 5000, undefined, "llama-pool", { vouched: true }), [46_000, 46_000]);
   // The unit price goes with the value: a price without a value would still be read as a price.
   const [live] = await priced(5000, 60);
   assert.deepEqual(holdingValue(10, live!), { priceEur: null, valueEur: null });

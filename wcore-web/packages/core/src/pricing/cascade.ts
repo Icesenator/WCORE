@@ -412,6 +412,7 @@ const UNTRUSTED_STALE_POOL_SOURCES = new Set([
   "onchain-v3-l1",
   "jupiter",
   "zora",
+  "llama-pool",
 ]);
 
 const BULK_PRICE_SOURCES = new Set(["gt-batch", "llama-batch", "dex-batch", "llama-map"]);

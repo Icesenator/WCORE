@@ -7,6 +7,7 @@ export type PriceSource =
   | "llama-native"
   | "llama-map"
   | "llama-coins"
+  | "llama-pool"
   | "dex"
   | "gt"
   | "gt-batch"

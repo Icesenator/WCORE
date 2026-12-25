@@ -8,6 +8,7 @@ import {
   type SentinelAlertView, type SentinelChainView, type SentinelGuideItemView, type SentinelLang, type SentinelSourceView, type SentinelText,
 } from "@/lib/sentinel-view";
 import { safeHttpsUrl } from "@/lib/admin-sentinel";
+import { ClosingApps } from "./ClosingApps";
 import { OfficialChanges } from "./OfficialChanges";
 import { trackPageLanding } from "@/lib/funnel-analytics";
 
@@ -265,6 +266,8 @@ export function SentinelClient() {
           </>
         )}
       </section>
+
+      <ClosingApps lang={lang === "fr" ? "fr" : "en"} now={now} />
 
       <OfficialChanges chains={chains ? [...chains.chains, ...(chains.extraOfficialChanges ?? [])] : chains} lang={lang === "fr" ? "fr" : "en"} now={now} />
 

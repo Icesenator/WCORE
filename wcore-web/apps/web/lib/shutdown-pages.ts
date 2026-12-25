@@ -32,9 +32,11 @@ export function shutdownTitle(chain: SentinelChainView, lang: SentinelLang, now:
   const stop = deadline(chain, "NETWORK_SHUTDOWN");
   const exit = deadline(chain, "BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST");
   if (chain.status === "RETIRED" || (stop && passed(stop, now))) {
-    const recoverable = chain.recoveryAfterShutdown === "AVAILABLE" || chain.recoveryAfterShutdown === "PLANNED";
-    if (en) return `${chain.name} has shut down: ${recoverable ? "how to recover funds" : "what to know"}`;
-    return `${chain.name} a fermé : ${recoverable ? "comment récupérer ses fonds" : "ce qu'il faut savoir"}`;
+    const state = chain.recoveryAfterShutdown;
+    const tail = state === "AVAILABLE" ? (en ? "how to recover funds" : "comment récupérer ses fonds")
+      : state === "PLANNED" ? (en ? "what is announced for recovering funds" : "ce qui est annoncé pour récupérer ses fonds")
+      : (en ? "what to know" : "ce qu'il faut savoir");
+    return en ? `${chain.name} has shut down: ${tail}` : `${chain.name} a fermé : ${tail}`;
   }
   if (!stop) {
     return en ? `${chain.name} is shutting down: final date not yet announced` : `Fermeture ${de(chain.name)} : date finale pas encore annoncée`;
@@ -53,8 +55,10 @@ export function shutdownTitle(chain: SentinelChainView, lang: SentinelLang, now:
     return en ? `${chain.name} shutdown on ${stopDate}: the withdrawal deadline has passed`
       : `Fermeture ${de(chain.name)} le ${stopDate} : la date limite de retrait est passée`;
   }
-  return en ? `${chain.name} shutdown: how to withdraw before ${longDate(exit.at, lang)}`
-    : `Fermeture ${de(chain.name)} : comment retirer avant le ${longDate(exit.at, lang)}`;
+  // Retrait possible jusqu'a l'arret seulement : un retrait peut prendre des jours (7 au moins sur Boba).
+  const early = exit.at === stop.at;
+  return en ? `${chain.name} shutdown: how to withdraw ${early ? "well before" : "before"} ${longDate(exit.at, lang)}`
+    : `Fermeture ${de(chain.name)} : comment retirer ${early ? "bien avant" : "avant"} le ${longDate(exit.at, lang)}`;
 }
 
 export function shutdownDescription(chain: SentinelChainView, lang: SentinelLang): string {

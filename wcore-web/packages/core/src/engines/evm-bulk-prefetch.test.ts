@@ -13,7 +13,7 @@ const TOKEN = "0x1111111111111111111111111111111111111111";
 function scanHarness(batches: {
   onLlama: () => Promise<Map<string, number>>;
   onGt: () => Promise<Map<string, number>>;
-}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void; onNativePrice?: () => void } = {}) {
+}, priceCache: MemoryPricingCache, over: { batch?: boolean; customTokens?: string[]; signal?: AbortSignal; cache?: unknown; onPrice?: () => void; onDex?: () => Promise<unknown>; onNativePrice?: () => void } = {}) {
   const discovery = {
     async discoverTokensForWallet() {
       return [{ contract: TOKEN, symbol: "TKN", name: "Token", decimals: 18 }];
@@ -37,7 +37,7 @@ function scanHarness(batches: {
   const sources = {
     defillama: { ...none, batchTokenPrices: batches.onLlama },
     geckoterminal: { ...none, batchTokenPrices: batches.onGt },
-    dexscreener: none,
+    dexscreener: over.onDex ? { getTokenPriceUsd: over.onDex } : none,
     coingecko: none,
     jupiter: { getTokenPriceUsd: async () => null },
     onchainV3: { getTokenPriceUsd: async () => null },
@@ -235,4 +235,21 @@ test("both nodes read a pool at the same block, one that each of them has", asyn
   assert.equal(await read([1_003, 101, 100]), null, "two nodes stuck on the same old block do not make a price");
   assert.equal(await read([100, 1_003]), null, "no price from an old block");
   assert.equal(await read([1_000]), 997, "a single node reads its own");
+});
+
+test("the market is measured before a holding loses its value for an unknown depth", async () => {
+  for (const batch of [false, true]) {
+    const read = async (price: number, depthUsd?: number) => {
+      const priceCache = new MemoryPricingCache();
+      priceCache.setMarker(gtConfirmMarkerKey("base", TOKEN), "GT_OK");
+      let asked = 0;
+      const onDex = async () => { asked += 1; return depthUsd == null ? null : { priceUsd: price, source: "dex", depthUsd }; };
+      const result = await scanHarness({ onLlama: async () => new Map(), onGt: async () => new Map([[TOKEN, price]]) }, priceCache, { batch, onDex });
+      return [result.tokens[0]?.valueEur, asked];
+    };
+    assert.deepEqual(await read(9_000, 20_000), [9_000, 1], `batch ${batch}: the pool holds enough`);
+    assert.deepEqual(await read(9_000, 60), [null, 1], "it does not");
+    assert.deepEqual(await read(9_000), [null, 1], "nobody knows");
+    assert.deepEqual(await read(400, 20_000), [400, 0], "nothing to measure for a small value");
+  }
 });

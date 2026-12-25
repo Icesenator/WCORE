@@ -143,6 +143,7 @@ export async function priceToken(
   intraScanCache?: IntraScanCache,
   skipCache?: boolean,
   requested?: boolean,
+  largestBalance = balance,
 ): Promise<EvmWalletToken> {
   const pricingContract = known.pricingContract ?? known.contract;
   const pricingMode = known.defi?.pricing?.mode;
@@ -173,15 +174,13 @@ export async function priceToken(
     peg: getStablecoinType(known.symbol) ?? "USD",
     vouched: requested || vetted || isListedToken(chain.key, pricingContract),
   };
-  const priced = await priceTokenCascade({
-    token,
-    fxRate,
-    cache,
-    sources,
-    allowCoinGeckoTokenFallback: vetted,
-    skipCache: skipCache || chain.key === "GNOSIS",
-    intraScanCache,
-  });
+  const pricing = { token, fxRate, cache, sources, allowCoinGeckoTokenFallback: vetted };
+  let priced = await priceTokenCascade({ ...pricing, skipCache: skipCache || chain.key === "GNOSIS", intraScanCache });
+  // A bulk price comes without the depth of its pool: measure it before a holding loses its value for that.
+  if (priced.source === "gt-batch" && priced.priceEur != null && holdingValue(largestBalance, priced).priceEur == null) {
+    const measured = await priceTokenCascade({ ...pricing, skipCache: true });
+    if (measured.priceEur != null) priced = measured;
+  }
   if (priced.reason && priced.reason !== "NO_PRICE") errors.push(`${known.symbol} price: ${priced.reason}`);
   const held = holdingValue(balance, priced);
   return {

@@ -8,6 +8,8 @@ import {
   type SentinelAlertView, type SentinelChainView, type SentinelGuideItemView, type SentinelLang, type SentinelSourceView, type SentinelText,
 } from "@/lib/sentinel-view";
 import { safeHttpsUrl } from "@/lib/admin-sentinel";
+import Link from "next/link";
+import { closingChains, shutdownSlug } from "@/lib/shutdown-pages";
 import { ClosingApps } from "./ClosingApps";
 import { OfficialChanges } from "./OfficialChanges";
 import { trackPageLanding } from "@/lib/funnel-analytics";
@@ -57,7 +59,7 @@ function GuideList({ title, items, ordered, lang }: { title: string; items: Sent
 }
 
 /** Bloc repliable « Comment recuperer mes fonds » ; rien si la chaine n'a pas de guide valide. */
-function RecoveryGuideBlock({ chain, lang, tx }: { chain?: SentinelChainView; lang: SentinelLang; tx: SentinelText }) {
+export function RecoveryGuideBlock({ chain, lang, tx }: { chain?: SentinelChainView; lang: SentinelLang; tx: SentinelText }) {
   const g = recoveryGuideView(chain);
   if (!g) return null;
   return (
@@ -283,7 +285,7 @@ export function SentinelClient() {
                 const d = nextDeadline(c);
                 return (
                   <tr key={c.chainKey} id={`chain-${c.chainKey}`} className="border-t border-border align-top">
-                    <td className="px-3 py-2"><div className="font-medium">{c.name}</div><div className="text-xs text-muted">chain ID {c.chainId}{c.successorChainId ? ` · ${tx.successor(c.successorChainId)}` : ""}</div></td>
+                    <td className="px-3 py-2"><div className="font-medium">{c.name}</div>{closingChains([c]).length > 0 && <Link href={`/shutdown/${shutdownSlug(c.chainKey)}`} className="text-xs underline">{lang === "en" ? "Shutdown dates" : "Dates de fermeture"}</Link>}<div className="text-xs text-muted">chain ID {c.chainId}{c.successorChainId ? ` · ${tx.successor(c.successorChainId)}` : ""}</div></td>
                     <td className="px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${statusClass(c.status)}`}>{chainStatusLabel(c, lang)}</span></td>
                     <td className="px-3 py-2">{d ? <><div>{deadlineLabel(d.kind, lang)}</div><div className="text-xs text-muted">{formatDeadlineAt(d.at, d.approximate, lang)} · {formatDeadlineCountdown(Date.parse(d.at) - now, d.approximate, lang, d.kind)}</div></> : "—"}</td>
                     <td className="px-3 py-2 text-xs"><SourceLinks urls={Array.from(new Map([...c.deadlines.flatMap((x) => x.sources), ...(c.sources ?? [])].map((s) => [s.url, s])).values())} tx={tx} lang={lang} /></td>

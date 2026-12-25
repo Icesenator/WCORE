@@ -26,15 +26,25 @@ const de = (name: string): string => (/^[aeiouyéè]/i.test(name) ? `d'${name}` 
 export function shutdownTitle(chain: SentinelChainView, lang: SentinelLang, now: number): string {
   const en = lang === "en";
   const stop = deadline(chain, "NETWORK_SHUTDOWN")!;
-  const exit = deadline(chain, "BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST") ?? stop;
+  const exit = deadline(chain, "BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST");
   if (chain.status === "RETIRED" || passed(stop, now)) {
     const recoverable = chain.recoveryAfterShutdown === "AVAILABLE" || chain.recoveryAfterShutdown === "PLANNED";
     if (en) return `${chain.name} has shut down: ${recoverable ? "how to recover funds" : "what to know"}`;
     return `${chain.name} a fermé : ${recoverable ? "comment récupérer ses fonds" : "ce qu'il faut savoir"}`;
   }
+  const stopDate = longDate(stop.at, lang);
+  // Sans date de retrait publiee, le titre annonce l'arret : rien ne prouve qu'on peut retirer jusque-la.
+  if (!exit) {
+    const head = en ? `${chain.name} shuts down on ${stopDate}` : `Fermeture ${de(chain.name)} le ${stopDate}`;
+    const unstake = deadline(chain, "UNSTAKE_LAST");
+    if (unstake && !passed(unstake, now)) {
+      return en ? `${head}: unstake by ${longDate(unstake.at, lang)}` : `${head} : sortir du staking avant le ${longDate(unstake.at, lang)}`;
+    }
+    return en ? `${head}: what to do before then` : `${head} : que faire avant`;
+  }
   if (passed(exit, now)) {
-    return en ? `${chain.name} shutdown on ${longDate(stop.at, lang)}: the withdrawal deadline has passed`
-      : `Fermeture ${de(chain.name)} le ${longDate(stop.at, lang)} : la date limite de retrait est passée`;
+    return en ? `${chain.name} shutdown on ${stopDate}: the withdrawal deadline has passed`
+      : `Fermeture ${de(chain.name)} le ${stopDate} : la date limite de retrait est passée`;
   }
   return en ? `${chain.name} shutdown: how to withdraw before ${longDate(exit.at, lang)}`
     : `Fermeture ${de(chain.name)} : comment retirer avant le ${longDate(exit.at, lang)}`;

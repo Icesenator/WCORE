@@ -20,7 +20,7 @@ function useNow(stepMs = 60_000): number {
   return now;
 }
 
-function SourceLinks({ urls, tx, lang }: { urls: { url: string; publisher: string; publisherEn?: string | null; official: boolean }[]; tx: SentinelText; lang: SentinelLang }) {
+export function SourceLinks({ urls, tx, lang }: { urls: { url: string; publisher: string; publisherEn?: string | null; official: boolean }[]; tx: SentinelText; lang: SentinelLang }) {
   // Audit W8: a source that is not https is never turned into a link.
   const safe = urls.filter((s) => safeHttpsUrl(s.url));
   if (!safe.length) return <span className="text-muted">{tx.noSource}</span>;

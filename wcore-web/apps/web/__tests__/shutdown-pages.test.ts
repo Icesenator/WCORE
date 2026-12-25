@@ -24,9 +24,14 @@ test("titre : la date de retrait, pas celle de l'arret", () => {
   assert.equal(shutdownTitle(chain(), "fr", NOW), "Fermeture de Cyber : comment retirer avant le 5 janvier 2027");
 });
 
-test("titre : sans date de retrait propre, la date de l'arret ; l'unstake ne compte pas comme retrait", () => {
-  const c = chain({ name: "Acala", deadlines: [d("UNSTAKE_LAST", "2027-01-12T00:00:00Z"), d("NETWORK_SHUTDOWN", "2027-02-10T00:00:00Z", true)] });
-  assert.equal(shutdownTitle(c, "en", NOW), "Acala shutdown: how to withdraw before February 10, 2027");
+test("titre : sans date de retrait publiee, ne promet pas un retrait jusqu'a l'arret", () => {
+  const stop = d("NETWORK_SHUTDOWN", "2027-02-10T00:00:00Z", true);
+  const c = chain({ name: "Acala", deadlines: [d("UNSTAKE_LAST", "2027-01-12T00:00:00Z", true), stop] });
+  assert.equal(shutdownTitle(c, "en", NOW), "Acala shuts down on February 10, 2027: unstake by January 12, 2027");
+  assert.equal(shutdownTitle(c, "fr", NOW), "Fermeture d'Acala le 10 février 2027 : sortir du staking avant le 12 janvier 2027");
+  assert.equal(shutdownTitle(c, "en", Date.parse("2027-01-20T00:00:00Z")), "Acala shuts down on February 10, 2027: what to do before then");
+  assert.equal(shutdownTitle(chain({ name: "Constellation", deadlines: [stop] }), "en", NOW), "Constellation shuts down on February 10, 2027: what to do before then");
+  assert.equal(shutdownTitle(chain({ name: "Constellation", deadlines: [stop] }), "fr", NOW), "Fermeture de Constellation le 10 février 2027 : que faire avant");
 });
 
 test("titre apres les dates : retrait passe, puis reseau arrete", () => {

@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePreferences } from "@/components/PreferencesProvider";
-import { RecoveryGuideBlock } from "@/app/sentinel/SentinelClient";
+import { RecoveryGuideBlock, SourceLinks } from "@/app/sentinel/SentinelClient";
 import { trackPageLanding } from "@/lib/funnel-analytics";
-import { deadlineLabel, formatDeadlineAt, recoveryGuideView, recoveryNoteFor, sentinelText, sourcePublisherFor, type SentinelChainView } from "@/lib/sentinel-view";
+import { deadlineLabel, formatDeadlineAt, recoveryGuideView, recoveryNoteFor, sentinelText, type SentinelChainView } from "@/lib/sentinel-view";
 import { shutdownTitle, walletLine, type ReadChain } from "@/lib/shutdown-pages";
 
 export function ShutdownView({ chain, read, now }: { chain: SentinelChainView; read: ReadChain[] | null; now: number }) {
@@ -42,12 +42,8 @@ export function ShutdownView({ chain, read, now }: { chain: SentinelChainView; r
         </section>
       )}
       <section>
-        <h2 className="text-lg font-semibold">{fr ? "Sources officielles" : "Official sources"}</h2>
-        <ul className="ml-4 mt-2 list-disc space-y-1">
-          {sources.map((s) => (
-            <li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer nofollow" className="underline">{sourcePublisherFor(s, lang)}</a></li>
-          ))}
-        </ul>
+        <h2 className="text-lg font-semibold">Sources</h2>
+        <p className="mt-2"><SourceLinks urls={sources} tx={sentinelText(lang)} lang={lang} /></p>
         <p className="mt-2 text-sm text-muted">{fr ? "Dernière vérification :" : "Last checked:"} {chain.lastVerifiedAt.slice(0, 10)}</p>
       </section>
       <section>

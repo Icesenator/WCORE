@@ -25,6 +25,8 @@ export interface DispatchOptions {
   customTokens?: string[];
   /** EVM only, see getEvmWalletAssets. */
   heldContracts?: string[];
+  /** Real holdings of the caller: they keep a price that comes from a small pool. Without it, customTokens do. */
+  ownedContracts?: string[];
   strictTokens?: boolean;
   deepScan?: boolean;
   intraScanCache?: IntraScanCache;

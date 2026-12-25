@@ -1247,6 +1247,7 @@ describe("gsheetPlugin", () => {
     assert.deepEqual(await read({ heldContracts: [contract] }), [2, 39021], "the sheet could not tell what is owned: no price is taken away");
     assert.deepEqual(await read({ filedContracts: [upper] }), [2, 39021]);
     assert.deepEqual(await read({ customTokens: [upper] }), [2, 39021]);
+    assert.deepEqual(await read({ customTokens: [upper], filedContracts: [] }), [null, 21], "asked for does not mean owned either");
     assert.deepEqual(await read({ filedContracts: "nope" }), [400, "invalid_filed_contracts"]);
     assert.deepEqual(await read({ filedContracts: Array.from({ length: 301 }, (_, i) => `0x${i}`) }), [400, "too_many_filed_contracts"]);
     await app.close();

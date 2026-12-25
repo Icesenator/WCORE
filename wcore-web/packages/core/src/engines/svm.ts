@@ -180,6 +180,8 @@ export async function getSvmWalletAssets(
     forceRefresh?: boolean;
     /** Mints the caller wants an explicit outcome for (requestedTokens). */
     customTokens?: string[];
+    /** See DispatchOptions.ownedContracts. */
+    ownedContracts?: string[];
     /** Cancels the scan's outbound work; the caller's timeout stopped here before. */
     signal?: AbortSignal;
     /** See DispatchOptions.onChainAnswered. */
@@ -216,6 +218,7 @@ export async function getSvmWalletAssets(
   // Callers send the same custom tokens to every chain: only a base58 mint (any case) is ours.
   const requestedMints = [...new Set((opts.customTokens ?? []).map((mint) => String(mint).trim()))]
     .filter((mint) => /^[1-9a-z]{32,44}$/i.test(mint));
+  const ownedMints = new Set((opts.ownedContracts ?? requestedMints).map((mint) => mint.trim().toLowerCase()));
   const emptyCacheKey = cache && !opts.forceRefresh && requestedMints.length === 0
     ? cacheKey("emptyWalletV2", { chainKey: key.toLowerCase(), address })
     : undefined;
@@ -382,7 +385,7 @@ export async function getSvmWalletAssets(
         const learnedName = !name.trim() || name === ta.mint.slice(0, 8) || name === symbol ? "" : name;
         rememberSvmMeta(ta.mint, { symbol, name: learnedName, decimals, source: "rpc" });
       }
-      pricedTokens[idx] = await priceSvmToken(svmChain, ta.mint, symbol, name, logoUrl, meta, balance, decimals, fxRate, sources, priceCache, errors, opts.intraScanCache, opts.forceRefresh === true, requestedMints.includes(ta.mint));
+      pricedTokens[idx] = await priceSvmToken(svmChain, ta.mint, symbol, name, logoUrl, meta, balance, decimals, fxRate, sources, priceCache, errors, opts.intraScanCache, opts.forceRefresh === true, ownedMints.has(ta.mint.toLowerCase()));
 
       if (cache && rawAmountToBigInt(ta.amount) > 0n) {
         const tokenCacheKey = `token:${key.toLowerCase()}:${ta.mint}:${address}`;

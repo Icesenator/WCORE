@@ -982,9 +982,40 @@ test("a holding cannot be worth more than its pool can support", async () => {
   assert.deepEqual(await values(10, 5000, undefined, "llama-pool"), [null, null]);
   assert.deepEqual(await values(10, 49, undefined, "llama-pool"), [450.8, 450.8]);
   assert.deepEqual(await values(10, 5000, undefined, "llama-pool", { vouched: true }), [46_000, 46_000]);
+  // A token of our own list may have a thin pool: it counts as 1,000 $ at least, but is not without limit.
+  assert.deepEqual(await values(2, 5000, 60, "dex", { listed: true }), [9200, 9200]);
+  assert.deepEqual(await values(3, 5000, 60, "dex", { listed: true }), [null, null]);
+  assert.deepEqual(await values(3, 5000, undefined, "gt", { listed: true }), [null, null]);
+  assert.deepEqual(await values(10, 5000, 20_000, "dex", { listed: true }), [46_000, 46_000]);
+  assert.deepEqual(await values(10, 5000, 60, "dex", { listed: true, vouched: true }), [46_000, 46_000]);
   // The unit price goes with the value: a price without a value would still be read as a price.
   const [live] = await priced(5000, 60);
   assert.deepEqual(holdingValue(10, live!), { priceEur: null, valueEur: null });
+});
+
+test("a token of our own list keeps the sure price of DefiLlama rather than that of a thin pool", async () => {
+  const read = async (source: string, over: Partial<PricingToken>) => {
+    const sources = sourceSet({});
+    sources.dexscreener.getTokenPriceUsd = async () => ({ priceUsd: 1700, source: "dex", depthUsd: 1300 });
+    sources.defillama.getTokenPriceUsd = async () => ({ priceUsd: 1750, source });
+    const result = await priceTokenCascade({ token: token(over), fxRate: 1, cache: new MemoryPricingCache(), sources });
+    return [result.source, holdingValue(12, result).valueEur];
+  };
+  assert.deepEqual(await read("llama-coins", { listed: true }), ["llama-coins", 21_000]);
+  assert.deepEqual(await read("llama-pool", { listed: true }), ["dex", null], "an unsure price settles nothing");
+  assert.deepEqual(await read("llama-coins", {}), ["dex", null], "unchanged for a token found in a wallet");
+});
+
+test("within one scan, the limit of a token is not that of the same contract held another way", async () => {
+  const sources = sourceSet({});
+  let asked = 0;
+  sources.dexscreener.getTokenPriceUsd = async () => { asked++; return { priceUsd: 1700, source: "dex", depthUsd: 60 }; };
+  const intraScanCache = new Map<string, Promise<PricingResult>>();
+  const cache = new MemoryPricingCache();
+  const read = async (over: Partial<PricingToken>) =>
+    holdingValue(12, await priceTokenCascade({ token: token({ symbol: "TEST", ...over }), fxRate: 1, cache, sources, intraScanCache, skipCache: true })).valueEur;
+  assert.deepEqual(await Promise.all([read({}), read({ vouched: true }), read({ listed: true }), read({ vouched: true })]), [null, 20_400, null, 20_400]);
+  assert.equal(asked, 3, "the same holding is still asked once");
 });
 
 test("a token that GeckoTerminal reports as untraded is not priced from its own pool", async () => {

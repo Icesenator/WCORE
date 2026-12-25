@@ -1166,7 +1166,7 @@ async function defaultPriceBatcher(input: GsheetPriceBatchInput, cache?: CacheSt
         key: `${String(chain.key).toLowerCase()}:${token}`,
         chain,
         contract: token,
-        vouched: core.isListedToken(chain.key, token),
+        listed: core.isListedToken(chain.key, token),
       },
       fxRate,
       cache: priceCache,

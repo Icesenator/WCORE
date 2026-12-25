@@ -1253,6 +1253,39 @@ describe("gsheetPlugin", () => {
     await app.close();
   });
 
+  test("price repair applies the limit of our own list with the real price reader", async () => {
+    const core = await import("@wcore/core");
+    const contract = core.TOKEN_REGISTRY.BASE!.find((t) => t.symbol === "LOUDER")!.contract.toLowerCase();
+    const cache = new core.MemoryCacheStore();
+    await new core.RedisPricingCache(cache).setPrice(`base:${contract}`, { priceEur: 2, ts: Date.now(), source: "dex", depthUsd: 60, symbol: "LOUDER" });
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ rates: { EUR: 0.9, USD: 1.1 } }), { status: 200 })) as typeof fetch;
+    const app = Fastify();
+    try {
+      await app.register(gsheetPlugin, {
+        token: "secret", cache,
+        scanRunner: async (input) => ({
+          ok: true, chain: input.chain, chainName: "Base", vm: "EVM", timestamp: "2026-12-25T18:00:00.000Z",
+          native: { symbol: "ETH", balance: 0.01, priceEur: 2100, valueEur: 21 },
+          tokens: [{ symbol: "LOUDER", name: "Louder", contract, balance: 19500, decimals: 18, priceEur: null, valueEur: null }],
+          totalValueEur: 21, errors: [], degraded: false, fxRate: 0.9, scanMs: 1,
+        }),
+      });
+      const read = async (filedContracts: string[]) => {
+        const res = await app.inject({
+          method: "POST", url: "/api/gsheet/scan", headers: { "x-gsheet-token": "secret" },
+          payload: { address: "0x17d518736ee9341dcdc0a2498e013d33cfcdd080", chain: "base", heldContracts: [contract], filedContracts },
+        });
+        return JSON.parse(res.body).tokens[0]?.priceEur;
+      };
+      assert.equal(await read([contract]), 2, "filed by the owner");
+      assert.equal(await read([]), null, "on our own list only");
+    } finally {
+      globalThis.fetch = previousFetch;
+      await app.close();
+    }
+  });
+
   test("price repair keeps the stale label and observation time of a cache-stale price", async () => {
     const staleTs = Date.parse("2026-06-26T15:00:00.000Z");
     const app = Fastify();

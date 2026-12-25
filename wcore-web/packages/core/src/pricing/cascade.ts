@@ -21,6 +21,8 @@ const MAX_STALE_FALLBACK_MS = 6 * 60 * 60 * 1000;
 // margin. A depth nobody measured counts as the least the sources ask of a pool.
 const MAX_VALUE_PER_DEPTH = 10;
 const MIN_POOL_DEPTH_USD = 50;
+// Our own list holds real tokens with thin pools, and others nobody trades, whose pool anyone could set.
+const MIN_LISTED_DEPTH_USD = 1_000;
 let _setPriceLogged = false;
 const _symbolOnlyLogged = new Set<string>();
 
@@ -74,7 +76,7 @@ export function holdingValue(balance: number, priced: { priceEur: number | null;
 
 function maxValue({ token, fxRate }: PriceTokenCascadeOptions, source: string | undefined, depthUsd: number | undefined): { maxValueEur?: number } {
   if (token.vouched || (source && !isUntrustedStalePoolSource(source))) return {};
-  return { maxValueEur: MAX_VALUE_PER_DEPTH * Math.max(depthUsd ?? 0, MIN_POOL_DEPTH_USD) * fxRate };
+  return { maxValueEur: MAX_VALUE_PER_DEPTH * Math.max(depthUsd ?? 0, token.listed ? MIN_LISTED_DEPTH_USD : MIN_POOL_DEPTH_USD) * fxRate };
 }
 
 export async function priceTokenCascade(options: PriceTokenCascadeOptions): Promise<PricingResult> {
@@ -82,10 +84,12 @@ export async function priceTokenCascade(options: PriceTokenCascadeOptions): Prom
 
   // Intra-scan cache: deduplicate price lookups across concurrent workers
   if (options.intraScanCache) {
-    const cached = options.intraScanCache.get(key);
+    // The limit of value depends on how the token is held, not only on its contract.
+    const heldKey = `${key}|${options.token.vouched ? "vouched" : options.token.listed ? "listed" : ""}`;
+    const cached = options.intraScanCache.get(heldKey);
     if (cached) return cached;
     const promise = priceTokenCascadeInner(options);
-    options.intraScanCache.set(key, promise);
+    options.intraScanCache.set(heldKey, promise);
     return promise;
   }
 
@@ -178,10 +182,12 @@ async function priceTokenCascadeInner(options: PriceTokenCascadeOptions): Promis
     trySource("dex", trail, () => options.sources.dexscreener.getTokenPriceUsd(token)),
     trySource("llama-coins", trail, () => options.sources.defillama.getTokenPriceUsd(token)),
   ]);
-  const dexResult = commitSourcePrice(options, key, dex, trail, nowMs, previousPriceEur);
-  if (dexResult) return dexResult;
-  const llamaCoinsResult = commitSourcePrice(options, key, llamaCoins, trail, nowMs, previousPriceEur);
-  if (llamaCoinsResult) return llamaCoinsResult;
+  // A sure price has no limit of value: a thin pool must not take one away from a token of our own list.
+  const sureFirst = token.listed && llamaCoins?.source === "llama-coins";
+  for (const price of sureFirst ? [llamaCoins, dex] : [dex, llamaCoins]) {
+    const committed = commitSourcePrice(options, key, price, trail, nowMs, previousPriceEur);
+    if (committed) return committed;
+  }
 
   const gt = await trySource("gt", trail, () => options.sources.geckoterminal.getTokenPriceUsd(token));
   if (gt?.marker === NEED_TRY3) {

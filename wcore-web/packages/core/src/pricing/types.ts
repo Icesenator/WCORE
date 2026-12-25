@@ -31,8 +31,10 @@ export interface PricingToken {
   peg?: "USD" | "EUR" | string;
   stablePeg?: "USD" | "EUR" | string;
   isNative?: boolean;
-  /** On our own list, or asked for by the caller: nobody else put this token in front of us. */
+  /** Asked for by the caller: nobody else put this token in front of us. */
   vouched?: boolean;
+  /** On our own list: a pool price is worth more there, but not without limit. */
+  listed?: boolean;
 }
 
 export interface SourcePrice {

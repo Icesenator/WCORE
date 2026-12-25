@@ -305,3 +305,18 @@ test("a full waiting list is asked whole at every scan, and still leaves room fo
   const found = await scan(batch("b2", 500));
   assert.equal(found.length, 100, "none of them was pushed out by the crowds");
 });
+
+// 2026-12-25 : sur les réseaux ZK Stack, le contrat système de l'ETH annonce chaque frais comme un transfert de jeton. Il
+// n'a pas de fiche : le lire à chaque passage rendait la lecture incomplète.
+test("a contract that carries the native coin is never read as a token", async () => {
+  const NATIVE = "0x000000000000000000000000000000000000800a", OTHER = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+  for (const chain of ["ZKSYNC_ERA", "ABSTRACT", "LENS", "ZKLINKNOVA"]) {
+    const asked: string[] = [], errors: string[] = [];
+    await discoverTokensForWallet("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", chain, {
+      errors,
+      logDiscovery: async () => ({ contracts: [NATIVE, OTHER], errors: [] }),
+      metadata: async (contract) => { asked.push(contract); return { token: null, errors: contract === NATIVE ? ["name unavailable"] : [] }; },
+    });
+    assert.deepEqual([asked, errors], [[OTHER], []], chain);
+  }
+});

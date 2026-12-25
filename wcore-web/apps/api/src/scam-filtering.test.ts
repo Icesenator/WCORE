@@ -52,7 +52,7 @@ describe("buildChainScan token coverage", () => {
   test("a chain without an explorer says that older tokens may be missing, without being degraded", () => {
     const { tokenCoverage, degraded } = buildChainScan("SONIC", empty as any);
     assert.deepEqual([tokenCoverage, degraded], ["recent", false]);
-    assert.equal("tokenCoverage" in buildChainScan("BASE", empty as any), false);
+    assert.equal("tokenCoverage" in buildChainScan("ETHEREUM", empty as any), false);
   });
 });
 

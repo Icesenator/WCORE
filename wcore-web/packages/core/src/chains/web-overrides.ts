@@ -43,7 +43,8 @@
  *
  * EXCLUDE_CONTRACTS (2026-12-23) = contrat système qui rend le solde de la monnaie elle-même (balanceOf = eth_getBalance,
  * vérifié sur des adresses actives de chaque chaîne) et l'annonce comme un jeton : elle était comptée deux fois. Pas une
- * règle commune : sur Boba, l'adresse 0xdeaddead…0000 porte un autre jeton.
+ * règle commune : sur Boba, l'adresse 0xdeaddead…0000 porte un autre jeton. Réseaux ZK Stack (2026-12-25) : 0x…800a annonce
+ * chaque frais comme un transfert ; relevé sur les quatre réseaux ci-dessous qui le portent.
  *
  * REST_URLS (2026-12-23) = trois nœuds d'opérateurs différents par chaîne Cosmos, relevés dans cosmos/chain-registry
  * et vérifiés (bon chain_id, tête à moins de 15 s, mêmes soldes). rest.cosmos.directory relaie vers d'autres nœuds et
@@ -68,6 +69,8 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   ZORA: { FLAGS: { EXCLUDE_CONTRACTS: ["0xdeaddeaddeaddeaddeaddeaddeaddeaddead0000"] } },
   MEZO: { FLAGS: { EXCLUDE_CONTRACTS: ["0x7b7c000000000000000000000000000000000000"] } },
   PEAQ: { FLAGS: { EXCLUDE_CONTRACTS: ["0x0000000000000000000000000000000000000809"] } },
+  ABSTRACT: { FLAGS: { EXCLUDE_CONTRACTS: ["0x000000000000000000000000000000000000800a"] } },
+  LENS: { FLAGS: { EXCLUDE_CONTRACTS: ["0x000000000000000000000000000000000000800a"] } },
   XRPLEVM: { FLAGS: { EXCLUDE_CONTRACTS: ["0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"] } },
   // Ses deux nœuds servaient BitYuan, qui répond aussi 2999 : ses soldes passaient pour de l'ETH. Chainlist range
   // BitYuan sous ce numéro : ne jamais importer ses nœuds pour Aevo.
@@ -215,7 +218,8 @@ export const WEB_CHAIN_OVERRIDES: Readonly<Record<string, {
   } },
   ZETACHAIN: { CHAIN: { LLAMA_CHAIN_SLUG: "zeta" } },
   ZKFAIR: { CHAIN: { NATIVE_SYMBOL: "USDC", NATIVE_NAME: "USD Coin", NATIVE_LLAMA_ID: "coingecko:usd-coin", NATIVE_GECKO_ID: "usd-coin" } }, // les frais s'y paient en USDC
-  ZKLINKNOVA: { RPC: { MAX_LOG_RANGE: 1000 }, CHAIN: { LLAMA_CHAIN_SLUG: "zklink" } },
+  ZKLINKNOVA: { RPC: { MAX_LOG_RANGE: 1000 }, CHAIN: { LLAMA_CHAIN_SLUG: "zklink" }, FLAGS: { EXCLUDE_CONTRACTS: ["0x000000000000000000000000000000000000800a"] } },
+  ZKSYNC_ERA: { FLAGS: { EXCLUDE_CONTRACTS: ["0x000000000000000000000000000000000000800a"] } },
 };
 
 /**

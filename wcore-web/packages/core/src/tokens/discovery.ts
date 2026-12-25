@@ -1,3 +1,4 @@
+import { getChain } from "../chains/index.js";
 import { TOKEN_REGISTRY, WRONG_KNOWN_CONTRACTS, normalizeTokenChainKey } from "./registry.js";
 import type { DiscoveredToken, TokenDiscovery } from "./types.js";
 import type { TransferLogDiscoveryResult } from "./log-discovery.js";
@@ -85,6 +86,9 @@ export async function discoverTokensForWallet(
 
   const tokens = await getKnownTokensForChain(chainKey);
   const seen = new Set(tokens.map((token) => token.contract.toLowerCase()));
+  // The engines never count these: reading their name would only call the scan incomplete when they have none.
+  const nativeAliases = getChain(chainKey.toUpperCase())?.FLAGS?.EXCLUDE_CONTRACTS;
+  if (Array.isArray(nativeAliases)) for (const alias of nativeAliases) seen.add(String(alias).toLowerCase());
   let explorerHadErrors = false;
 
   // Un explorateur auquel on ne se fie pas seul complète la recherche dans les blocs : les deux partent ensemble.

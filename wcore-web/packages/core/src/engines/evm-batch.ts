@@ -714,6 +714,11 @@ export async function getEvmWalletsAssets(
   }
 
   const requestedContracts = new Set((opts.customTokens ?? []).map((contract) => contract.trim().toLowerCase()));
+  const largestBalances = new Map<string, number>();
+  for (const { token, balance } of [...walletBalances.values()].flat()) {
+    const variant = tokenVariantKey(token);
+    largestBalances.set(variant, Math.max(largestBalances.get(variant) ?? 0, balance));
+  }
   const PRICE_CONCURRENCY = 10;
   await mapWithConcurrencyLimit(tokensToPriceArray, PRICE_CONCURRENCY, async (token) => {
     const pricingContract = token.pricingContract ?? token.contract;
@@ -729,6 +734,7 @@ export async function getEvmWalletsAssets(
       opts.intraScanCache,
       (opts.forceRefresh && !livePrefetchedPriceContracts.has(pricingContract.toLowerCase())) || chain.key === "GNOSIS",
       requestedContracts.has(token.contract.toLowerCase()),
+      largestBalances.get(tokenVariantKey(token)),
     ));
   });
 

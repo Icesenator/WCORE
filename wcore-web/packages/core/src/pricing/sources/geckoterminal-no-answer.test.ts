@@ -8,7 +8,7 @@ async function warnings(run: () => Promise<unknown>): Promise<string[]> {
   console.warn = (line: unknown) => { lines.push(String(line)); };
   try {
     await run();
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => setTimeout(resolve, 900));
   } finally {
     console.warn = warn;
   }
@@ -42,4 +42,28 @@ test("an unknown token is an answer and logs nothing", async () => {
   const gt = source(async () => new Response("", { status: 404 }));
   const lines = await warnings(() => gt.batchTokenPrices("base", contracts(1)));
   assert.deepEqual(lines, []);
+});
+
+test("an answer whose body cannot be read is counted, and the error still reaches the caller", async () => {
+  const gt = source(async () => new Response("<html>busy</html>", { status: 200 }));
+  let prices: Map<string, number> | undefined;
+  const lines = await warnings(async () => { prices = await gt.batchTokenPrices("base", contracts(1)); });
+  assert.deepEqual(lines, ['[gecko] no answer: {"body":1}']);
+  assert.equal(prices?.size, 0);
+});
+
+test("a valid answer logs nothing", async () => {
+  const gt = source(async () => Response.json({ data: { attributes: { token_prices: {} } } }));
+  const lines = await warnings(() => gt.batchTokenPrices("base", contracts(1)));
+  assert.deepEqual(lines, []);
+});
+
+test("every instance adds to the same line, and the count starts again after it", async () => {
+  const busy = async () => new Response("", { status: 429 });
+  const lines = await warnings(async () => {
+    await source(busy).batchTokenPrices("base", contracts(1));
+    await source(busy).batchTokenPrices("base", contracts(1));
+  });
+  assert.deepEqual(lines, ['[gecko] no answer: {"429":2}']);
+  assert.deepEqual(await warnings(() => source(busy).batchTokenPrices("base", contracts(1))), ['[gecko] no answer: {"429":1}']);
 });

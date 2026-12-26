@@ -44,6 +44,8 @@ class GtThrottle {
 
 const sharedGtThrottle = new GtThrottle(DEFAULT_MAX_CALLS, DEFAULT_WINDOW_MS);
 
+const NO_ANSWER_REPORT_DELAY_MS = 5_000;
+
 // Two GeckoTerminal prices for the same token further apart than this ratio disagree.
 const GT_MAX_DIVERGENCE = 3;
 
@@ -88,13 +90,28 @@ type PoolsPrice = { price: number | null; traded: boolean };
 
 export class GeckoTerminalPriceSource implements TokenPriceSource {
   private readonly throttle: GtThrottle;
+  private readonly fetchImpl: typeof fetch;
+  private readonly reportDelayMs: number;
+  private unanswered: Record<string, number> = {};
   private static lastCallMs = 0;
 
   constructor(
     private readonly cache?: PricingCache,
-    private readonly fetchImpl: typeof fetch = fetch,
-    opts?: { maxCallsPerWindow?: number; windowMs?: number },
+    fetchImpl: typeof fetch = fetch,
+    opts?: { maxCallsPerWindow?: number; windowMs?: number; reportDelayMs?: number },
   ) {
+    this.reportDelayMs = opts?.reportDelayMs ?? NO_ANSWER_REPORT_DELAY_MS;
+    this.fetchImpl = async (input, init) => {
+      try {
+        const res = await fetchImpl(input, init);
+        // 404 is an answer: GeckoTerminal does not know this token.
+        if (!res.ok && res.status !== 404) this.countNoAnswer(String(res.status));
+        return res;
+      } catch (error) {
+        this.countNoAnswer("network");
+        throw error;
+      }
+    };
     // Per-instance throttle only when test/caller overrides limits; otherwise
     // share the process-wide gate so concurrent scans don't multiply budget.
     this.throttle = opts
@@ -103,7 +120,20 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   }
 
   private checkThrottle(): boolean {
-    return this.throttle.tryAcquire();
+    const allowed = this.throttle.tryAcquire();
+    if (!allowed) this.countNoAnswer("local-limit");
+    return allowed;
+  }
+
+  /** A token GeckoTerminal alone prices stays without a price when it does not answer, and nothing else says so. */
+  private countNoAnswer(cause: string): void {
+    if (Object.keys(this.unanswered).length === 0) {
+      setTimeout(() => {
+        console.warn(`[gecko] no answer: ${JSON.stringify(this.unanswered)}`);
+        this.unanswered = {};
+      }, this.reportDelayMs).unref?.();
+    }
+    this.unanswered[cause] = (this.unanswered[cause] ?? 0) + 1;
   }
 
   /** Spread calls to avoid burst 429s from concurrent scans. */

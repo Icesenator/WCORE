@@ -273,7 +273,7 @@ export async function getEvmWalletAssets(
   const discoveryStart = Date.now();
   const { chunkSize, maxBlocks } = resolveLogPagination(key);
   let logCoverage: LogCoverage | undefined;
-  let logSearch = "log search: not run, contracts: 0";
+  let logSearch = "log search: not completed, contracts: 0";
   let skippedBlocks = 0;
   const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number; failed?: boolean }> = (async () => {
     let discoveredTokens: DiscoveredToken[];
@@ -299,7 +299,6 @@ export async function getEvmWalletAssets(
         cacheKey: discoveryKey,
         retry: cache ? { cache, key: `${discoveryKey}:retry` } : undefined,
         logDiscovery: async () => {
-          logSearch = "log search: failed, contracts: 0";
           const logs = await discoverTokensByTransferLogs({
             address: normalizedAddress,
             endpoints: await getLogScanEndpoints(key, effectiveEndpoints, logRange.toBlock, { rpc, signal: opts.signal }),
@@ -313,7 +312,8 @@ export async function getEvmWalletAssets(
             signal: opts.signal,
           });
           logCoverage = logs.coverage;
-          logSearch = `log search: ${logs.errors.length ? "partial" : "complete"}, contracts: ${logs.contracts.length}`;
+          // Without a head block only the latest one is searched, with no coverage and no error: not complete.
+          logSearch = `log search: ${logs.coverage?.complete && !logs.errors.length ? "complete" : "partial"}, contracts: ${logs.contracts.length}`;
           return logs;
         },
         explorerDiscovery: () => discoverTokensFromExplorer(normalizedAddress, key, undefined, cache, opts.signal),

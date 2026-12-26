@@ -44,6 +44,22 @@ class GtThrottle {
 
 const sharedGtThrottle = new GtThrottle(DEFAULT_MAX_CALLS, DEFAULT_WINDOW_MS);
 
+const NO_ANSWER_REPORT_DELAY_MS = 5_000;
+
+// One tally for the process: every scan builds its own source.
+let unanswered: Record<string, number> = {};
+
+/** A token GeckoTerminal alone prices stays without a price when it does not answer, and nothing else says so. */
+function countNoAnswer(cause: string, reportDelayMs: number): void {
+  if (Object.keys(unanswered).length === 0) {
+    setTimeout(() => {
+      console.warn(`[gecko] no answer: ${JSON.stringify(unanswered)}`);
+      unanswered = {};
+    }, reportDelayMs).unref?.();
+  }
+  unanswered[cause] = (unanswered[cause] ?? 0) + 1;
+}
+
 // Two GeckoTerminal prices for the same token further apart than this ratio disagree.
 const GT_MAX_DIVERGENCE = 3;
 
@@ -88,22 +104,52 @@ type PoolsPrice = { price: number | null; traded: boolean };
 
 export class GeckoTerminalPriceSource implements TokenPriceSource {
   private readonly throttle: GtThrottle;
+  private readonly fetchImpl: typeof fetch;
+  private readonly reportDelayMs: number;
   private static lastCallMs = 0;
 
   constructor(
     private readonly cache?: PricingCache,
-    private readonly fetchImpl: typeof fetch = fetch,
-    opts?: { maxCallsPerWindow?: number; windowMs?: number },
+    fetchImpl: typeof fetch = fetch,
+    opts?: { maxCallsPerWindow?: number; windowMs?: number; reportDelayMs?: number },
   ) {
+    this.reportDelayMs = opts?.reportDelayMs ?? NO_ANSWER_REPORT_DELAY_MS;
+    this.fetchImpl = async (input, init) => {
+      try {
+        const res = await fetchImpl(input, init);
+        // 404 is an answer: GeckoTerminal does not know this token.
+        if (!res.ok && res.status !== 404) this.countNoAnswer(String(res.status));
+        return res;
+      } catch (error) {
+        this.countNoAnswer("network");
+        throw error;
+      }
+    };
     // Per-instance throttle only when test/caller overrides limits; otherwise
     // share the process-wide gate so concurrent scans don't multiply budget.
-    this.throttle = opts
+    this.throttle = opts?.maxCallsPerWindow != null || opts?.windowMs != null
       ? new GtThrottle(opts.maxCallsPerWindow ?? DEFAULT_MAX_CALLS, opts.windowMs ?? DEFAULT_WINDOW_MS)
       : sharedGtThrottle;
   }
 
   private checkThrottle(): boolean {
-    return this.throttle.tryAcquire();
+    const allowed = this.throttle.tryAcquire();
+    if (!allowed) this.countNoAnswer("local-limit");
+    return allowed;
+  }
+
+  private countNoAnswer(cause: string): void {
+    countNoAnswer(cause, this.reportDelayMs);
+  }
+
+  /** A body that fails or is not JSON is no answer either; the error goes on to the caller. */
+  private async readJson(res: Response): Promise<unknown> {
+    try {
+      return await res.json();
+    } catch (error) {
+      this.countNoAnswer("body");
+      throw error;
+    }
   }
 
   /** Spread calls to avoid burst 429s from concurrent scans. */
@@ -128,7 +174,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       try {
         const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
         if (!res.ok) continue;
-        const json = (await res.json()) as { data?: { attributes?: { token_prices?: Record<string, string | number | null> } } };
+        const json = (await this.readJson(res)) as { data?: { attributes?: { token_prices?: Record<string, string | number | null> } } };
         const tokenPrices = json.data?.attributes?.token_prices;
         if (!tokenPrices) continue;
         for (const [address, raw] of Object.entries(tokenPrices)) {
@@ -229,7 +275,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     await GeckoTerminalPriceSource.paceCall();
     const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) return undefined;
-    const json = (await res.json()) as { data?: { attributes?: { token_prices?: Record<string, string | number | null> } } };
+    const json = (await this.readJson(res)) as { data?: { attributes?: { token_prices?: Record<string, string | number | null> } } };
     const price = Number(json.data?.attributes?.token_prices?.[contract]);
     return isPositiveFinite(price) ? price : null;
   }
@@ -242,7 +288,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
     if (res.status === 404) return { priceUsd: null, source: "gt" };
     if (!res.ok) return null;
-    const json = (await res.json()) as {
+    const json = (await this.readJson(res)) as {
       data?: { attributes?: { price_usd?: string | number | null; token_price_usd?: string | number | null; symbol?: string; name?: string; volume_usd?: { h24?: string | number | null }; total_reserve_in_usd?: string | number | null } };
     };
     const attr = json.data?.attributes;
@@ -261,7 +307,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     await GeckoTerminalPriceSource.paceCall();
     const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
     if (!res.ok) return null;
-    const json = (await res.json()) as {
+    const json = (await this.readJson(res)) as {
       data?: Array<{
         attributes?: {
           base_token_price_usd?: string | number | null;

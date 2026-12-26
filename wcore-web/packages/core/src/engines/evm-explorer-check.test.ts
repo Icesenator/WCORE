@@ -7,7 +7,7 @@ import { resetBlockscoutExplorerStateForTests } from "../tokens/explorer-discove
 const OWNER = "0x17d518736ee9341dcdc0a2498e013d33cfcdd080";
 
 /** One scan of ETHEREUM through the real discovery: only the explorer answer and the chain are simulated. */
-async function scanEthereum(explorer: () => Response, balance: bigint, requested: string[] = [], refused?: string) {
+async function scanEthereum(explorer: () => Response, balance: bigint, requested: string[] = [], refused?: string, getLogs?: () => Promise<unknown[]>, headKnown = true) {
   const word = "0x" + balance.toString(16).padStart(64, "0");
   const none = { getTokenPriceUsd: async () => null, getNativePriceUsd: async () => null };
   const saved = { fetch: globalThis.fetch, log: console.log, key: process.env.BLOCKSCOUT_API_KEY };
@@ -25,13 +25,14 @@ async function scanEthereum(explorer: () => Response, balance: bigint, requested
       dispatcher: {
         async run<T>(_e: ReadonlyArray<string>, call: (endpoint: string, opts: unknown) => Promise<T>) {
           try {
-            return { consensus: true, value: await call("https://rpc.example", {}), votes: 1, total: 1, attempts: [] };
+            const value = await call("https://rpc.example", {});
+            return { consensus: true, value, votes: 1, total: 1, attempts: headKnown ? [{ endpoint: "https://rpc.example", ok: true, value }] : [] };
           } catch (error) {
             return { consensus: false, value: null, votes: 0, total: 1, attempts: [{ endpoint: "https://rpc.example", ok: false, error: String(error) }] };
           }
         },
       } as never,
-      rpc: { blockNumber: async () => 40_000_000, getBalance: async () => 0n, call: async () => "0x", ethCall: async (_endpoint: string, contract: string) => {
+      rpc: { chainId: async () => 1, blockNumber: async () => 40_000_000, getBalance: async () => 0n, call: async (_endpoint: string, method: string) => (method === "eth_getLogs" && getLogs ? getLogs() : "0x"), ethCall: async (_endpoint: string, contract: string) => {
         if (contract.toLowerCase() === refused) throw new Error("execution reverted");
         return word;
       } } as never,
@@ -48,16 +49,23 @@ async function scanEthereum(explorer: () => Response, balance: bigint, requested
   }
 }
 
-const explorerCheck = async (explorer: () => Response, balance: bigint) => (await scanEthereum(explorer, balance)).lines;
+const answered = async () => [];
+const refusedLogs = async () => { throw new Error("method not available"); };
+const explorerCheck = async (explorer: () => Response, balance: bigint, getLogs: () => Promise<unknown[]> = answered, headKnown = true) =>
+  (await scanEthereum(explorer, balance, [], undefined, getLogs, headKnown)).lines;
 
 // Blockscout answers "No tokens found" for an empty wallet, and nothing told whether it is ever wrong:
 // the balances the scan reads itself on chain are the reference.
 test("an explorer that finds no token is checked against the balances read on chain", async () => {
   const empty = () => new Response(JSON.stringify({ status: "0", message: "No tokens found", result: [] }), { status: 200 });
 
-  assert.deepEqual(await explorerCheck(empty, 0n), ["[explorer-check] ETHEREUM explorer says empty, tokens held: 0"]);
+  // First, before any head block is remembered: without it only the latest block is searched.
+  assert.deepEqual(await explorerCheck(empty, 0n, answered, false), ["[explorer-check] ETHEREUM explorer says empty, tokens held: 0, log search: partial, contracts: 0"]);
+  assert.deepEqual(await explorerCheck(empty, 0n), ["[explorer-check] ETHEREUM explorer says empty, tokens held: 0, log search: complete, contracts: 0"]);
+  // « tokens held: 0 » proves nothing when the blocks could not be searched: the line has to say so.
+  assert.deepEqual(await explorerCheck(empty, 0n, refusedLogs), ["[explorer-check] ETHEREUM explorer says empty, tokens held: 0, log search: partial, contracts: 0"]);
   const [wrong, ...others] = await explorerCheck(empty, 10n ** 18n);
-  assert.match(wrong ?? "", /^\[explorer-check\] ETHEREUM explorer says empty, tokens held: [1-9]\d*$/, "a count only: no wallet, no token");
+  assert.match(wrong ?? "", /^\[explorer-check\] ETHEREUM explorer says empty, tokens held: [1-9]\d*, log search: complete, contracts: 0$/, "a count only: no wallet, no token");
   assert.deepEqual(others, []);
 
   assert.deepEqual(await explorerCheck(() => new Response("", { status: 402 }), 10n ** 18n), [], "a refusal says nothing about the wallet");

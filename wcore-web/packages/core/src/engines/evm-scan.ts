@@ -273,6 +273,7 @@ export async function getEvmWalletAssets(
   const discoveryStart = Date.now();
   const { chunkSize, maxBlocks } = resolveLogPagination(key);
   let logCoverage: LogCoverage | undefined;
+  let logSearch = "log search: not completed, contracts: 0";
   let skippedBlocks = 0;
   const discoveryPromise: Promise<{ discovered: DiscoveredToken[]; discoveryMs: number; usedIncremental: boolean; currentBlock: number; failed?: boolean }> = (async () => {
     let discoveredTokens: DiscoveredToken[];
@@ -311,6 +312,8 @@ export async function getEvmWalletAssets(
             signal: opts.signal,
           });
           logCoverage = logs.coverage;
+          // Without a head block only the latest one is searched, with no coverage and no error: not complete.
+          logSearch = `log search: ${logs.coverage?.complete && !logs.errors.length ? "complete" : "partial"}, contracts: ${logs.contracts.length}`;
           return logs;
         },
         explorerDiscovery: () => discoverTokensFromExplorer(normalizedAddress, key, undefined, cache, opts.signal),
@@ -686,7 +689,7 @@ export async function getEvmWalletAssets(
   // Is « No tokens found » ever wrong? The balances just read on chain are the reference (counts only).
   if (errors.some((error) => error.startsWith("explorer API No tokens found"))) {
     const held = withBalances.filter(({ known, stale }) => !known.balanceSelector && !stale.balanceStale).length;
-    console.log(`[explorer-check] ${key} explorer says empty, tokens held: ${held}`);
+    console.log(`[explorer-check] ${key} explorer says empty, tokens held: ${held}, ${logSearch}`);
   }
 
   // Phase 3: Price tokens (GT bulk pre-fetch + per-token cascade in groups)

@@ -21,6 +21,11 @@ const GT_MIN_POOL_RESERVE_USD = envInt("GT_MIN_POOL_RESERVE_USD", 50);
 // happen to fire calls at the same instant).
 const GT_CALL_DELAY_MS = envInt("GT_CALL_DELAY_MS", 10);
 
+const GT_API = "https://api.geckoterminal.com/api/v2";
+// The same onchain data behind a free CoinGecko Demo key: its allowance is ours alone, unlike the public address.
+const GT_KEYED_API = "https://api.coingecko.com/api/v3/onchain";
+// 10 000 credits a month is about 13 an hour. An hourly cap keeps a restart from spending more than an hour's share.
+const GT_KEYED_CALLS_PER_HOUR = Math.min(envInt("COINGECKO_DEMO_CALLS_PER_HOUR", 13), 13);
 // Process-level shared throttle: every GeckoTerminalPriceSource instance must
 // pass through this single gate. Without this, each engine (EVM/SVM/Cosmos)
 // instantiates its own source and SCAN_CONCURRENCY > 1 multiplies the budget
@@ -43,8 +48,10 @@ class GtThrottle {
 }
 
 const sharedGtThrottle = new GtThrottle(DEFAULT_MAX_CALLS, DEFAULT_WINDOW_MS);
+const sharedKeyedThrottle = new GtThrottle(GT_KEYED_CALLS_PER_HOUR, 3_600_000);
 
 const NO_ANSWER_REPORT_DELAY_MS = 5_000;
+
 
 // One tally for the process: every scan builds its own source.
 let unanswered: Record<string, number> = {};
@@ -54,7 +61,8 @@ const endpoints = new WeakMap<Response, string>();
 
 /** Which endpoint spends the request budget. */
 function endpointOf(url: string): string {
-  return url.includes("/simple/") ? (/,|%2C/i.test(url) ? "batch" : "simple") : url.includes("/pools") ? "pools" : "tokens";
+  const kind = url.includes("/simple/") ? (/,|%2C/i.test(url) ? "batch" : "simple") : url.includes("/pools") ? "pools" : "tokens";
+  return url.startsWith(GT_KEYED_API) ? `${kind}:key` : kind;
 }
 
 /** Count a call once, when its outcome is known: a report may have gone out while it was in flight. */
@@ -124,14 +132,18 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   private readonly throttle: GtThrottle;
   private readonly fetchImpl: typeof fetch;
   private readonly reportDelayMs: number;
+  private readonly demoKey: string;
+  private readonly keyedThrottle: GtThrottle;
   private static lastCallMs = 0;
 
   constructor(
     private readonly cache?: PricingCache,
     fetchImpl: typeof fetch = fetch,
-    opts?: { maxCallsPerWindow?: number; windowMs?: number; reportDelayMs?: number },
+    opts?: { maxCallsPerWindow?: number; windowMs?: number; reportDelayMs?: number; demoKey?: string; demoCallsPerHour?: number },
   ) {
     this.reportDelayMs = opts?.reportDelayMs ?? NO_ANSWER_REPORT_DELAY_MS;
+    this.demoKey = opts?.demoKey ?? process.env.COINGECKO_DEMO_API_KEY?.trim() ?? "";
+    this.keyedThrottle = opts?.demoCallsPerHour != null ? new GtThrottle(opts.demoCallsPerHour, 3_600_000) : sharedKeyedThrottle;
     this.fetchImpl = async (input, init) => {
       const endpoint = endpointOf(String(input));
       try {
@@ -153,6 +165,24 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     this.throttle = opts?.maxCallsPerWindow != null || opts?.windowMs != null
       ? new GtThrottle(opts.maxCallsPerWindow ?? DEFAULT_MAX_CALLS, opts.windowMs ?? DEFAULT_WINDOW_MS)
       : sharedGtThrottle;
+  }
+
+  /**
+   * The key is kept for tokens we vouch for, and travels in a header so that no address or log holds it.
+   * A keyed call that fails, for a spent monthly allowance or anything else, says nothing about the token:
+   * the public address is asked, as without a key. So the hourly cap needs no durable monthly count.
+   */
+  private async ask(path: string, vouched: boolean | undefined): Promise<Response> {
+    const call = (base: string, headers: Record<string, string> = {}) =>
+      this.fetchImpl(`${base}${path}`, { headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(5000) });
+    if (vouched === true && this.demoKey !== "" && this.keyedThrottle.tryAcquire()) {
+      const keyed = await call(GT_KEYED_API, { "x-cg-demo-api-key": this.demoKey }).catch(() => null);
+      // The copy is read first: a body that cannot be read is a failed call like any other.
+      if (keyed?.ok && (await keyed.clone().json().then(() => true, () => false))) return keyed;
+      if (keyed?.ok) await this.readJson(keyed).catch(() => null);
+      else await keyed?.body?.cancel();
+    }
+    return call(GT_API);
   }
 
   private checkThrottle(): boolean {
@@ -225,7 +255,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     let unpriced = skipTry2;
     let refused = false;
     if (!skipTry2) {
-      const try1 = this.checkThrottle() ? await this.tryTokenPrice(net, contract) : undefined;
+      const try1 = this.checkThrottle() ? await this.tryTokenPrice(net, contract, token.vouched) : undefined;
       const try2 = this.checkThrottle() ? await this.tryToken(token, contract) : null;
       // All its pools together hold less than the floor asked of a single one: nobody could trade at this price.
       if (try2?.drained) {
@@ -251,7 +281,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       // the floor says something else, or when there is none, nobody vouches for the price. Unreadable pools leave it.
       let confirmed = true;
       if (try2?.untraded && (agreed || !isPositiveFinite(try1))) {
-        const pools = this.checkThrottle() ? await this.tryPools(net, contract).catch(() => null) : null;
+        const pools = this.checkThrottle() ? await this.tryPools(net, contract, token.vouched).catch(() => null) : null;
         const quote = agreed ? try1 : try2Price;
         const unsupported = pools != null && quote != null && (pools.price == null || !gtPricesAgree(pools.price, quote));
         if (pools?.traded || unsupported) {
@@ -270,7 +300,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
         // $0.0000046 on its only real pool): unconfirmed, only the deepest pool above
         // the liquidity floor may price the token, otherwise it stays unpriced. An untraded
         // pool must also confirm the price of /tokens, or the simple one if /tokens is silent.
-        const pools = this.checkThrottle() ? await this.tryPools(net, contract) : null;
+        const pools = this.checkThrottle() ? await this.tryPools(net, contract, token.vouched) : null;
         const quote = try2 ? try2Price : try1;
         if (isPositiveFinite(pools?.price) && (pools.traded || (quote != null && gtPricesAgree(pools.price, quote)))) {
           return { priceUsd: pools.price, source: "gt", ...identity };
@@ -288,7 +318,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     if (this.checkThrottle()) {
       // No price from GeckoTerminal itself: only a traded pool may give one. The reserve of an untraded pool
       // proves nothing, both of its tokens can be priced by that pool alone (FTW / UCF on Arbitrum One).
-      const try3 = await this.tryPools(net, contract);
+      const try3 = await this.tryPools(net, contract, token.vouched);
       if (isPositiveFinite(try3?.price) && (try3.traded || !unpriced)) return { priceUsd: try3.price, source: "gt" };
     }
     // The marker skips both endpoints for 6 hours: only their refusal sets it, and a skipped reading never extends it.
@@ -296,10 +326,9 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   }
 
   /** undefined: no answer. null: GeckoTerminal answered, without a price for this token. */
-  private async tryTokenPrice(net: string, contract: string): Promise<number | null | undefined> {
-    const url = `https://api.geckoterminal.com/api/v2/simple/networks/${encodeURIComponent(net)}/token_price/${contract}`;
+  private async tryTokenPrice(net: string, contract: string, vouched?: boolean): Promise<number | null | undefined> {
     await GeckoTerminalPriceSource.paceCall();
-    const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
+    const res = await this.ask(`/simple/networks/${encodeURIComponent(net)}/token_price/${contract}`, vouched);
     if (!res.ok) return undefined;
     const json = (await this.readJson(res)) as { data?: { attributes?: { token_prices?: Record<string, string | number | null> } } };
     const price = Number(json.data?.attributes?.token_prices?.[contract]);
@@ -308,10 +337,10 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
 
   /** null: no answer. A 404 is an answer: GeckoTerminal does not know this token or its network. */
   private async tryToken(token: PricingToken, contract: string): Promise<(SourcePrice & { untraded?: boolean; drained?: boolean }) | null> {
+    const vouched = token.vouched;
     const net = gtNetwork(token.chain);
-    const url = `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${contract}`;
     await GeckoTerminalPriceSource.paceCall();
-    const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
+    const res = await this.ask(`/networks/${encodeURIComponent(net)}/tokens/${contract}`, vouched);
     if (res.status === 404) return { priceUsd: null, source: "gt" };
     if (!res.ok) return null;
     const json = (await this.readJson(res)) as {
@@ -328,10 +357,9 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   }
 
   /** null: pools unreadable. */
-  private async tryPools(net: string, contract: string): Promise<PoolsPrice | null> {
-    const url = `https://api.geckoterminal.com/api/v2/networks/${encodeURIComponent(net)}/tokens/${contract}/pools?page=1`;
+  private async tryPools(net: string, contract: string, vouched?: boolean): Promise<PoolsPrice | null> {
     await GeckoTerminalPriceSource.paceCall();
-    const res = await this.fetchImpl(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(5000) });
+    const res = await this.ask(`/networks/${encodeURIComponent(net)}/tokens/${contract}/pools?page=1`, vouched);
     if (!res.ok) return null;
     const json = (await this.readJson(res)) as {
       data?: Array<{

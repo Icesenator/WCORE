@@ -48,13 +48,24 @@ const NO_ANSWER_REPORT_DELAY_MS = 5_000;
 
 // One tally for the process: every scan builds its own source.
 let unanswered: Record<string, number> = {};
+let calls: Record<string, { sent: number; unanswered: number }> = {};
+
+/** Which endpoint spends the request budget. */
+function tallyCall(url: string): { sent: number; unanswered: number } {
+  const kind = url.includes("/simple/") ? (/,|%2C/i.test(url) ? "batch" : "simple") : url.includes("/pools") ? "pools" : "tokens";
+  const tally = (calls[kind] ??= { sent: 0, unanswered: 0 });
+  tally.sent++;
+  return tally;
+}
 
 /** A token GeckoTerminal alone prices stays without a price when it does not answer, and nothing else says so. */
 function countNoAnswer(cause: string, reportDelayMs: number): void {
   if (Object.keys(unanswered).length === 0) {
     setTimeout(() => {
       console.warn(`[gecko] no answer: ${JSON.stringify(unanswered)}`);
+      if (Object.keys(calls).length > 0) console.warn(`[gecko-calls] ${JSON.stringify(calls)}`);
       unanswered = {};
+      calls = {};
     }, reportDelayMs).unref?.();
   }
   unanswered[cause] = (unanswered[cause] ?? 0) + 1;
@@ -115,12 +126,17 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   ) {
     this.reportDelayMs = opts?.reportDelayMs ?? NO_ANSWER_REPORT_DELAY_MS;
     this.fetchImpl = async (input, init) => {
+      const tally = tallyCall(String(input));
       try {
         const res = await fetchImpl(input, init);
         // 404 is an answer: GeckoTerminal does not know this token.
-        if (!res.ok && res.status !== 404) this.countNoAnswer(String(res.status));
+        if (!res.ok && res.status !== 404) {
+          tally.unanswered++;
+          this.countNoAnswer(String(res.status));
+        }
         return res;
       } catch (error) {
+        tally.unanswered++;
         this.countNoAnswer("network");
         throw error;
       }

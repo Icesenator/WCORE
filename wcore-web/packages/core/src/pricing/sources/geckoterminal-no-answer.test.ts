@@ -67,3 +67,19 @@ test("every instance adds to the same line, and the count starts again after it"
   assert.deepEqual(lines, ['[gecko] no answer: {"429":2}']);
   assert.deepEqual(await warnings(() => source(busy).batchTokenPrices("base", contracts(1))), ['[gecko] no answer: {"429":1}']);
 });
+
+test("the report also says which endpoint was asked, and how often it did not answer", async () => {
+  let call = 0;
+  const gt = source(async () => (call++ === 0 ? Response.json({ data: { attributes: { token_prices: {} } } }) : new Response("", { status: 429 })));
+  const lines: string[] = [];
+  const warn = console.warn;
+  console.warn = (line: unknown) => { lines.push(String(line)); };
+  try {
+    await gt.batchTokenPrices("base", contracts(1));
+    await gt.batchTokenPrices("base", contracts(2));
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(lines.filter((line) => line.startsWith("[gecko-calls]")), ['[gecko-calls] {"simple":{"sent":1,"unanswered":0},"batch":{"sent":1,"unanswered":1}}']);
+});

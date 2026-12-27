@@ -119,3 +119,27 @@ test("an answer whose body cannot be read is not counted as answered for its end
   const lines = await callLines(() => gt.batchTokenPrices("base", contracts(1)));
   assert.deepEqual(lines, ['[gecko-calls] {"simple":{"sent":1,"unanswered":1}}']);
 });
+
+test("a body still being read when a report goes out is counted whole in the next one", async () => {
+  let fail: (() => void) | undefined;
+  let call = 0;
+  const gt = source(async () => {
+    if (call++ > 0) return new Response("", { status: 429 });
+    const body = new ReadableStream({ start: (controller) => { fail = () => controller.error(new Error("cut")); } });
+    return new Response(body, { status: 200 });
+  });
+  let slow: Promise<unknown> | undefined;
+  const first = await callLines(async () => {
+    slow = gt.batchTokenPrices("base", contracts(2));
+    await gt.batchTokenPrices("base", contracts(1));
+  });
+  const second = await callLines(async () => { fail?.(); await slow; });
+  assert.deepEqual(first, ['[gecko-calls] {"simple":{"sent":1,"unanswered":1}}']);
+  assert.deepEqual(second, ['[gecko-calls] {"batch":{"sent":1,"unanswered":1}}']);
+});
+
+test("the per-token path counts its token and pool calls under their own endpoint", async () => {
+  const gt = source(async () => new Response("", { status: 429 }));
+  const lines = await callLines(() => gt.getTokenPriceUsd({ chain: "base", contract: contracts(1)[0]!, symbol: "X", decimals: 18 }));
+  assert.deepEqual(lines, ['[gecko-calls] {"simple":{"sent":1,"unanswered":1},"tokens":{"sent":1,"unanswered":1},"pools":{"sent":1,"unanswered":1}}']);
+});

@@ -83,3 +83,39 @@ test("the report also says which endpoint was asked, and how often it did not an
   }
   assert.deepEqual(lines.filter((line) => line.startsWith("[gecko-calls]")), ['[gecko-calls] {"simple":{"sent":1,"unanswered":0},"batch":{"sent":1,"unanswered":1}}']);
 });
+
+async function callLines(run: () => Promise<unknown>): Promise<string[]> {
+  const lines: string[] = [];
+  const warn = console.warn;
+  console.warn = (line: unknown) => { lines.push(String(line)); };
+  try {
+    await run();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+  } finally {
+    console.warn = warn;
+  }
+  return lines.filter((line) => line.startsWith("[gecko-calls]"));
+}
+
+test("a call still in flight when a report goes out is counted whole in the next one", async () => {
+  let release: (() => void) | undefined;
+  let call = 0;
+  const gt = source(async () => {
+    if (call++ === 0) await new Promise<void>((resolve) => { release = resolve; });
+    return new Response("", { status: 429 });
+  });
+  let slow: Promise<unknown> | undefined;
+  const first = await callLines(async () => {
+    slow = gt.batchTokenPrices("base", contracts(2));
+    await gt.batchTokenPrices("base", contracts(1));
+  });
+  const second = await callLines(async () => { release?.(); await slow; });
+  assert.deepEqual(first, ['[gecko-calls] {"simple":{"sent":1,"unanswered":1}}']);
+  assert.deepEqual(second, ['[gecko-calls] {"batch":{"sent":1,"unanswered":1}}']);
+});
+
+test("an answer whose body cannot be read is not counted as answered for its endpoint", async () => {
+  const gt = source(async () => new Response("<html>busy</html>", { status: 200 }));
+  const lines = await callLines(() => gt.batchTokenPrices("base", contracts(1)));
+  assert.deepEqual(lines, ['[gecko-calls] {"simple":{"sent":1,"unanswered":1}}']);
+});

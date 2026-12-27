@@ -49,13 +49,18 @@ const NO_ANSWER_REPORT_DELAY_MS = 5_000;
 // One tally for the process: every scan builds its own source.
 let unanswered: Record<string, number> = {};
 let calls: Record<string, { sent: number; unanswered: number }> = {};
+const endpoints = new WeakMap<Response, string>();
+
+type CallTally = { sent: number; unanswered: number };
 
 /** Which endpoint spends the request budget. */
-function tallyCall(url: string): { sent: number; unanswered: number } {
-  const kind = url.includes("/simple/") ? (/,|%2C/i.test(url) ? "batch" : "simple") : url.includes("/pools") ? "pools" : "tokens";
-  const tally = (calls[kind] ??= { sent: 0, unanswered: 0 });
-  tally.sent++;
-  return tally;
+function endpointOf(url: string): string {
+  return url.includes("/simple/") ? (/,|%2C/i.test(url) ? "batch" : "simple") : url.includes("/pools") ? "pools" : "tokens";
+}
+
+/** Read the tally when the outcome is known: a report may have gone out while the call was in flight. */
+function tallyOf(endpoint: string): CallTally {
+  return (calls[endpoint] ??= { sent: 0, unanswered: 0 });
 }
 
 /** A token GeckoTerminal alone prices stays without a price when it does not answer, and nothing else says so. */
@@ -126,9 +131,12 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   ) {
     this.reportDelayMs = opts?.reportDelayMs ?? NO_ANSWER_REPORT_DELAY_MS;
     this.fetchImpl = async (input, init) => {
-      const tally = tallyCall(String(input));
+      const endpoint = endpointOf(String(input));
       try {
         const res = await fetchImpl(input, init);
+        endpoints.set(res, endpoint);
+        const tally = tallyOf(endpoint);
+        tally.sent++;
         // 404 is an answer: GeckoTerminal does not know this token.
         if (!res.ok && res.status !== 404) {
           tally.unanswered++;
@@ -136,6 +144,8 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
         }
         return res;
       } catch (error) {
+        const tally = tallyOf(endpoint);
+        tally.sent++;
         tally.unanswered++;
         this.countNoAnswer("network");
         throw error;
@@ -163,6 +173,8 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     try {
       return await res.json();
     } catch (error) {
+      const endpoint = endpoints.get(res);
+      if (endpoint) tallyOf(endpoint).unanswered++;
       this.countNoAnswer("body");
       throw error;
     }

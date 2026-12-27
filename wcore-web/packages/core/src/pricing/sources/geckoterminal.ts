@@ -177,7 +177,10 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       this.fetchImpl(`${base}${path}`, { headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(5000) });
     if (vouched === true && this.demoKey !== "" && this.keyedThrottle.tryAcquire()) {
       const keyed = await call(GT_KEYED_API, { "x-cg-demo-api-key": this.demoKey }).catch(() => null);
-      if (keyed?.ok) return keyed;
+      // The copy is read first: a body that cannot be read is a failed call like any other.
+      if (keyed?.ok && (await keyed.clone().json().then(() => true, () => false))) return keyed;
+      if (keyed?.ok) await this.readJson(keyed).catch(() => null);
+      else await keyed?.body?.cancel();
     }
     return call(GT_API);
   }

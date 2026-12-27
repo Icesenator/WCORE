@@ -75,3 +75,31 @@ for (const failure of [401, 404, 429, 500, "network"] as const) {
     assert.deepEqual(markers, []);
   });
 }
+
+const simplePrice = () => Response.json({ data: { attributes: { token_prices: { [`0x${"1".repeat(40)}`]: "2" } } } });
+
+test("a keyed answer that reads well is used and the public address is not asked", async () => {
+  const seen: Seen[] = [];
+  const fetchImpl = (async (input: string, init?: RequestInit) => {
+    seen.push({ url: String(input), key: new Headers(init?.headers).get("x-cg-demo-api-key") });
+    return simplePrice();
+  }) as unknown as typeof fetch;
+  await make(fetchImpl, { demoKey: "fake-key", demoCallsPerHour: 10 }).getTokenPriceUsd(token(true));
+  assert.ok(seen.length > 0);
+  assert.equal(seen.filter((call) => call.key === null).length, 0);
+});
+
+for (const broken of ["not json", "interrupted"] as const) {
+  test(`a keyed answer whose body is ${broken} is asked again on the public address`, async () => {
+    const seen: Seen[] = [];
+    const fetchImpl = (async (input: string, init?: RequestInit) => {
+      const key = new Headers(init?.headers).get("x-cg-demo-api-key");
+      seen.push({ url: String(input), key });
+      if (!key) return new Response("", { status: 429 });
+      const body = broken === "not json" ? "<html>busy</html>" : new ReadableStream({ start: (c) => c.error(new Error("cut")) });
+      return new Response(body, { status: 200 });
+    }) as unknown as typeof fetch;
+    await make(fetchImpl, { demoKey: "fake-key", demoCallsPerHour: 10 }).getTokenPriceUsd(token(true));
+    assert.equal(seen.filter((call) => call.key === null).length, 3);
+  });
+}

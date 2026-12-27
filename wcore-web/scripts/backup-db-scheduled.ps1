@@ -26,9 +26,17 @@ if (-not $env:DATABASE_URL) {
 
 # Run from apps/api where @prisma/client is installed.
 Set-Location "$projectDir\apps\api"
-& node backup-db.cjs
+# The task runs without a window: keep the output, and say so when it fails.
+# The alert text is fixed on purpose, error messages can carry the database host.
+New-Item -ItemType Directory -Force "$projectDir\backups" | Out-Null
+& node backup-db.cjs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$projectDir\backups\backup-last.log"
+$code = $LASTEXITCODE
 
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Backup failed with exit code $LASTEXITCODE"
-    exit $LASTEXITCODE
+if ($code -ne 0) {
+    $ntfy = "D:\ProjetIA\tools\ntfy\send.mjs"
+    if (Test-Path $ntfy) {
+        & node $ntfy --project wcoreRoot --title "WCORE : sauvegarde en echec" --message "La sauvegarde de la base a echoue. Voir le journal local."
+    }
+    Write-Error "Backup failed with exit code $code"
+    exit $code
 }

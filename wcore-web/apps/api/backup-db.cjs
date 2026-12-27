@@ -5,8 +5,9 @@
 const fs = require('fs');
 const path = require('path');
 const { createRequire } = require('module');
-const dbRequire = createRequire(path.join(__dirname, '..', '..', 'packages', 'db', 'package.json'));
-const { PrismaClient } = dbRequire('@prisma/client');
+const { execFileSync } = require('child_process');
+const dbDir = path.join(__dirname, '..', '..', 'packages', 'db');
+const dbRequire = createRequire(path.join(dbDir, 'package.json'));
 
 const BACKUP_MODELS = [
   'user', 'linkedWallet', 'walletScan', 'scanJob', 'cexAccount', 'cexHolding',
@@ -64,6 +65,33 @@ function shouldSkipBackup(outDir, { now = Date.now(), force = false } = {}) {
   return age !== null && age >= 0 && age < FRESH_BACKUP_MAX_AGE_MS;
 }
 
+// git pull updates the schema but not the generated client. A stale client loses the whole
+// backup on a new table, and silently leaves a new column out of it.
+function isClientStale(source, generated) {
+  const flat = (schema) => schema.replace(/\s+/g, ' ').trim();
+  return generated === null || flat(source) !== flat(generated);
+}
+
+function ensureFreshClient({ read, generate }) {
+  if (!isClientStale(...read())) return false;
+  generate();
+  if (isClientStale(...read())) throw new Error('Prisma client still out of date after generate');
+  return true;
+}
+
+// The generated schema sits in .prisma/client, next to the folder of the @prisma scope.
+function readSchemas() {
+  const source = fs.readFileSync(path.join(dbDir, 'prisma', 'schema.prisma'), 'utf8');
+  const clientDir = path.dirname(dbRequire.resolve('@prisma/client/package.json'));
+  const generated = path.join(clientDir, '..', '..', '.prisma', 'client', 'schema.prisma');
+  return [source, fs.existsSync(generated) ? fs.readFileSync(generated, 'utf8') : null];
+}
+
+function generateClient() {
+  console.log('Prisma client out of date, running prisma generate.');
+  execFileSync(process.execPath, [dbRequire.resolve('prisma/build/index.js'), 'generate'], { cwd: dbDir, stdio: 'inherit' });
+}
+
 async function main() {
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) throw new Error('DATABASE_URL not set');
@@ -75,6 +103,8 @@ async function main() {
     return;
   }
 
+  ensureFreshClient({ read: readSchemas, generate: generateClient });
+  const { PrismaClient } = dbRequire('@prisma/client');
   const p = new PrismaClient({ datasourceUrl: dbUrl });
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -107,7 +137,7 @@ async function main() {
   }
 }
 
-module.exports = { BACKUP_MODELS, collectBackup, serializeBackup, latestBackupAgeMs, shouldSkipBackup, FRESH_BACKUP_MAX_AGE_MS };
+module.exports = { isClientStale, ensureFreshClient, readSchemas, BACKUP_MODELS, collectBackup, serializeBackup, latestBackupAgeMs, shouldSkipBackup, FRESH_BACKUP_MAX_AGE_MS };
 
 if (require.main === module) {
   main().catch((error) => {

@@ -92,8 +92,9 @@ test("scheduled wrapper runs the JSON backup directly and propagates failure", (
   const scriptPath = fileURLToPath(new URL("../../../scripts/backup-db-scheduled.ps1", import.meta.url));
   const script = readFileSync(scriptPath, "utf8");
   assert.match(script, /& node backup-db\.cjs/);
-  assert.match(script, /if \(\$LASTEXITCODE -ne 0\)/);
-  assert.match(script, /exit \$LASTEXITCODE/);
+  assert.match(script, /\$code = \$LASTEXITCODE\s+if \(\$code -ne 0\)/);
+  assert.match(script, /exit \$code/);
+  assert.match(script, /send\.mjs/, "a failure is announced");
 });
 
 test("JSON backup fails instead of returning partial data on query failure", async () => {
@@ -107,4 +108,31 @@ test("JSON backup fails instead of returning partial data on query failure", asy
 test("JSON backup fails when a configured Prisma model is missing", async () => {
   const client = Object.fromEntries(BACKUP_MODELS.slice(1).map((name) => [name, { findMany: async () => [] }]));
   await assert.rejects(() => collectBackup(client), /Prisma model unavailable: user/);
+});
+
+// A client generated before a schema change either fails on a new table or, worse,
+// silently leaves a new column out of the backup.
+const { isClientStale, ensureFreshClient } = require("../backup-db.cjs") as {
+  isClientStale: (source: string, generated: string | null) => boolean;
+  ensureFreshClient: (deps: { read: () => [string, string | null]; generate: () => void }) => boolean;
+};
+
+const SCHEMA = "model User {\n  id String @id\n  score Int\n}\n";
+
+test("a client is stale when its schema differs, not when only spacing differs", () => {
+  assert.equal(isClientStale(SCHEMA, "model User {\r\n  id    String @id\r\n\r\n  score Int\r\n}\r\n"), false);
+  assert.equal(isClientStale(SCHEMA, "model User {\n  id String @id\n}\n"), true, "a column is missing");
+  assert.equal(isClientStale(SCHEMA, null), true, "no generated client");
+});
+
+test("the client is regenerated only when stale, and a failed or useless generate stops the backup", () => {
+  let calls = 0;
+  assert.equal(ensureFreshClient({ read: () => [SCHEMA, SCHEMA], generate: () => { calls++; } }), false);
+  assert.equal(calls, 0);
+
+  let generated: string | null = null;
+  assert.equal(ensureFreshClient({ read: () => [SCHEMA, generated], generate: () => { generated = SCHEMA; } }), true);
+
+  assert.throws(() => ensureFreshClient({ read: () => [SCHEMA, null], generate: () => { throw new Error("EPERM"); } }), /EPERM/);
+  assert.throws(() => ensureFreshClient({ read: () => [SCHEMA, null], generate: () => {} }), /still out of date/);
 });

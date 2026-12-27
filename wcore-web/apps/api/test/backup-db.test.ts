@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 const require = createRequire(import.meta.url);
 const { BACKUP_MODELS, collectBackup, serializeBackup, latestBackupAgeMs, shouldSkipBackup, FRESH_BACKUP_MAX_AGE_MS } = require("../backup-db.cjs") as {
@@ -92,7 +93,7 @@ test("scheduled wrapper runs the JSON backup directly and propagates failure", (
   const scriptPath = fileURLToPath(new URL("../../../scripts/backup-db-scheduled.ps1", import.meta.url));
   const script = readFileSync(scriptPath, "utf8");
   assert.match(script, /& node backup-db\.cjs/);
-  assert.match(script, /\$code = \$LASTEXITCODE\s+if \(\$code -ne 0\)/);
+  assert.match(script, /\$code = \$LASTEXITCODE/);
   assert.match(script, /exit \$code/);
   assert.match(script, /send\.mjs/, "a failure is announced");
 });
@@ -135,4 +136,64 @@ test("the client is regenerated only when stale, and a failed or useless generat
 
   assert.throws(() => ensureFreshClient({ read: () => [SCHEMA, null], generate: () => { throw new Error("EPERM"); } }), /EPERM/);
   assert.throws(() => ensureFreshClient({ read: () => [SCHEMA, null], generate: () => {} }), /still out of date/);
+});
+
+test("spacing inside a quoted string is part of the schema", () => {
+  assert.equal(isClientStale('a String @map("old  value")\n', 'a String @map("old value")\n'), true);
+});
+
+// Runs the real wrapper with a stub in place of the notification script.
+function runWrapper({ path, configured, exitCode = 0 }: { path?: string; configured: boolean; exitCode?: number }) {
+  const dir = mkdtempSync(join(tmpdir(), "wcore-wrapper-"));
+  try {
+    mkdirSync(join(dir, "scripts"));
+    mkdirSync(join(dir, "apps", "api"), { recursive: true });
+    const source = readFileSync(fileURLToPath(new URL("../../../scripts/backup-db-scheduled.ps1", import.meta.url)), "utf8");
+    const stub = join(dir, "alert.js");
+    const script = join(dir, "scripts", "backup-db-scheduled.ps1");
+    writeFileSync(script, source.replace("D:\\ProjetIA\\tools\\ntfy\\send.mjs", stub));
+    writeFileSync(stub, 'require("fs").writeFileSync(__dirname + "/alert.txt", "sent")');
+    writeFileSync(join(dir, "apps", "api", "backup-db.cjs"), `process.exit(${exitCode})`);
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (/^(BACKUP_)?DATABASE_URL$/i.test(key) || (path !== undefined && /^path$/i.test(key))) delete env[key];
+    }
+    if (path !== undefined) env.Path = path;
+    if (configured) env.DATABASE_URL = "postgresql://user:pass@localhost/none";
+    const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const run = spawnSync(powershell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], { env, encoding: "utf8" });
+    const read = (file: string) => {
+      try { return readFileSync(file, "utf8").replace(/\0/g, ""); } catch { return ""; }
+    };
+    return { status: run.status, alert: read(join(dir, "alert.txt")), log: read(join(dir, "backups", "backup-last.log")) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const windowsOnly = { skip: process.platform !== "win32" };
+
+test("wrapper: success is silent, a failure keeps its code and is announced", windowsOnly, () => {
+  assert.deepEqual([runWrapper({ configured: true }).status, runWrapper({ configured: true }).alert], [0, ""]);
+  const failed = runWrapper({ configured: true, exitCode: 3 });
+  assert.deepEqual([failed.status, failed.alert], [3, "sent"]);
+});
+
+test("wrapper: a missing configuration is logged and announced", windowsOnly, () => {
+  const run = runWrapper({ configured: false });
+  assert.deepEqual([run.status, run.alert], [2, "sent"]);
+  assert.match(run.log, /DATABASE_URL not set/);
+});
+
+test("wrapper: a runtime that cannot be started is a failure", windowsOnly, () => {
+  const run = runWrapper({ configured: true, path: join(process.env.SystemRoot ?? "C:\\Windows", "System32") });
+  assert.equal(run.status, 1);
+  assert.match(run.log, /could not be started/);
+});
+
+test("the setup script registers the task that actually runs", () => {
+  const script = readFileSync(fileURLToPath(new URL("../../../scripts/setup-backup-task.ps1", import.meta.url)), "utf8");
+  assert.match(script, /backup-db-invisible\.vbs/);
+  assert.match(script, /-Daily -At 19:50/);
+  assert.match(script, /-AtLogOn/);
 });

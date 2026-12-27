@@ -42,8 +42,7 @@ async function collectBackup(client, timestamp = new Date().toISOString(), onMod
   return backup;
 }
 
-// La tâche planifiée tourne à 2 h et à l'ouverture de session (le PC est souvent éteint la
-// nuit). Une sauvegarde de moins de 20 h suffit : deux passages par jour réduiraient sinon
+// La tâche planifiée tourne à 19 h 50 et à l'ouverture de session. Une sauvegarde de moins de 20 h suffit : deux passages par jour réduiraient sinon
 // l'historique gardé (7 fichiers) à trois jours et demi. --force passe outre.
 const FRESH_BACKUP_MAX_AGE_MS = 20 * 60 * 60 * 1000;
 
@@ -68,7 +67,8 @@ function shouldSkipBackup(outDir, { now = Date.now(), force = false } = {}) {
 // git pull updates the schema but not the generated client. A stale client loses the whole
 // backup on a new table, and silently leaves a new column out of it.
 function isClientStale(source, generated) {
-  const flat = (schema) => schema.replace(/\s+/g, ' ').trim();
+  // Spacing is collapsed outside quoted strings only: inside one it names a column or a value.
+  const flat = (schema) => schema.replace(/("(?:\\.|[^"\\\r\n])*")|\s+/g, (_match, quoted) => quoted ?? ' ').trim();
   return generated === null || flat(source) !== flat(generated);
 }
 

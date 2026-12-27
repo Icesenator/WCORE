@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 const require = createRequire(import.meta.url);
 const { BACKUP_MODELS, collectBackup, serializeBackup, latestBackupAgeMs, shouldSkipBackup, FRESH_BACKUP_MAX_AGE_MS } = require("../backup-db.cjs") as {
@@ -92,8 +93,9 @@ test("scheduled wrapper runs the JSON backup directly and propagates failure", (
   const scriptPath = fileURLToPath(new URL("../../../scripts/backup-db-scheduled.ps1", import.meta.url));
   const script = readFileSync(scriptPath, "utf8");
   assert.match(script, /& node backup-db\.cjs/);
-  assert.match(script, /if \(\$LASTEXITCODE -ne 0\)/);
-  assert.match(script, /exit \$LASTEXITCODE/);
+  assert.match(script, /\$code = \$LASTEXITCODE/);
+  assert.match(script, /exit \$code/);
+  assert.match(script, /send\.mjs/, "a failure is announced");
 });
 
 test("JSON backup fails instead of returning partial data on query failure", async () => {
@@ -107,4 +109,95 @@ test("JSON backup fails instead of returning partial data on query failure", asy
 test("JSON backup fails when a configured Prisma model is missing", async () => {
   const client = Object.fromEntries(BACKUP_MODELS.slice(1).map((name) => [name, { findMany: async () => [] }]));
   await assert.rejects(() => collectBackup(client), /Prisma model unavailable: user/);
+});
+
+// A client generated before a schema change either fails on a new table or, worse,
+// silently leaves a new column out of the backup.
+const { isClientStale, ensureFreshClient } = require("../backup-db.cjs") as {
+  isClientStale: (source: string, generated: string | null) => boolean;
+  ensureFreshClient: (deps: { read: () => [string, string | null]; generate: () => void }) => boolean;
+};
+
+const SCHEMA = "model User {\n  id String @id\n  score Int\n}\n";
+
+test("a client is stale when its schema differs, not when only spacing differs", () => {
+  assert.equal(isClientStale(SCHEMA, "model User {\r\n  id    String @id\r\n\r\n  score Int\r\n}\r\n"), false);
+  assert.equal(isClientStale(SCHEMA, "model User {\n  id String @id\n}\n"), true, "a column is missing");
+  assert.equal(isClientStale(SCHEMA, null), true, "no generated client");
+});
+
+test("the client is regenerated only when stale, and a failed or useless generate stops the backup", () => {
+  let calls = 0;
+  assert.equal(ensureFreshClient({ read: () => [SCHEMA, SCHEMA], generate: () => { calls++; } }), false);
+  assert.equal(calls, 0);
+
+  let generated: string | null = null;
+  assert.equal(ensureFreshClient({ read: () => [SCHEMA, generated], generate: () => { generated = SCHEMA; } }), true);
+
+  assert.throws(() => ensureFreshClient({ read: () => [SCHEMA, null], generate: () => { throw new Error("EPERM"); } }), /EPERM/);
+  assert.throws(() => ensureFreshClient({ read: () => [SCHEMA, null], generate: () => {} }), /still out of date/);
+});
+
+test("a line break is part of the schema: it ends a comment", () => {
+  assert.equal(isClientStale("// to add score Int?\n", "// to add\nscore Int?\n"), true);
+});
+
+test("spacing inside a quoted string is part of the schema", () => {
+  assert.equal(isClientStale('a String @map("old  value")\n', 'a String @map("old value")\n'), true);
+});
+
+// Runs the real wrapper with a stub in place of the notification script.
+function runWrapper({ path, configured, exitCode = 0 }: { path?: string; configured: boolean; exitCode?: number }) {
+  const dir = mkdtempSync(join(tmpdir(), "wcore-wrapper-"));
+  try {
+    mkdirSync(join(dir, "scripts"));
+    mkdirSync(join(dir, "apps", "api"), { recursive: true });
+    const source = readFileSync(fileURLToPath(new URL("../../../scripts/backup-db-scheduled.ps1", import.meta.url)), "utf8");
+    const stub = join(dir, "alert.js");
+    const script = join(dir, "scripts", "backup-db-scheduled.ps1");
+    writeFileSync(script, source.replace("D:\\ProjetIA\\tools\\ntfy\\send.mjs", stub));
+    writeFileSync(stub, 'require("fs").writeFileSync(__dirname + "/alert.txt", "sent")');
+    writeFileSync(join(dir, "apps", "api", "backup-db.cjs"), `process.exit(${exitCode})`);
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (/^(BACKUP_)?DATABASE_URL$/i.test(key) || (path !== undefined && /^path$/i.test(key))) delete env[key];
+    }
+    if (path !== undefined) env.Path = path;
+    if (configured) env.DATABASE_URL = "postgresql://localhost/none";
+    const powershell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    const run = spawnSync(powershell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], { env, encoding: "utf8" });
+    const read = (file: string) => {
+      try { return readFileSync(file, "utf8").replace(/\0/g, ""); } catch { return ""; }
+    };
+    return { status: run.status, alert: read(join(dir, "alert.txt")), log: read(join(dir, "backups", "backup-last.log")) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const windowsOnly = { skip: process.platform !== "win32" };
+
+test("wrapper: success is silent, a failure keeps its code and is announced", windowsOnly, () => {
+  assert.deepEqual([runWrapper({ configured: true }).status, runWrapper({ configured: true }).alert], [0, ""]);
+  const failed = runWrapper({ configured: true, exitCode: 3 });
+  assert.deepEqual([failed.status, failed.alert], [3, "sent"]);
+});
+
+test("wrapper: a missing configuration is logged and announced", windowsOnly, () => {
+  const run = runWrapper({ configured: false });
+  assert.deepEqual([run.status, run.alert], [2, "sent"]);
+  assert.match(run.log, /DATABASE_URL not set/);
+});
+
+test("wrapper: a runtime that cannot be started is a failure", windowsOnly, () => {
+  const run = runWrapper({ configured: true, path: join(process.env.SystemRoot ?? "C:\\Windows", "System32") });
+  assert.equal(run.status, 1);
+  assert.match(run.log, /could not be started/);
+});
+
+test("the setup script registers the task that actually runs", () => {
+  const script = readFileSync(fileURLToPath(new URL("../../../scripts/setup-backup-task.ps1", import.meta.url)), "utf8");
+  assert.match(script, /backup-db-invisible\.vbs/);
+  assert.match(script, /-Daily -At 19:50/);
+  assert.match(script, /-AtLogOn/);
 });

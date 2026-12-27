@@ -19,16 +19,38 @@ if (Test-Path $envFile) {
     }
 }
 
+# The task runs without a window: keep the output, and say so when it fails.
+$logFile = Join-Path $projectDir "backups\backup-last.log"
+New-Item -ItemType Directory -Force (Split-Path -Parent $logFile) | Out-Null
+
+# The alert text is fixed on purpose, error messages can carry the database host.
+function Send-Alert {
+    $ntfy = "D:\ProjetIA\tools\ntfy\send.mjs"
+    if (Test-Path $ntfy) {
+        & node $ntfy --project wcoreRoot --title "WCORE : sauvegarde en echec" --message "La sauvegarde de la base a echoue. Voir le journal local."
+    }
+}
+
 if (-not $env:DATABASE_URL) {
+    "DATABASE_URL not set" | Out-File $logFile
+    Send-Alert
     Write-Error "DATABASE_URL not set. Create scripts/.env.backup with line: DATABASE_URL=postgresql://..."
     exit 2
 }
 
 # Run from apps/api where @prisma/client is installed.
 Set-Location "$projectDir\apps\api"
-& node backup-db.cjs
+# If node cannot be started, $LASTEXITCODE stays empty: that is a failure, not a success.
+$global:LASTEXITCODE = $null
+& node backup-db.cjs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath $logFile
+$code = $LASTEXITCODE
+if ($null -eq $code) {
+    $code = 1
+    "node could not be started" | Out-File $logFile -Append
+}
 
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Backup failed with exit code $LASTEXITCODE"
-    exit $LASTEXITCODE
+if ($code -ne 0) {
+    Send-Alert
+    Write-Error "Backup failed with exit code $code"
+    exit $code
 }

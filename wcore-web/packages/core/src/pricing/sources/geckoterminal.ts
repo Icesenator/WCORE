@@ -48,13 +48,31 @@ const NO_ANSWER_REPORT_DELAY_MS = 5_000;
 
 // One tally for the process: every scan builds its own source.
 let unanswered: Record<string, number> = {};
+let calls: Record<string, { sent: number; unanswered: number }> = {};
+const endpoints = new WeakMap<Response, string>();
+
+
+/** Which endpoint spends the request budget. */
+function endpointOf(url: string): string {
+  return url.includes("/simple/") ? (/,|%2C/i.test(url) ? "batch" : "simple") : url.includes("/pools") ? "pools" : "tokens";
+}
+
+/** Count a call once, when its outcome is known: a report may have gone out while it was in flight. */
+function countCall(endpoint: string | undefined, noAnswer: boolean): void {
+  if (!endpoint) return;
+  const tally = (calls[endpoint] ??= { sent: 0, unanswered: 0 });
+  tally.sent++;
+  if (noAnswer) tally.unanswered++;
+}
 
 /** A token GeckoTerminal alone prices stays without a price when it does not answer, and nothing else says so. */
 function countNoAnswer(cause: string, reportDelayMs: number): void {
   if (Object.keys(unanswered).length === 0) {
     setTimeout(() => {
       console.warn(`[gecko] no answer: ${JSON.stringify(unanswered)}`);
+      if (Object.keys(calls).length > 0) console.warn(`[gecko-calls] ${JSON.stringify(calls)}`);
       unanswered = {};
+      calls = {};
     }, reportDelayMs).unref?.();
   }
   unanswered[cause] = (unanswered[cause] ?? 0) + 1;
@@ -115,12 +133,17 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   ) {
     this.reportDelayMs = opts?.reportDelayMs ?? NO_ANSWER_REPORT_DELAY_MS;
     this.fetchImpl = async (input, init) => {
+      const endpoint = endpointOf(String(input));
       try {
         const res = await fetchImpl(input, init);
+        endpoints.set(res, endpoint);
+        // An accepted answer is counted once its body has been read.
         // 404 is an answer: GeckoTerminal does not know this token.
+        if (!res.ok) countCall(endpoint, res.status !== 404);
         if (!res.ok && res.status !== 404) this.countNoAnswer(String(res.status));
         return res;
       } catch (error) {
+        countCall(endpoint, true);
         this.countNoAnswer("network");
         throw error;
       }
@@ -145,8 +168,11 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
   /** A body that fails or is not JSON is no answer either; the error goes on to the caller. */
   private async readJson(res: Response): Promise<unknown> {
     try {
-      return await res.json();
+      const json: unknown = await res.json();
+      countCall(endpoints.get(res), false);
+      return json;
     } catch (error) {
+      countCall(endpoints.get(res), true);
       this.countNoAnswer("body");
       throw error;
     }

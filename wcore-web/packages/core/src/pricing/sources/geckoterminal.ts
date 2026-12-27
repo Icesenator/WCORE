@@ -25,7 +25,7 @@ const GT_API = "https://api.geckoterminal.com/api/v2";
 // The same onchain data behind a free CoinGecko Demo key: its allowance is ours alone, unlike the public address.
 const GT_KEYED_API = "https://api.coingecko.com/api/v3/onchain";
 // 10 000 credits a month is about 13 an hour. An hourly cap keeps a restart from spending more than an hour's share.
-const GT_KEYED_CALLS_PER_HOUR = envInt("COINGECKO_DEMO_CALLS_PER_HOUR", 13);
+const GT_KEYED_CALLS_PER_HOUR = Math.min(envInt("COINGECKO_DEMO_CALLS_PER_HOUR", 13), 13);
 // Process-level shared throttle: every GeckoTerminalPriceSource instance must
 // pass through this single gate. Without this, each engine (EVM/SVM/Cosmos)
 // instantiates its own source and SCAN_CONCURRENCY > 1 multiplies the budget
@@ -167,13 +167,19 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       : sharedGtThrottle;
   }
 
-  /** The key is kept for tokens we vouch for, and travels in a header so that no address or log holds it. */
-  private ask(path: string, vouched: boolean | undefined): Promise<Response> {
-    const keyed = vouched === true && this.demoKey !== "" && this.keyedThrottle.tryAcquire();
-    return this.fetchImpl(`${keyed ? GT_KEYED_API : GT_API}${path}`, {
-      headers: { accept: "application/json", ...(keyed ? { "x-cg-demo-api-key": this.demoKey } : {}) },
-      signal: AbortSignal.timeout(5000),
-    });
+  /**
+   * The key is kept for tokens we vouch for, and travels in a header so that no address or log holds it.
+   * A keyed call that fails, for a spent monthly allowance or anything else, says nothing about the token:
+   * the public address is asked, as without a key. So the hourly cap needs no durable monthly count.
+   */
+  private async ask(path: string, vouched: boolean | undefined): Promise<Response> {
+    const call = (base: string, headers: Record<string, string> = {}) =>
+      this.fetchImpl(`${base}${path}`, { headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(5000) });
+    if (vouched === true && this.demoKey !== "" && this.keyedThrottle.tryAcquire()) {
+      const keyed = await call(GT_KEYED_API, { "x-cg-demo-api-key": this.demoKey }).catch(() => null);
+      if (keyed?.ok) return keyed;
+    }
+    return call(GT_API);
   }
 
   private checkThrottle(): boolean {

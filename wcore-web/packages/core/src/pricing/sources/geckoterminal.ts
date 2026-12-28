@@ -182,6 +182,8 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       if (keyed?.ok) await this.readJson(keyed).catch(() => null);
       else await keyed?.body?.cancel();
     }
+    // The local limit is the public API's: past it nothing is sent there, and the caller reads an unanswered call.
+    if (!this.checkThrottle()) return new Response(null, { status: 429 });
     return call(GT_API);
   }
 
@@ -255,8 +257,8 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
     let unpriced = skipTry2;
     let refused = false;
     if (!skipTry2) {
-      const try1 = this.checkThrottle() ? await this.tryTokenPrice(net, contract, token.vouched) : undefined;
-      const try2 = this.checkThrottle() ? await this.tryToken(token, contract) : null;
+      const try1 = await this.tryTokenPrice(net, contract, token.vouched);
+      const try2 = await this.tryToken(token, contract);
       // All its pools together hold less than the floor asked of a single one: nobody could trade at this price.
       if (try2?.drained) {
         await this.cache?.setMarker(gtConfirmMarkerKey(net, contract), NEED_TRY3, GT_REFUSAL_TTL_MS);
@@ -281,7 +283,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       // the floor says something else, or when there is none, nobody vouches for the price. Unreadable pools leave it.
       let confirmed = true;
       if (try2?.untraded && (agreed || !isPositiveFinite(try1))) {
-        const pools = this.checkThrottle() ? await this.tryPools(net, contract, token.vouched).catch(() => null) : null;
+        const pools = await this.tryPools(net, contract, token.vouched).catch(() => null);
         const quote = agreed ? try1 : try2Price;
         const unsupported = pools != null && quote != null && (pools.price == null || !gtPricesAgree(pools.price, quote));
         if (pools?.traded || unsupported) {
@@ -300,7 +302,7 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
         // $0.0000046 on its only real pool): unconfirmed, only the deepest pool above
         // the liquidity floor may price the token, otherwise it stays unpriced. An untraded
         // pool must also confirm the price of /tokens, or the simple one if /tokens is silent.
-        const pools = this.checkThrottle() ? await this.tryPools(net, contract, token.vouched) : null;
+        const pools = await this.tryPools(net, contract, token.vouched);
         const quote = try2 ? try2Price : try1;
         if (isPositiveFinite(pools?.price) && (pools.traded || (quote != null && gtPricesAgree(pools.price, quote)))) {
           return { priceUsd: pools.price, source: "gt", ...identity };
@@ -315,12 +317,10 @@ export class GeckoTerminalPriceSource implements TokenPriceSource {
       if (!unpriced) unpriced = (await this.cache?.getMarker(lastWord)) === NEED_TRY3;
     }
 
-    if (this.checkThrottle()) {
-      // No price from GeckoTerminal itself: only a traded pool may give one. The reserve of an untraded pool
-      // proves nothing, both of its tokens can be priced by that pool alone (FTW / UCF on Arbitrum One).
-      const try3 = await this.tryPools(net, contract, token.vouched);
-      if (isPositiveFinite(try3?.price) && (try3.traded || !unpriced)) return { priceUsd: try3.price, source: "gt" };
-    }
+    // No price from GeckoTerminal itself: only a traded pool may give one. The reserve of an untraded pool
+    // proves nothing, both of its tokens can be priced by that pool alone (FTW / UCF on Arbitrum One).
+    const try3 = await this.tryPools(net, contract, token.vouched);
+    if (isPositiveFinite(try3?.price) && (try3.traded || !unpriced)) return { priceUsd: try3.price, source: "gt" };
     // The marker skips both endpoints for 6 hours: only their refusal sets it, and a skipped reading never extends it.
     return { priceUsd: null, source: "gt", ...(refused ? { marker: NEED_TRY3 } : {}), reason: "try3_no_price" };
   }

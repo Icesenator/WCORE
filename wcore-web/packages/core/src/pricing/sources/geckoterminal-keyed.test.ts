@@ -103,3 +103,11 @@ for (const broken of ["not json", "interrupted"] as const) {
     assert.equal(seen.filter((call) => call.key === null).length, 3);
   });
 }
+
+test("a spent public allowance does not stop the keyed calls", async () => {
+  const { seen, fetchImpl } = spy();
+  const source = new GeckoTerminalPriceSource(cache, fetchImpl, { maxCallsPerWindow: 0, demoKey: "fake-key", demoCallsPerHour: 10 });
+  await source.getTokenPriceUsd(token(true));
+  assert.equal(seen.length, 3, "the three keyed calls leave");
+  assert.ok(seen.every((call) => call.key === "fake-key"));
+});

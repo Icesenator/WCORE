@@ -353,7 +353,7 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
     ],
     eligibility: [
       { fr: "Soldes HPP, CHIP, ETH et USDC.e laissés sur le réseau : l'équipe annonce les envoyer à la même adresse sur Base dans le mois suivant l'arrêt, sans demande à faire. Aucun autre actif n'est cité.", en: "HPP, CHIP, ETH and USDC.e balances left on the network: the team says it will send them to the same address on Base within one month of the shutdown, with no request needed. No other asset is mentioned.", sourceIds: ["notice"] },
-      { fr: "Le CHIP ne passe par aucun de ces ponts : il sera seulement envoyé sur Base après l'arrêt. Le HPP déjà détenu sur Ethereum ou Base n'est pas concerné.", en: "CHIP cannot go through these bridges: it will only be sent to Base after the shutdown. HPP already held on Ethereum or Base is unaffected.", sourceIds: ["notice"] },
+      { fr: "Le CHIP ne passe par aucun de ces ponts : l'équipe annonce seulement l'envoyer sur Base après l'arrêt. Le HPP déjà détenu sur Ethereum ou Base n'est pas concerné.", en: "CHIP cannot go through these bridges: the team only says it will send it to Base after the shutdown. HPP already held on Ethereum or Base is unaffected.", sourceIds: ["notice"] },
     ],
     feesAndRisks: [
       { fr: "Il faut de l'ETH sur HPP Mainnet pour lancer le retrait et sur Ethereum pour le réclamer. Dès le 1er février 2027, on ne peut plus envoyer d'ETH vers HPP Mainnet.", en: "You need ETH on HPP Mainnet to start the withdrawal and on Ethereum to claim it. From 1 February 2027, ETH can no longer be sent to HPP Mainnet.", sourceIds: ["notice"] },

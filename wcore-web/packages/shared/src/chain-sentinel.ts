@@ -54,7 +54,7 @@ export interface DeadlineFact {
    */
   approximate?: boolean;
   /**
-   * true quand la source officielle cite d'autres routes de sortie, encore ouvertes apres cette echeance :
+   * true quand la source officielle cite d'autres routes de sortie, encore ouvertes apres cette echeance, ou n'en fait qu'une date conseillee :
    * passee, elle ne veut pas dire « fonds bloques », l'echeance suivante prend le relais.
    */
   otherExits?: boolean;
@@ -761,11 +761,11 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     name: "HPP Mainnet",
     status: "WINDING_DOWN",
     // 2026-12-31 : annonce officielle du 28/12/2026 lue en entier. Contrat de staking en pause le 31/01/2027 a 15:00 UTC, retraits vers Ethereum a
-    // lancer « by » le 19/02 (sans heure : debut de journee UTC retenu), arret le 28/02 a 14:59 UTC. Soldes HPP, CHIP, ETH et USDC.e restants
+    // lancer « by » le 19/02 (date conseillee, sans heure : debut de journee UTC retenu ; otherExits : l'arret prend le relais), arret le 28/02 a 14:59 UTC. Soldes HPP, CHIP, ETH et USDC.e restants
     // renvoyes a la meme adresse sur Base sous un mois : annonce (PLANNED). Reseau absent du scan WCORE.
     deadlines: [
       { kind: "UNSTAKE_LAST", at: "2027-01-31T15:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP"] },
-      { kind: "BRIDGE_WITHDRAW_LAST", at: "2027-02-19T00:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP", "ETH", "USDC.e"], approximate: true },
+      { kind: "BRIDGE_WITHDRAW_LAST", at: "2027-02-19T00:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP", "ETH", "USDC.e"], approximate: true, otherExits: true },
       { kind: "NETWORK_SHUTDOWN", at: "2027-02-28T14:59:00Z", sourceIds: ["hpp-sunset"] },
     ],
     sources: {

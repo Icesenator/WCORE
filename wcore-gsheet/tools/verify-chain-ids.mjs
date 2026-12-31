@@ -15,6 +15,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { verdictForServedChainId } from "./chain-id-verdict.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CHAINS_DIR = path.join(ROOT, "..", "wcore-web", "chain-registry", "chains");
@@ -103,10 +104,8 @@ async function probe({ chainKey, chainId, endpoint }) {
     return { chainKey, chainId, endpoint, status: "unreachable", detail: `unparsable result ${parsed.result}` };
   }
 
-  if (served !== chainId) {
-    return { chainKey, chainId, endpoint, status: "mismatch", detail: `serves ${served}` };
-  }
-  return { chainKey, chainId, endpoint, status: "match", detail: String(served) };
+  const status = verdictForServedChainId(chainKey, chainId, served);
+  return { chainKey, chainId, endpoint, status, detail: status === "match" ? String(served) : `serves ${served}` };
 }
 
 const targets = loadTargets();
@@ -140,6 +139,10 @@ const unconfirmed = [...new Set(targets.map((t) => t.chainKey))]
   .sort();
 if (unconfirmed.length > 0) {
   console.log(`\n[warn] no endpoint confirmed the chainId for: ${unconfirmed.join(", ")}`);
+}
+
+for (const s of results.filter((r) => r.status === "successor")) {
+  console.log(`\n[info] ${s.chainKey} is retired: ${s.endpoint} ${s.detail}, its announced successor`);
 }
 
 if (mismatches.length > 0) {

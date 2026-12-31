@@ -87,6 +87,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setLanguageState(readStored("wcore_language", VALID_LANGUAGES, defaultLanguage(typeof navigator === "undefined" ? undefined : navigator.languages ?? [navigator.language])));
   }, []);
 
+  // Lecteurs d'ecran et traduction du navigateur : la page annonce la langue affichee, pas celle du rendu serveur.
+  useEffect(() => { document.documentElement.lang = language; }, [language]);
+
   // Dynamic FX rates: EUR is always 1, USD from API, others as cross-rates
   const fxRates = useMemo((): Record<string, number> => ({
     EUR: 1,

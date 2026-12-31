@@ -16,7 +16,7 @@ export function LogoSpinner({ className = "h-12 w-12" }: { className?: string })
           <Logo className={`${className} text-accent`} />
         </div>
       </div>
-      <span className="text-xs text-muted animate-pulse">{TRANSLATIONS.loadingWcore?.[language]}</span>
+      <span lang={language} className="text-xs text-muted animate-pulse">{TRANSLATIONS.loadingWcore?.[language]}</span>
     </div>
   );
 }

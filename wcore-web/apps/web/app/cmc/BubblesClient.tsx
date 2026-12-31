@@ -302,7 +302,7 @@ export function BubblesClient({ endpoint, title, kind, tablePath, popup = false,
   }
 
   return (
-    <main className={popup ? "w-full px-1.5 pb-0 pt-1.5" : "w-full px-4 py-5 sm:px-6 sm:py-7"}>
+    <main lang="en" className={popup ? "w-full px-1.5 pb-0 pt-1.5" : "w-full px-4 py-5 sm:px-6 sm:py-7"}>
       <header className={popup
         ? `mb-1.5 flex-wrap items-center gap-1.5 ${controlsHidden ? "hidden" : "flex"}`
         : "mb-4 flex flex-col gap-4 border-b border-border pb-4 lg:flex-row lg:items-end lg:justify-between"}>

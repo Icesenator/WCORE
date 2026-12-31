@@ -58,6 +58,8 @@ export interface DeadlineFact {
    * passee, elle ne veut pas dire « fonds bloques », l'echeance suivante prend le relais.
    */
   otherExits?: boolean;
+  /** true : date seulement conseillee par la source. Passee, l'echeance suivante prend le relais et l'alerte reste au plus haut. */
+  advisory?: boolean;
   /** UNSTAKE_LAST d'un jeton de staking liquide (LDOT) : le detenir suffit a etre concerne, sans position de staking. */
   liquidStaking?: boolean;
 }
@@ -238,20 +240,17 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainId: 245022934,
     name: "Neon EVM",
     status: "WINDING_DOWN",
-    // 2026-11-12 : « before December 31, 2026 » (annonce du site officiel). Heure non precisee : debut de journee UTC
-    // retenu (lecture la plus prudente). Aucune date d'arret du reseau publiee : pas d'echeance NETWORK_SHUTDOWN.
-    // Apres le 31/12, le module tiendra la sortie pour fermee (alerte « fonds bloques ») alors que la source ne dit
-    // rien de l'apres : relire la source officielle avant cette date et ajuster la fiche.
-    deadlines: [
-      { kind: "WITHDRAW_LAST", at: "2026-12-31T00:00:00Z", sourceIds: ["neon-site"], approximate: true },
-    ],
+    // Annonce relue le 31/12/2026 : retraits a terminer « before December 31, 2026 », sans dire que la sortie ferme ensuite
+    // ni dater l'arret du reseau. Ce jour-la, blocs recents et page NeonPass en ligne : plus d'echeance datee (depassee, elle
+    // affichait « fonds bloques » a tort). Dater ou retirer la fiche si le reseau s'arrete ou si le site l'annonce.
+    deadlines: [],
     sources: {
-      "neon-site": { url: "https://neonevm.org/", publisher: "Neon EVM (site officiel)", publisherEn: "Neon EVM (official site)", official: true, retrievedAt: "2026-11-12T18:10:00Z" },
+      "neon-site": { url: "https://neonevm.org/", publisher: "Neon EVM (site officiel)", publisherEn: "Neon EVM (official site)", official: true, retrievedAt: "2026-12-31T09:15:00Z" },
     },
     recoveryAfterShutdown: "UNKNOWN",
-    recoveryNote: "« Users and developers relying on Neon EVM should complete any necessary migration or withdrawal steps before December 31, 2026. » Date d'arret du reseau non publiee.",
-    recoveryNoteEn: "“Users and developers relying on Neon EVM should complete any necessary migration or withdrawal steps before December 31, 2026.” No network shutdown date published.",
-    lastVerifiedAt: "2026-12-08T06:30:00Z",
+    recoveryNote: "La date conseillée par Neon pour retirer ou migrer (avant le 31 décembre 2026) est passée. Relevé le 31/12 : le réseau produisait encore des blocs ; son développement et son support ont pris fin le 1er octobre 2026. Retirez sans attendre : il peut s'arrêter sans préavis, aucune date d'arrêt n'est publiée.",
+    recoveryNoteEn: "The date Neon advised for withdrawing or migrating (before 31 December 2026) has passed. Checked on 31 Dec: the network was still producing blocks; its development and support ended on 1 October 2026. Withdraw without waiting: it may stop without notice, as no shutdown date is published.",
+    lastVerifiedAt: "2026-12-31T09:15:00Z",
   },
   {
     chainKey: "zilliqa_evm",
@@ -759,6 +758,27 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     lastVerifiedAt: "2026-12-24T07:45:00Z",
   },
   {
+    chainKey: "hpp",
+    chainId: 190415,
+    name: "HPP Mainnet",
+    status: "WINDING_DOWN",
+    // 2026-12-31 : annonce officielle du 28/12/2026 lue en entier. Contrat de staking en pause le 31/01/2027 a 15:00 UTC, retraits vers Ethereum a
+    // lancer « by » le 19/02 (date conseillee, sans heure : debut de journee UTC retenu ; advisory : l'arret prend le relais), arret le 28/02 a 14:59 UTC. Soldes HPP, CHIP, ETH et USDC.e restants
+    // renvoyes a la meme adresse sur Base sous un mois : annonce (PLANNED). Reseau absent du scan WCORE.
+    deadlines: [
+      { kind: "UNSTAKE_LAST", at: "2027-01-31T15:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP"] },
+      { kind: "BRIDGE_WITHDRAW_LAST", at: "2027-02-19T00:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP", "ETH", "USDC.e"], approximate: true, advisory: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-02-28T14:59:00Z", sourceIds: ["hpp-sunset"] },
+    ],
+    sources: {
+      "hpp-sunset": { url: "https://blog.hpp.io/moving-hpp-stack-to-base/", publisher: "HPP (blog officiel, annonce du 28/12/2026)", publisherEn: "HPP (official blog, announcement of 2026-12-28)", official: true, retrievedAt: "2026-12-31T09:45:00Z" },
+    },
+    recoveryAfterShutdown: "PLANNED",
+    recoveryNote: "Arrêt du réseau le 28/02/2027 à 14:59 UTC. Retirer HPP, ETH et USDC.e vers Ethereum en lançant le retrait au plus tard le 19/02 (jusqu'à 7 jours d'attente), puis le réclamer avant l'arrêt. HPP en staking : à sortir avant le 31/01 à 15:00 UTC, sinon l'équipe annonce le renvoyer sur Base mi-février. Après l'arrêt, l'équipe annonce envoyer les soldes HPP, CHIP, ETH et USDC.e restants à la même adresse sur Base sous un mois ; aucun autre actif n'est cité.",
+    recoveryNoteEn: "Network shutdown on 2027-02-28 at 14:59 UTC. Withdraw HPP, ETH and USDC.e to Ethereum by starting the withdrawal no later than 02-19 (up to 7 days' wait), then claim it before the shutdown. Staked HPP: unstake before 01-31 at 15:00 UTC, otherwise the team says it will return it on Base in mid-February. After the shutdown, the team says it will send remaining HPP, CHIP, ETH and USDC.e balances to the same address on Base within one month; no other asset is mentioned.",
+    lastVerifiedAt: "2026-12-31T09:45:00Z",
+  },
+  {
     chainKey: "boba",
     chainId: 288,
     name: "Boba Network",
@@ -858,6 +878,8 @@ export interface BindingDeadline {
   verified: boolean;
   /** L'echeance retenue n'est annoncee qu'a un jour approximatif, sans heure (DeadlineFact.approximate). */
   approximate: boolean;
+  /** Une date conseillee (DeadlineFact.advisory) qui concernait ces positions est passee. */
+  adviceMissed?: true;
 }
 
 const DAY_MS = 86400000;
@@ -911,10 +933,11 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   // Une sortie deja fermee (retrait, bridge ou arret passe) prime sur toute echeance future :
   // les fonds sont alors deja bloques, meme si le reseau tourne encore.
   const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NETWORK_SHUTDOWN"];
-  const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits)).sort((a, b) => b.actionByMs - a.actionByMs);
+  const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits || f.advisory)).sort((a, b) => b.actionByMs - a.actionByMs);
   if (closedExits.length) return closedExits[0] ?? null;
   const future = candidates.filter((c) => c.actionByMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);
-  if (future.length) return future[0] ?? null;
+  const adviceMissed = candidates.some((c) => c.actionByMs <= nowMs && byKind.get(c.kind)!.some((f) => f.advisory));
+  if (future[0]) return adviceMissed ? { ...future[0], adviceMissed } : future[0];
   return candidates.sort((a, b) => b.actionByMs - a.actionByMs)[0] ?? null;
 }
 
@@ -1003,7 +1026,7 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
   }
   if (exposure === "ZERO_ATTESTED") return mk("RETIRED_NO_EXPOSURE", "P2");
   const left = bd!.actionByMs - nowMs;
-  return mk("ACTION_REQUIRED_BEFORE_DEADLINE", left <= 7 * DAY_MS ? "P0" : left <= 30 * DAY_MS ? "P1" : "P2");
+  return mk("ACTION_REQUIRED_BEFORE_DEADLINE", bd!.adviceMissed || left <= 7 * DAY_MS ? "P0" : left <= 30 * DAY_MS ? "P1" : "P2");
 }
 
 // ---------------------------------------------------------------------------

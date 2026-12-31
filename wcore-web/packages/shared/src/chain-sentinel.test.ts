@@ -311,28 +311,25 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(b.code).toBe("RECOVERY_PLANNED");
     expect(b.officialSourceUrls).toEqual(["https://www.zilliqa.com/migration.html"]);
   });
-  it("Neon EVM : dernier retrait avant le 31/12/2026, aucune date d arret du reseau publiee", () => {
+  it("Neon EVM : la date conseillee est passee mais le reseau tourne : sortir sans attendre, jamais « fonds bloques »", () => {
+    // Relu le 31/12/2026 : l'annonce demande de sortir avant le 31/12, sans dire que la sortie ferme ni dater l'arret du reseau.
     const r = get("neon");
     expect(r.chainId).toBe(245022934);
-    expect(r.deadlines.map((d) => d.kind)).toEqual(["WITHDRAW_LAST"]);
-    const a = evaluateChain(r, pos("NEON"), NOW)!;
-    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
-    expect(a.deadlineKind).toBe("WITHDRAW_LAST");
-    expect(a.deadlineApproximate).toBe(true); // « before December 31 » : heure non publiee
-    expect(a.actionByMs).toBe(Date.parse("2026-12-31T00:00:00Z"));
-    expect(a.officialSourceUrls).toEqual(["https://neonevm.org/"]);
+    expect(r.status).toBe("WINDING_DOWN");
+    for (const t of [Date.parse("2026-12-31T12:00:00Z"), Date.parse("2027-01-02T00:00:00Z")]) {
+      const a = evaluateChain(r, [native({ asset: "NEON", balanceObservedAt: t - H })], t)!;
+      expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+      expect(a.severity).toBe("P1");
+      expect(a.actionByMs).toBeNull();
+      expect(a.countdownMs).toBeNull();
+      expect(pendingNotifications([a], new Set()).map((x) => x.chainKey)).toEqual(["neon"]);
+      expect(a.officialSourceUrls).toEqual(["https://neonevm.org/"]);
+    }
+    expect(r.recoveryNote).toMatch(/31 décembre 2026/);
+    expect(r.recoveryNoteEn).toMatch(/31 December 2026/);
   });
-  it("Neon EVM : apres le 31/12, la sortie est tenue pour fermee (regle du module), jamais une recuperation ouverte", () => {
-    // La source ne dit pas ce qui arrive apres la date : le module traite un dernier retrait passe comme une
-    // sortie fermee. Fiche a relire sur la source officielle avant le 31/12/2026 (ROADMAP P1-CHAIN-CLOSURE-LEADS-20261112).
-    const after = Date.parse("2027-01-02T00:00:00Z");
-    const a = evaluateChain(get("neon"), [native({ asset: "NEON", balanceObservedAt: after - H })], after)!;
-    expect(a.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
-    expect(a.deadlineKind).toBe("WITHDRAW_LAST");
-    expect(a.code).not.toBe("RECOVERY_WINDOW_OPEN");
-  });
-  it("couverture : ZetaChain et Neon ont une echeance de source officielle", () => {
-    expect(officialSourceCoverage(["zetachain", "neon"]).withOfficialSource).toBe(2);
+  it("couverture : ZetaChain a une echeance de source officielle", () => {
+    expect(officialSourceCoverage(["zetachain"]).withOfficialSource).toBe(1);
   });
   it("Moonbeam : GLMR a migrer vers Base avant le 31/07/2026, echeance passee => P0 FUNDS_STRANDED, source officielle", () => {
     const r = get("moonbeam");
@@ -581,6 +578,26 @@ describe("adaptateur scans -> expositions", () => {
     expect(at("2026-12-24T09:00:00Z")).toEqual(["POSITIVE", "ACTION_REQUIRED_BEFORE_DEADLINE", "P1", "DEFI_EXIT_LAST"]);
     expect(at("2026-12-26T09:00:00Z")[2]).toBe("P0");
     expect(at("2027-01-02T09:00:00Z")[1]).toBe("RECOVERY_WINDOW_OPEN");
+  });
+  it("HPP Mainnet : staking au 31/01/2027, retraits a lancer avant le 19/02, arret le 28/02 a 14:59 UTC, puis renvoi sur Base", () => {
+    const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "hpp")!;
+    expect(r.chainId).toBe(190415);
+    expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate, d.assets])).toEqual([
+      ["UNSTAKE_LAST", "2027-01-31T15:00:00Z", undefined, ["HPP"]], ["BRIDGE_WITHDRAW_LAST", "2027-02-19T00:00:00Z", true, ["HPP", "ETH", "USDC.e"]], ["NETWORK_SHUTDOWN", "2027-02-28T14:59:00Z", undefined, undefined],
+    ]);
+    const at = (iso: string, asset = "ETH") => { const t = Date.parse(iso); const a = evaluateChain(r, [native({ asset, balanceObservedAt: t - H })], t)!; return [a.code, a.severity, a.deadlineKind]; };
+    expect(at("2026-12-31T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P2", "BRIDGE_WITHDRAW_LAST"]);
+    expect(at("2027-02-15T12:00:00Z").slice(0, 2)).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
+    // Le 19/02 est une date conseillee pour lancer un retrait : le reseau tourne et les retraits se reclament jusqu'a l'arret.
+    for (const t of ["2027-02-19T00:00:00Z", "2027-02-21T14:58:59Z", "2027-02-22T12:00:00Z", "2027-02-28T14:58:59Z"]) {
+      expect(at(t), t).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0", "NETWORK_SHUTDOWN"]);
+    }
+    // Le CHIP ne passe pas par le pont : la date conseillee ne le concerne pas, seuls les sept derniers jours comptent.
+    expect(at("2027-02-19T00:00:00Z", "CHIP")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P1", "NETWORK_SHUTDOWN"]);
+    expect(at("2027-02-22T12:00:00Z", "CHIP")[1]).toBe("P0");
+    // Soldes restants renvoyes par l'equipe sur Base sous un mois : jamais « fonds bloques ».
+    expect(at("2027-03-01T12:00:00Z").slice(0, 2)).toEqual(["RECOVERY_PLANNED", "P0"]);
+    expect(officialSourceCoverage(["hpp"]).withOfficialSource).toBe(1);
   });
   it("Boba : retrait et arret au 21/02/2027, BOBA en staking a sortir avant", () => {
     const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "boba")!;

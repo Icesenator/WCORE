@@ -585,13 +585,16 @@ describe("adaptateur scans -> expositions", () => {
     expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate, d.assets])).toEqual([
       ["UNSTAKE_LAST", "2027-01-31T15:00:00Z", undefined, ["HPP"]], ["BRIDGE_WITHDRAW_LAST", "2027-02-19T00:00:00Z", true, ["HPP", "ETH", "USDC.e"]], ["NETWORK_SHUTDOWN", "2027-02-28T14:59:00Z", undefined, undefined],
     ]);
-    const at = (iso: string) => { const t = Date.parse(iso); const a = evaluateChain(r, [native({ asset: "ETH", balanceObservedAt: t - H })], t)!; return [a.code, a.severity, a.deadlineKind]; };
+    const at = (iso: string, asset = "ETH") => { const t = Date.parse(iso); const a = evaluateChain(r, [native({ asset, balanceObservedAt: t - H })], t)!; return [a.code, a.severity, a.deadlineKind]; };
     expect(at("2026-12-31T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P2", "BRIDGE_WITHDRAW_LAST"]);
     expect(at("2027-02-15T12:00:00Z").slice(0, 2)).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
     // Le 19/02 est une date conseillee pour lancer un retrait : le reseau tourne et les retraits se reclament jusqu'a l'arret.
     for (const t of ["2027-02-19T00:00:00Z", "2027-02-21T14:58:59Z", "2027-02-22T12:00:00Z", "2027-02-28T14:58:59Z"]) {
       expect(at(t), t).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0", "NETWORK_SHUTDOWN"]);
     }
+    // Le CHIP ne passe pas par le pont : la date conseillee ne le concerne pas, seuls les sept derniers jours comptent.
+    expect(at("2027-02-19T00:00:00Z", "CHIP")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P1", "NETWORK_SHUTDOWN"]);
+    expect(at("2027-02-22T12:00:00Z", "CHIP")[1]).toBe("P0");
     // Soldes restants renvoyes par l'equipe sur Base sous un mois : jamais « fonds bloques ».
     expect(at("2027-03-01T12:00:00Z").slice(0, 2)).toEqual(["RECOVERY_PLANNED", "P0"]);
     expect(officialSourceCoverage(["hpp"]).withOfficialSource).toBe(1);

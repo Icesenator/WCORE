@@ -878,6 +878,8 @@ export interface BindingDeadline {
   verified: boolean;
   /** L'echeance retenue n'est annoncee qu'a un jour approximatif, sans heure (DeadlineFact.approximate). */
   approximate: boolean;
+  /** Une date conseillee (DeadlineFact.advisory) qui concernait ces positions est passee. */
+  adviceMissed?: true;
 }
 
 const DAY_MS = 86400000;
@@ -934,7 +936,8 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits || f.advisory)).sort((a, b) => b.actionByMs - a.actionByMs);
   if (closedExits.length) return closedExits[0] ?? null;
   const future = candidates.filter((c) => c.actionByMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);
-  if (future.length) return future[0] ?? null;
+  const adviceMissed = candidates.some((c) => c.actionByMs <= nowMs && byKind.get(c.kind)!.some((f) => f.advisory));
+  if (future[0]) return adviceMissed ? { ...future[0], adviceMissed } : future[0];
   return candidates.sort((a, b) => b.actionByMs - a.actionByMs)[0] ?? null;
 }
 
@@ -1023,8 +1026,7 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
   }
   if (exposure === "ZERO_ATTESTED") return mk("RETIRED_NO_EXPOSURE", "P2");
   const left = bd!.actionByMs - nowMs;
-  const adviceMissed = rec.deadlines.some((f) => f.advisory === true && Date.parse(f.at) <= nowMs);
-  return mk("ACTION_REQUIRED_BEFORE_DEADLINE", adviceMissed || left <= 7 * DAY_MS ? "P0" : left <= 30 * DAY_MS ? "P1" : "P2");
+  return mk("ACTION_REQUIRED_BEFORE_DEADLINE", bd!.adviceMissed || left <= 7 * DAY_MS ? "P0" : left <= 30 * DAY_MS ? "P1" : "P2");
 }
 
 // ---------------------------------------------------------------------------

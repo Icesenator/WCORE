@@ -84,7 +84,7 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
     ],
     feesAndRisks: [
       { fr: "Gaz payé en NEON ou dans le jeton retiré ; il faut du SOL sur le portefeuille Solana pour le premier retrait, plus cher car il crée le compte lié.", en: "Gas is paid in NEON or in the withdrawn token; the Solana wallet needs SOL for the first withdrawal, which costs more because it creates the linked account.", sourceIds: ["withdraw-doc"] },
-      { fr: "Retraits à terminer avant le 31 décembre 2026 ; aucune date d'arrêt du réseau n'est publiée.", en: "Withdrawals should be completed before 31 December 2026; no network shutdown date is published.", sourceIds: ["site"] },
+      { fr: "Neon conseillait de terminer les retraits avant le 31 décembre 2026. Aucune date d'arrêt du réseau n'est publiée : il peut s'arrêter sans préavis.", en: "Neon advised completing withdrawals before 31 December 2026. No network shutdown date is published: it may stop without notice.", sourceIds: ["site"] },
       { fr: "Neon ne demande jamais la clé privée ni la phrase secrète : vérifier que l'on est bien sur neonevm.org.", en: "Neon never asks for a private key or seed phrase: check that you are on neonevm.org.", sourceIds: ["site"] },
     ],
     sources: {

@@ -311,28 +311,22 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(b.code).toBe("RECOVERY_PLANNED");
     expect(b.officialSourceUrls).toEqual(["https://www.zilliqa.com/migration.html"]);
   });
-  it("Neon EVM : dernier retrait avant le 31/12/2026, aucune date d arret du reseau publiee", () => {
+  it("Neon EVM : la date conseillee est passee mais le reseau tourne : sortir sans attendre, jamais « fonds bloques »", () => {
+    // Relu le 31/12/2026 : l'annonce demande de sortir avant le 31/12, sans dire que la sortie ferme ni dater l'arret du reseau.
     const r = get("neon");
     expect(r.chainId).toBe(245022934);
-    expect(r.deadlines.map((d) => d.kind)).toEqual(["WITHDRAW_LAST"]);
-    const a = evaluateChain(r, pos("NEON"), NOW)!;
-    expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
-    expect(a.deadlineKind).toBe("WITHDRAW_LAST");
-    expect(a.deadlineApproximate).toBe(true); // « before December 31 » : heure non publiee
-    expect(a.actionByMs).toBe(Date.parse("2026-12-31T00:00:00Z"));
-    expect(a.officialSourceUrls).toEqual(["https://neonevm.org/"]);
+    expect(r.status).toBe("WINDING_DOWN");
+    for (const t of [Date.parse("2026-12-31T12:00:00Z"), Date.parse("2027-01-02T00:00:00Z")]) {
+      const a = evaluateChain(r, [native({ asset: "NEON", balanceObservedAt: t - H })], t)!;
+      expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+      expect(a.actionByMs).toBeNull();
+      expect(a.officialSourceUrls).toEqual(["https://neonevm.org/"]);
+    }
+    expect(r.recoveryNote).toMatch(/31 décembre 2026/);
+    expect(r.recoveryNoteEn).toMatch(/31 December 2026/);
   });
-  it("Neon EVM : apres le 31/12, la sortie est tenue pour fermee (regle du module), jamais une recuperation ouverte", () => {
-    // La source ne dit pas ce qui arrive apres la date : le module traite un dernier retrait passe comme une
-    // sortie fermee. Fiche a relire sur la source officielle avant le 31/12/2026 (ROADMAP P1-CHAIN-CLOSURE-LEADS-20261112).
-    const after = Date.parse("2027-01-02T00:00:00Z");
-    const a = evaluateChain(get("neon"), [native({ asset: "NEON", balanceObservedAt: after - H })], after)!;
-    expect(a.code).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
-    expect(a.deadlineKind).toBe("WITHDRAW_LAST");
-    expect(a.code).not.toBe("RECOVERY_WINDOW_OPEN");
-  });
-  it("couverture : ZetaChain et Neon ont une echeance de source officielle", () => {
-    expect(officialSourceCoverage(["zetachain", "neon"]).withOfficialSource).toBe(2);
+  it("couverture : ZetaChain a une echeance de source officielle", () => {
+    expect(officialSourceCoverage(["zetachain"]).withOfficialSource).toBe(1);
   });
   it("Moonbeam : GLMR a migrer vers Base avant le 31/07/2026, echeance passee => P0 FUNDS_STRANDED, source officielle", () => {
     const r = get("moonbeam");

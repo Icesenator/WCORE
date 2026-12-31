@@ -238,20 +238,17 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainId: 245022934,
     name: "Neon EVM",
     status: "WINDING_DOWN",
-    // 2026-11-12 : « before December 31, 2026 » (annonce du site officiel). Heure non precisee : debut de journee UTC
-    // retenu (lecture la plus prudente). Aucune date d'arret du reseau publiee : pas d'echeance NETWORK_SHUTDOWN.
-    // Apres le 31/12, le module tiendra la sortie pour fermee (alerte « fonds bloques ») alors que la source ne dit
-    // rien de l'apres : relire la source officielle avant cette date et ajuster la fiche.
-    deadlines: [
-      { kind: "WITHDRAW_LAST", at: "2026-12-31T00:00:00Z", sourceIds: ["neon-site"], approximate: true },
-    ],
+    // Annonce relue le 31/12/2026 : retraits a terminer « before December 31, 2026 », sans dire que la sortie ferme ensuite
+    // ni dater l'arret du reseau. Ce jour-la, blocs recents et page NeonPass en ligne : plus d'echeance datee (depassee, elle
+    // affichait « fonds bloques » a tort). Dater ou retirer la fiche si le reseau s'arrete ou si le site l'annonce.
+    deadlines: [],
     sources: {
-      "neon-site": { url: "https://neonevm.org/", publisher: "Neon EVM (site officiel)", publisherEn: "Neon EVM (official site)", official: true, retrievedAt: "2026-11-12T18:10:00Z" },
+      "neon-site": { url: "https://neonevm.org/", publisher: "Neon EVM (site officiel)", publisherEn: "Neon EVM (official site)", official: true, retrievedAt: "2026-12-31T09:15:00Z" },
     },
     recoveryAfterShutdown: "UNKNOWN",
-    recoveryNote: "« Users and developers relying on Neon EVM should complete any necessary migration or withdrawal steps before December 31, 2026. » Date d'arret du reseau non publiee.",
-    recoveryNoteEn: "“Users and developers relying on Neon EVM should complete any necessary migration or withdrawal steps before December 31, 2026.” No network shutdown date published.",
-    lastVerifiedAt: "2026-12-08T06:30:00Z",
+    recoveryNote: "La date conseillée par Neon pour retirer ou migrer (avant le 31 décembre 2026) est passée. Relevé le 31/12 : le réseau produisait encore des blocs, sans support ni maintenance. Retirez sans attendre : il peut s'arrêter sans préavis, aucune date d'arrêt n'est publiée.",
+    recoveryNoteEn: "The date Neon advised for withdrawing or migrating (before 31 December 2026) has passed. Checked on 31 Dec: the network was still producing blocks, with no support or maintenance. Withdraw without waiting: it may stop without notice, as no shutdown date is published.",
+    lastVerifiedAt: "2026-12-31T09:15:00Z",
   },
   {
     chainKey: "zilliqa_evm",

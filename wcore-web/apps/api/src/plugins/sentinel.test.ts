@@ -332,7 +332,7 @@ test("a user exposed on a chain saved under another key still gets the private a
   const neonPositive: ExposureInput = { chainKey: "neon", kind: "NATIVE", asset: "NEON", covered: true, balance: 5, balanceObservedAt: NOW - H };
   const { app, store } = await build({ exposures: [neonPositive] });
   const saved = { ...structuredClone(VERIFIED_LIFECYCLE_REGISTRY.find((r) => r.chainKey === "neon")!), chainKey: "neon_evm" };
-  saved.deadlines = saved.deadlines.map((d) => ({ ...d, at: "2026-12-20T00:00:00Z" }));
+  saved.deadlines = [{ kind: "WITHDRAW_LAST", at: "2026-12-20T00:00:00Z", sourceIds: ["neon-site"] }];
   await store.set(SENTINEL_KEYS.registry, { version: 3, records: [saved], updatedAt: new Date(NOW).toISOString() });
   const body = (await app.inject({ method: "GET", url: "/api/sentinel/alerts", headers: { "x-user": "u1" } })).json() as { alerts: { chainKey: string; chainId: number; exposure: string; actionByMs: number | null }[] };
   const neon = body.alerts.filter((a) => a.chainId === 245022934);

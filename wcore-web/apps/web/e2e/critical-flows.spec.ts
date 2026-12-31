@@ -334,3 +334,11 @@ test.describe("critical mocked E2E flows", () => {
     await expect.poll(() => page.evaluate(() => localStorage.getItem("e2e:last-alert"))).toBeTruthy();
   });
 });
+
+test("the page language follows the interface language, for screen readers and browser translation", async ({ page }) => {
+  await page.goto(`${WEB}/about`);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.evaluate(() => localStorage.setItem("wcore_language", "fr"));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+});

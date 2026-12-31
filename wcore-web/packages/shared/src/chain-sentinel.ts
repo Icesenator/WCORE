@@ -54,10 +54,12 @@ export interface DeadlineFact {
    */
   approximate?: boolean;
   /**
-   * true quand la source officielle cite d'autres routes de sortie, encore ouvertes apres cette echeance, ou n'en fait qu'une date conseillee :
+   * true quand la source officielle cite d'autres routes de sortie, encore ouvertes apres cette echeance :
    * passee, elle ne veut pas dire « fonds bloques », l'echeance suivante prend le relais.
    */
   otherExits?: boolean;
+  /** true : date seulement conseillee par la source. Passee, l'echeance suivante prend le relais et l'alerte reste au plus haut. */
+  advisory?: boolean;
   /** UNSTAKE_LAST d'un jeton de staking liquide (LDOT) : le detenir suffit a etre concerne, sans position de staking. */
   liquidStaking?: boolean;
 }
@@ -761,11 +763,11 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     name: "HPP Mainnet",
     status: "WINDING_DOWN",
     // 2026-12-31 : annonce officielle du 28/12/2026 lue en entier. Contrat de staking en pause le 31/01/2027 a 15:00 UTC, retraits vers Ethereum a
-    // lancer « by » le 19/02 (date conseillee, sans heure : debut de journee UTC retenu ; otherExits : l'arret prend le relais), arret le 28/02 a 14:59 UTC. Soldes HPP, CHIP, ETH et USDC.e restants
+    // lancer « by » le 19/02 (date conseillee, sans heure : debut de journee UTC retenu ; advisory : l'arret prend le relais), arret le 28/02 a 14:59 UTC. Soldes HPP, CHIP, ETH et USDC.e restants
     // renvoyes a la meme adresse sur Base sous un mois : annonce (PLANNED). Reseau absent du scan WCORE.
     deadlines: [
       { kind: "UNSTAKE_LAST", at: "2027-01-31T15:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP"] },
-      { kind: "BRIDGE_WITHDRAW_LAST", at: "2027-02-19T00:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP", "ETH", "USDC.e"], approximate: true, otherExits: true },
+      { kind: "BRIDGE_WITHDRAW_LAST", at: "2027-02-19T00:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP", "ETH", "USDC.e"], approximate: true, advisory: true },
       { kind: "NETWORK_SHUTDOWN", at: "2027-02-28T14:59:00Z", sourceIds: ["hpp-sunset"] },
     ],
     sources: {
@@ -929,7 +931,7 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   // Une sortie deja fermee (retrait, bridge ou arret passe) prime sur toute echeance future :
   // les fonds sont alors deja bloques, meme si le reseau tourne encore.
   const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NETWORK_SHUTDOWN"];
-  const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits)).sort((a, b) => b.actionByMs - a.actionByMs);
+  const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits || f.advisory)).sort((a, b) => b.actionByMs - a.actionByMs);
   if (closedExits.length) return closedExits[0] ?? null;
   const future = candidates.filter((c) => c.actionByMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);
   if (future.length) return future[0] ?? null;
@@ -1021,7 +1023,8 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
   }
   if (exposure === "ZERO_ATTESTED") return mk("RETIRED_NO_EXPOSURE", "P2");
   const left = bd!.actionByMs - nowMs;
-  return mk("ACTION_REQUIRED_BEFORE_DEADLINE", left <= 7 * DAY_MS ? "P0" : left <= 30 * DAY_MS ? "P1" : "P2");
+  const adviceMissed = rec.deadlines.some((f) => f.advisory === true && Date.parse(f.at) <= nowMs);
+  return mk("ACTION_REQUIRED_BEFORE_DEADLINE", adviceMissed || left <= 7 * DAY_MS ? "P0" : left <= 30 * DAY_MS ? "P1" : "P2");
 }
 
 // ---------------------------------------------------------------------------

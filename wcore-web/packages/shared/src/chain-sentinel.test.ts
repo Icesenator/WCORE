@@ -589,8 +589,9 @@ describe("adaptateur scans -> expositions", () => {
     expect(at("2026-12-31T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P2", "BRIDGE_WITHDRAW_LAST"]);
     expect(at("2027-02-15T12:00:00Z").slice(0, 2)).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
     // Le 19/02 est une date conseillee pour lancer un retrait : le reseau tourne et les retraits se reclament jusqu'a l'arret.
-    expect(at("2027-02-22T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0", "NETWORK_SHUTDOWN"]);
-    expect(at("2027-02-28T14:58:59Z")[0]).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    for (const t of ["2027-02-19T00:00:00Z", "2027-02-21T14:58:59Z", "2027-02-22T12:00:00Z", "2027-02-28T14:58:59Z"]) {
+      expect(at(t), t).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0", "NETWORK_SHUTDOWN"]);
+    }
     // Soldes restants renvoyes par l'equipe sur Base sous un mois : jamais « fonds bloques ».
     expect(at("2027-03-01T12:00:00Z").slice(0, 2)).toEqual(["RECOVERY_PLANNED", "P0"]);
     expect(officialSourceCoverage(["hpp"]).withOfficialSource).toBe(1);

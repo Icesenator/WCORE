@@ -55,7 +55,7 @@ export default async function StatsPage() {
 
   if (!stats) {
     return (
-      <main className="mx-auto w-full px-4 py-16 text-center">
+      <main lang="en" className="mx-auto w-full px-4 py-16 text-center">
         <p className="text-muted mb-4">Stats unavailable</p>
         <Link href="/stats" className="text-accent hover:underline text-sm">Retry</Link>
       </main>
@@ -76,7 +76,7 @@ export default async function StatsPage() {
     : "—";
 
   return (
-    <main className="mx-auto w-full px-4 py-8 sm:px-6 sm:py-10">
+    <main lang="en" className="mx-auto w-full px-4 py-8 sm:px-6 sm:py-10">
 
       <div className="mb-8 flex items-center justify-between">
         <h1 className="text-2xl font-bold">Stats</h1>

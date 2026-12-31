@@ -196,7 +196,7 @@ export function CmcTableClient({ endpoint, title, description, kind }: CmcTableC
   }
 
   return (
-    <main className="w-full px-4 py-5 sm:px-6 sm:py-7">
+    <main lang="en" className="w-full px-4 py-5 sm:px-6 sm:py-7">
       <header className="mb-5 border-b border-border pb-5">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-3xl">

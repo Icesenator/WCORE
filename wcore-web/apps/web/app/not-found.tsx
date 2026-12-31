@@ -10,7 +10,7 @@ export default function NotFound() {
   // redevenait cadrable : aucun lien ici, pour qu'aucune navigation ne charge une page protegee dans un cadre tiers.
   const bare = isBareBubblesRoute(usePathname());
   return (
-    <main className="flex min-h-[60vh] w-full items-center justify-center p-4">
+    <main lang="en" className="flex min-h-[60vh] w-full items-center justify-center p-4">
       <div className="max-w-md space-y-4 text-center">
         <h2 className="text-6xl font-bold text-accent">404</h2>
         <h1 className="text-xl font-semibold">Page not found</h1>

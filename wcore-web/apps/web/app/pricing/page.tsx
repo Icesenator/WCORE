@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 
 export default function PricingPage() {
   return (
-    <main className="mx-auto w-full px-4 py-8">
+    <main lang="en" className="mx-auto w-full px-4 py-8">
 
       <h1 className="text-2xl font-bold mb-2">Pricing</h1>
       <p className="text-muted mb-8">Choose the plan that fits your needs.</p>

@@ -341,4 +341,6 @@ test("the page language follows the interface language, for screen readers and b
   await page.evaluate(() => localStorage.setItem("wcore_language", "fr"));
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "fr");
+  // Page ecrite seulement en anglais : son contenu garde sa vraie langue.
+  await expect(page.locator("main")).toHaveAttribute("lang", "en");
 });

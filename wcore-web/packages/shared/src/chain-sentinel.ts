@@ -756,6 +756,27 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     lastVerifiedAt: "2026-12-24T07:45:00Z",
   },
   {
+    chainKey: "hpp",
+    chainId: 190415,
+    name: "HPP Mainnet",
+    status: "WINDING_DOWN",
+    // 2026-12-31 : annonce officielle du 28/12/2026 lue en entier. Contrat de staking en pause le 31/01/2027 a 15:00 UTC, retraits vers Ethereum a
+    // lancer « by » le 19/02 (sans heure : debut de journee UTC retenu), arret le 28/02 a 14:59 UTC. Soldes HPP, CHIP, ETH et USDC.e restants
+    // renvoyes a la meme adresse sur Base sous un mois : annonce (PLANNED). Reseau absent du scan WCORE.
+    deadlines: [
+      { kind: "UNSTAKE_LAST", at: "2027-01-31T15:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP"] },
+      { kind: "BRIDGE_WITHDRAW_LAST", at: "2027-02-19T00:00:00Z", sourceIds: ["hpp-sunset"], assets: ["HPP", "ETH", "USDC.e"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-02-28T14:59:00Z", sourceIds: ["hpp-sunset"] },
+    ],
+    sources: {
+      "hpp-sunset": { url: "https://blog.hpp.io/moving-hpp-stack-to-base/", publisher: "HPP (blog officiel, annonce du 28/12/2026)", publisherEn: "HPP (official blog, announcement of 2026-12-28)", official: true, retrievedAt: "2026-12-31T09:45:00Z" },
+    },
+    recoveryAfterShutdown: "PLANNED",
+    recoveryNote: "Arrêt du réseau le 28/02/2027 à 14:59 UTC. Retirer HPP, ETH et USDC.e vers Ethereum en lançant le retrait au plus tard le 19/02 (jusqu'à 7 jours d'attente), puis le réclamer avant l'arrêt. HPP en staking : à sortir avant le 31/01 à 15:00 UTC, sinon l'équipe annonce le renvoyer sur Base mi-février. Après l'arrêt, l'équipe annonce envoyer les soldes HPP, CHIP, ETH et USDC.e restants à la même adresse sur Base sous un mois ; aucun autre actif n'est cité.",
+    recoveryNoteEn: "Network shutdown on 2027-02-28 at 14:59 UTC. Withdraw HPP, ETH and USDC.e to Ethereum by starting the withdrawal no later than 02-19 (up to 7 days' wait), then claim it before the shutdown. Staked HPP: unstake before 01-31 at 15:00 UTC, otherwise the team says it will return it on Base in mid-February. After the shutdown, the team says it will send remaining HPP, CHIP, ETH and USDC.e balances to the same address on Base within one month; no other asset is mentioned.",
+    lastVerifiedAt: "2026-12-31T09:45:00Z",
+  },
+  {
     chainKey: "boba",
     chainId: 288,
     name: "Boba Network",

@@ -39,6 +39,7 @@ const READ_GRAVITY = "2026-12-23T05:45:00Z"; // portail de reclamation ouvert
 const READ_ECLIPSE = "2026-12-23T07:47:53Z"; // avis de fermeture
 const READ_2027 = "2026-12-23T09:11:00Z"; // Constellation, Acala et Karura : fermetures de janvier et fevrier 2027
 const READ_20261224 = "2026-12-24T07:45:00Z"; // Scroll et Boba
+const READ_20261231 = "2026-12-31T09:45:00Z"; // HPP
 const READ_ZILLIQA = "2026-12-23T06:45:00Z"; // reseau gele, reclamation pas encore ouverte
 
 export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
@@ -338,6 +339,35 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
     },
     verifiedAt: READ_2027,
   },
+  hpp: {
+    appliesWhen: "PLANNED",
+    links: [
+      { sourceId: "bridge", labelFr: "Bridge officiel Arbitrum (retrait vers Ethereum)", labelEn: "Official Arbitrum bridge (withdrawal to Ethereum)" },
+      { sourceId: "staking", labelFr: "Portail HPP (sortie du staking)", labelEn: "HPP Portal (unstaking)" },
+      { sourceId: "notice", labelFr: "Annonce officielle de l'arrêt", labelEn: "Official sunset notice" },
+    ],
+    steps: [
+      { fr: "HPP en staking : choisir Unstake puis Claim sur le portail HPP avant le 31 janvier 2027 à 15:00 UTC ; il n'y a plus de délai d'attente.", en: "Staked HPP: choose Unstake then Claim on the HPP Portal before 31 January 2027 at 15:00 UTC; there is no waiting period any more.", sourceIds: ["notice", "staking"] },
+      { fr: "Sur le bridge Arbitrum, lancer le retrait de HPP Mainnet vers Ethereum au plus tard le 19 février 2027. Garder l'ETH qui paie les frais pour la fin.", en: "On the Arbitrum bridge, start the withdrawal from HPP Mainnet to Ethereum by 19 February 2027. Leave the ETH that pays for gas until last.", sourceIds: ["notice", "bridge"] },
+      { fr: "Attendre la confirmation (1 à 2 jours en général, jusqu'à 7), puis réclamer dans l'onglet « Txn History » avant le 28 février 2027 à 14:59 UTC.", en: "Wait for confirmation (usually 1 to 2 days, up to 7), then claim in the “Txn History” tab before 28 February 2027 at 14:59 UTC.", sourceIds: ["notice", "bridge"] },
+    ],
+    eligibility: [
+      { fr: "Soldes HPP, CHIP, ETH et USDC.e laissés sur le réseau : l'équipe annonce les envoyer à la même adresse sur Base dans le mois suivant l'arrêt, sans demande à faire. Aucun autre actif n'est cité.", en: "HPP, CHIP, ETH and USDC.e balances left on the network: the team says it will send them to the same address on Base within one month of the shutdown, with no request needed. No other asset is mentioned.", sourceIds: ["notice"] },
+      { fr: "Le CHIP ne passe par aucun de ces ponts : il sera seulement envoyé sur Base après l'arrêt. Le HPP déjà détenu sur Ethereum ou Base n'est pas concerné.", en: "CHIP cannot go through these bridges: it will only be sent to Base after the shutdown. HPP already held on Ethereum or Base is unaffected.", sourceIds: ["notice"] },
+    ],
+    feesAndRisks: [
+      { fr: "Il faut de l'ETH sur HPP Mainnet pour lancer le retrait et sur Ethereum pour le réclamer. Dès le 1er février 2027, on ne peut plus envoyer d'ETH vers HPP Mainnet.", en: "You need ETH on HPP Mainnet to start the withdrawal and on Ethereum to claim it. From 1 February 2027, ETH can no longer be sent to HPP Mainnet.", sourceIds: ["notice"] },
+      { fr: "Récompenses des saisons 1 et 2 : perdues si elles ne sont pas réclamées avant le 29 janvier 2027 à 14:59 UTC.", en: "Season 1 and 2 rewards: lost if not claimed before 29 January 2027 at 14:59 UTC.", sourceIds: ["notice"] },
+      { fr: "Aucun nouveau jeton ni échange n'est prévu : un site qui en propose un n'a aucun lien avec HPP.", en: "No new token or swap is planned: any site offering one is unrelated to HPP.", sourceIds: ["notice"] },
+    ],
+    sources: {
+      notice: { url: "https://blog.hpp.io/moving-hpp-stack-to-base/", publisher: "HPP (blog officiel)", publisherEn: "HPP (official blog)", official: true, retrievedAt: READ_20261231 },
+      bridge: { url: "https://portal.arbitrum.io/bridge?sourceChain=hpp-mainnet&destinationChain=ethereum", publisher: "Arbitrum (bridge officiel, lié depuis l'annonce)", publisherEn: "Arbitrum (official bridge, linked from the notice)", official: true, retrievedAt: READ_20261231 },
+      staking: { url: "https://portal.hpp.io/staking/", publisher: "HPP (portail officiel, lié depuis l'annonce)", publisherEn: "HPP (official portal, linked from the notice)", official: true, retrievedAt: READ_20261231 },
+    },
+    verifiedAt: READ_20261231,
+  },
+
   bob: {
     appliesWhen: "PLANNED",
     links: [

@@ -579,6 +579,19 @@ describe("adaptateur scans -> expositions", () => {
     expect(at("2026-12-26T09:00:00Z")[2]).toBe("P0");
     expect(at("2027-01-02T09:00:00Z")[1]).toBe("RECOVERY_WINDOW_OPEN");
   });
+  it("HPP Mainnet : staking au 31/01/2027, retraits a lancer avant le 19/02, arret le 28/02 a 14:59 UTC, puis renvoi sur Base", () => {
+    const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "hpp")!;
+    expect(r.chainId).toBe(190415);
+    expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate, d.assets])).toEqual([
+      ["UNSTAKE_LAST", "2027-01-31T15:00:00Z", undefined, ["HPP"]], ["BRIDGE_WITHDRAW_LAST", "2027-02-19T00:00:00Z", true, ["HPP", "ETH", "USDC.e"]], ["NETWORK_SHUTDOWN", "2027-02-28T14:59:00Z", undefined, undefined],
+    ]);
+    const at = (iso: string) => { const t = Date.parse(iso); const a = evaluateChain(r, [native({ asset: "ETH", balanceObservedAt: t - H })], t)!; return [a.code, a.severity, a.deadlineKind]; };
+    expect(at("2026-12-31T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P2", "BRIDGE_WITHDRAW_LAST"]);
+    expect(at("2027-02-15T12:00:00Z").slice(0, 2)).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
+    // Soldes restants renvoyes par l'equipe sur Base sous un mois : jamais « fonds bloques ».
+    expect(at("2027-03-01T12:00:00Z").slice(0, 2)).toEqual(["RECOVERY_PLANNED", "P0"]);
+    expect(officialSourceCoverage(["hpp"]).withOfficialSource).toBe(1);
+  });
   it("Boba : retrait et arret au 21/02/2027, BOBA en staking a sortir avant", () => {
     const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "boba")!;
     expect(r.chainId).toBe(288);

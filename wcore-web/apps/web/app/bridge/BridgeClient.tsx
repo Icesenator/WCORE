@@ -251,7 +251,7 @@ export function BridgeClient() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-6">
+    <main lang="en" className="mx-auto max-w-3xl px-4 py-6">
       <h1 className="text-2xl font-bold">Bridge</h1>
       <p className="mb-6 text-sm text-muted">
         {executionEnabled

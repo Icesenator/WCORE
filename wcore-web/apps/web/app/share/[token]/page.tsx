@@ -4,7 +4,7 @@ export const dynamic = "force-dynamic";
 
 export default function SharedScanPage() {
   return (
-    <main className="mx-auto w-full px-4 py-8">
+    <main lang="en" className="mx-auto w-full px-4 py-8">
       <SharedScanClient />
     </main>
   );

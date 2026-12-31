@@ -38,7 +38,7 @@ export default async function LeaderboardPage({ searchParams }: { searchParams: 
   const users = await loadLeaderboard(period);
 
   return (
-    <main className="mx-auto w-full px-4 py-8 sm:px-6 sm:py-10">
+    <main lang="en" className="mx-auto w-full px-4 py-8 sm:px-6 sm:py-10">
 
       <h1 className="mb-8 text-2xl font-bold">Leaderboard</h1>
 

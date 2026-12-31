@@ -319,7 +319,10 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     for (const t of [Date.parse("2026-12-31T12:00:00Z"), Date.parse("2027-01-02T00:00:00Z")]) {
       const a = evaluateChain(r, [native({ asset: "NEON", balanceObservedAt: t - H })], t)!;
       expect(a.code).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+      expect(a.severity).toBe("P1");
       expect(a.actionByMs).toBeNull();
+      expect(a.countdownMs).toBeNull();
+      expect(pendingNotifications([a], new Set()).map((x) => x.chainKey)).toEqual(["neon"]);
       expect(a.officialSourceUrls).toEqual(["https://neonevm.org/"]);
     }
     expect(r.recoveryNote).toMatch(/31 décembre 2026/);

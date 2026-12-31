@@ -76,7 +76,7 @@ export const RECOVERY_GUIDES: Readonly<Record<string, RecoveryGuide>> = {
     ],
     steps: [
       { fr: "Préparer dans le même navigateur un portefeuille compatible Neon EVM (MetaMask, Rabby…) et un portefeuille Solana (Phantom, Solflare…).", en: "Set up a Neon EVM-compatible wallet (MetaMask, Rabby…) and a Solana wallet (Phantom, Solflare…) in the same browser.", sourceIds: ["withdraw-doc"] },
-      { fr: "Sur NeonPass, connecter les deux portefeuilles ; seul le sens Neon → Solana reste ouvert, les dépôts étant fermés.", en: "On NeonPass, connect both wallets; only the Neon → Solana direction remains open, as deposits are closed.", sourceIds: ["withdraw-doc"] },
+      { fr: "Sur NeonPass, connecter les deux portefeuilles et choisir le sens Neon → Solana, seul sens prévu par la documentation (dépôts fermés). WCORE n'a pas vérifié qu'un retrait aboutit encore après le 31 décembre 2026.", en: "On NeonPass, connect both wallets and choose Neon → Solana, the only direction the docs provide for (deposits are closed). WCORE has not verified that a withdrawal still goes through after 31 December 2026.", sourceIds: ["withdraw-doc"] },
       { fr: "Choisir le jeton et le montant, vérifier les frais affichés, puis signer dans les deux portefeuilles.", en: "Choose the token and amount, check the displayed fees, then sign in both wallets.", sourceIds: ["withdraw-doc"] },
     ],
     eligibility: [

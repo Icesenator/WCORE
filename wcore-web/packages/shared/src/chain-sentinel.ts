@@ -246,8 +246,8 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
       "neon-site": { url: "https://neonevm.org/", publisher: "Neon EVM (site officiel)", publisherEn: "Neon EVM (official site)", official: true, retrievedAt: "2026-12-31T09:15:00Z" },
     },
     recoveryAfterShutdown: "UNKNOWN",
-    recoveryNote: "La date conseillée par Neon pour retirer ou migrer (avant le 31 décembre 2026) est passée. Relevé le 31/12 : le réseau produisait encore des blocs, sans support ni maintenance. Retirez sans attendre : il peut s'arrêter sans préavis, aucune date d'arrêt n'est publiée.",
-    recoveryNoteEn: "The date Neon advised for withdrawing or migrating (before 31 December 2026) has passed. Checked on 31 Dec: the network was still producing blocks, with no support or maintenance. Withdraw without waiting: it may stop without notice, as no shutdown date is published.",
+    recoveryNote: "La date conseillée par Neon pour retirer ou migrer (avant le 31 décembre 2026) est passée. Relevé le 31/12 : le réseau produisait encore des blocs ; son développement et son support ont pris fin le 1er octobre 2026. Retirez sans attendre : il peut s'arrêter sans préavis, aucune date d'arrêt n'est publiée.",
+    recoveryNoteEn: "The date Neon advised for withdrawing or migrating (before 31 December 2026) has passed. Checked on 31 Dec: the network was still producing blocks; its development and support ended on 1 October 2026. Withdraw without waiting: it may stop without notice, as no shutdown date is published.",
     lastVerifiedAt: "2026-12-31T09:15:00Z",
   },
   {

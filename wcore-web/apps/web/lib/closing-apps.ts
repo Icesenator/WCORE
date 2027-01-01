@@ -30,10 +30,11 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Repay your loans, withdraw your deposits and redeem your mCELO, mcUSD, mcEUR, mcREAL or mMOO tokens before December 27, without waiting for the last day: withdrawals depend on available liquidity. After that, any loan still open can be liquidated, with a penalty of 7% (CELO or cUSD collateral) or 12% (cEUR, cREAL or MOO), and the app will be retired.",
     },
     after: {
-      fr: "La date limite est passée : tout emprunt encore ouvert peut maintenant être liquidé, et l'équipe ne garantit plus l'accès à l'application. Si elle répond encore, remboursez et retirez sans attendre.",
-      en: "The deadline has passed: any loan still open can now be liquidated, and the team no longer guarantees access to the app. If it still answers, repay and withdraw without waiting.",
+      fr: "Moola a cessé son activité et son application est fermée. D'après l'équipe, vos dépôts se retirent encore directement depuis le contrat, sur Celoscan : la marche à suivre et les adresses sont dans sa page officielle, en lien ci-dessous. Un emprunt encore ouvert peut maintenant être liquidé, et peut bloquer le retrait : remboursez-le d'abord.",
+      en: "Moola has ceased operations and its app is closed. According to the team, you can still withdraw your deposits directly from the contract, on Celoscan: the steps and addresses are on its official page, linked below. A loan still open can now be liquidated, and can block the withdrawal: repay it first.",
     },
-    source: { url: "https://moola.market/wind-down.html", publisher: "Moola Market" }, verifiedAt: "2026-12-25T09:09:00Z",
+    // moola.market redirige vers cette page depuis la fermeture ; l'avis d'origine (wind-down.html) n'existe plus.
+    source: { url: "https://github.com/moolamarket/moola-v2#readme", publisher: "Moola Market (GitHub)" }, verifiedAt: "2027-01-01T10:15:00Z",
   },
   {
     id: "velocity", name: "Velocity", formerName: "Drift", network: "Solana", closesAt: "2026-12-31T00:00:00Z",
@@ -89,6 +90,43 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "The announced date has passed. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
     },
     source: { url: "https://x.com/DeFiTuna/status/2128573541272424675", publisher: "DefiTuna (X)" }, verifiedAt: "2026-12-24T19:06:00Z",
+  },
+  {
+    id: "perpl", name: "Perpl", network: "Monad", closesAt: "2027-01-31T00:00:00Z", approximate: true,
+    before: {
+      fr: "Les échanges sont arrêtés depuis le 17 décembre 2026 et les positions ont été soldées. Retirez votre solde avec le même wallet : sur app.perpl.xyz jusqu'au 3 janvier 2027, puis sur recovery.perpl.xyz jusqu'à sa fermeture le 31 janvier. Téléchargez votre historique avant le 3 janvier.",
+      en: "Trading stopped on December 17, 2026 and positions were settled. Withdraw your balance with the same wallet: on app.perpl.xyz until January 3, 2027, then on recovery.perpl.xyz until it closes on January 31. Download your trading history before January 3.",
+    },
+    after: {
+      fr: "La date annoncée pour la fermeture de la page de récupération est passée. Si elle répond encore, retirez votre solde sans attendre. L'annonce ne disait pas comment le récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced closing date of the recovery page has passed. If it still answers, withdraw your balance without waiting. The notice did not say how to recover it afterwards: check whether the team has published instructions since.",
+    },
+    source: { url: "https://x.com/perpltrade/status/2131060345720520971", publisher: "Perpl (X)" }, verifiedAt: "2027-01-01T10:25:00Z",
+  },
+  {
+    id: "turbos", name: "Turbos Finance", network: "Sui", closesAt: "2027-02-26T00:00:00Z", approximate: true,
+    before: {
+      fr: "Retirez vos fonds des pools et des coffres sur app.turbos.finance avant le 26 février 2027. Les dépôts et les échanges sont arrêtés, et l'équipe n'assure plus d'assistance.",
+      en: "Withdraw your funds from pools and vaults on app.turbos.finance before February 26, 2027. Deposits and swaps are disabled, and the team no longer provides support.",
+    },
+    after: {
+      fr: "La date annoncée est passée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced date has passed. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
+    },
+    source: { url: "https://x.com/Turbos_finance/status/2137356601376072034", publisher: "Turbos Finance (X)" }, verifiedAt: "2027-01-01T10:20:00Z",
+  },
+  {
+    // closesAt : fermeture du site. L'échéance des emprunts (12 janvier) est dans le texte, qui reste vrai après.
+    id: "save", name: "Save", formerName: "Solend", network: "Solana", closesAt: "2027-03-01T00:00:00Z", approximate: true,
+    before: {
+      fr: "Emprunts : remboursez-les avant le 12 janvier 2027, ceux encore ouverts à cette date seront fermés par l'équipe. Dépôts : retirez-les sur save.finance avant le 1er mars 2027, date de fermeture du site. Ensuite, le retrait restera possible directement sur la blockchain, d'après l'équipe.",
+      en: "Loans: repay them before January 12, 2027; those still open on that date will be closed by the team. Deposits: withdraw them on save.finance before March 1, 2027, when the site goes offline. After that, withdrawing directly onchain will remain possible, according to the team.",
+    },
+    after: {
+      fr: "La date annoncée pour la fermeture du site est passée. D'après l'équipe, vos dépôts se retirent encore directement sur la blockchain : voyez si elle a publié la marche à suivre.",
+      en: "The announced closing date of the site has passed. According to the team, you can still withdraw your deposits directly onchain: check whether it has published the steps.",
+    },
+    source: { url: "https://x.com/save_finance/status/2137932517638594709", publisher: "Save (X)" }, verifiedAt: "2027-01-01T10:20:00Z",
   },
 ];
 

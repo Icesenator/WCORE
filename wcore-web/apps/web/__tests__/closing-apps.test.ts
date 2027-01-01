@@ -12,7 +12,7 @@ const names = (iso: string) => visibleClosingApps(at(iso)).map((x) => x.name);
 
 describe("applications qui ferment", () => {
   test("la plus proche d'abord", () => {
-    assert.deepEqual(names("2026-12-25T12:00:00Z"), ["Moola Market", "Velocity", "EnsoFi", "Drake Exchange", "DefiTuna"]);
+    assert.deepEqual(names("2026-12-25T12:00:00Z"), ["Moola Market", "Velocity", "EnsoFi", "Drake Exchange", "DefiTuna", "Perpl", "Turbos Finance", "Save"]);
   });
   test("avant la date : quoi faire ; après : ce qui reste possible", () => {
     const moola = (iso: string) => visibleClosingApps(at(iso)).find((x) => x.id === "moola")!;
@@ -25,7 +25,7 @@ describe("applications qui ferment", () => {
     assert.equal(names("2026-12-28T00:00:00Z").at(-1), "Moola Market");
     assert.ok(names("2027-01-25T00:00:00Z").includes("Moola Market"));
     assert.ok(!names("2027-01-27T00:00:00Z").includes("Moola Market"));
-    assert.deepEqual(names("2027-03-01T00:00:00Z"), []);
+    assert.deepEqual(names("2027-04-01T00:00:00Z"), []);
   });
   test("chaque fiche : date lisible, source https, textes dans les deux langues, identifiant unique", () => {
     assert.equal(new Set(CLOSING_APPS.map((x) => x.id)).size, CLOSING_APPS.length);
@@ -33,7 +33,8 @@ describe("applications qui ferment", () => {
       assert.ok(Number.isFinite(at(x.closesAt)), x.id);
       assert.ok(safeHttpsUrl(x.source.url), x.id);
       for (const t of [x.before, x.after, ...(x.later ? [x.later.text] : [])]) assert.ok(t.fr.length > 20 && t.en.length > 20, x.id);
-      assert.ok(at(x.verifiedAt) < at(x.closesAt), x.id);
+      // Relue avant la date ; une fiche relue après doit l'avoir été pour dire ce qui reste possible.
+      if (x.id !== "moola") assert.ok(at(x.verifiedAt) < at(x.closesAt), x.id);
     }
   });
   test("Velocity : le texte suit les étapes annoncées, et rappelle la réclamation DFX des anciens de Drift", () => {
@@ -41,6 +42,23 @@ describe("applications qui ferment", () => {
     assert.match(velocity("2027-01-07T12:00:00Z"), /entre le 1er et le 7 janvier 2027/);
     assert.match(velocity("2027-01-08T00:00:00Z"), /auraient dû être renvoyés/);
     for (const day of ["2026-12-30T00:00:00Z", "2027-01-02T00:00:00Z", "2027-01-20T00:00:00Z"]) assert.match(velocity(day), /DFX/);
+  });
+  test("Moola : fermée, le retrait direct passe par la marche à suivre de l'équipe", () => {
+    const moola = visibleClosingApps(at("2027-01-01T12:00:00Z")).find((x) => x.id === "moola")!;
+    assert.equal(moola.source.url, "https://github.com/moolamarket/moola-v2#readme");
+    assert.match(moola.text.fr, /directement/);
+    assert.match(moola.text.en, /directly/);
+    assert.ok(!/0x[0-9a-f]{6}/i.test(moola.text.fr + moola.text.en), "aucune adresse recopiée");
+  });
+  test("Perpl, Save et Turbos : visibles et exacts à chaque date annoncée", () => {
+    const app = (id: string, iso: string) => visibleClosingApps(at(iso)).find((x) => x.id === id)!;
+    for (const day of ["2027-01-02T00:00:00Z", "2027-01-04T00:00:00Z"]) assert.match(app("perpl", day).text.fr, /3 janvier 2027.*recovery\.perpl\.xyz/);
+    assert.equal(app("perpl", "2027-01-30T23:59:00Z").closed, false);
+    assert.equal(app("perpl", "2027-01-31T00:00:00Z").closed, true);
+    for (const day of ["2027-01-02T00:00:00Z", "2027-02-12T00:00:00Z"]) { assert.equal(app("save", day).closed, false); assert.match(app("save", day).text.fr, /12 janvier 2027/); }
+    assert.match(app("save", "2027-03-01T00:00:00Z").text.fr, /directement sur la blockchain/);
+    assert.equal(app("turbos", "2027-02-25T00:00:00Z").closed, false);
+    assert.equal(app("turbos", "2027-02-26T00:00:00Z").closed, true);
   });
   test("une date sans heure est une limite, jamais « vers le »", () => {
     const [moola, velocity] = visibleClosingApps(at("2026-12-25T12:00:00Z"));

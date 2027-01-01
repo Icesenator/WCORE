@@ -513,6 +513,17 @@ describe("echeance annoncee au jour, sans heure", () => {
     const [f] = stop(true).deadlines;
     expect(code({ deadlines: [f!, { kind: "NETWORK_SHUTDOWN", at: day, sourceIds: ["s1"] }] }, day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
   });
+  it("un deblocage a lancer N jours avant reste date au jour calcule, sans journee de plus", () => {
+    const at = (iso: string) => { const t = Date.parse(iso); return evaluateChain(rec({ deadlines: [{ kind: "WITHDRAW_LAST", at: day, sourceIds: ["s1"], approximate: true }] }), [native({ kind: "STAKING", unbondingDays: 7, balanceObservedAt: t - H })], t)!.code; };
+    expect(at("2027-03-02T23:59:59Z")).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(at("2027-03-03T12:00:00Z")).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+  it("fin de reclamation : l'heure publiee par l'une des deux sources l'emporte aussi", () => {
+    const end = { kind: "CLAIM_END" as const, at: day, sourceIds: ["s1"] };
+    const claim = { recoveryAfterShutdown: "AVAILABLE" as const, deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: "2027-01-10T00:00:00Z", sourceIds: ["s1"] }, { ...end, approximate: true }, end] };
+    expect(code(claim, "2027-03-09T23:59:59Z")).toBe("RECOVERY_WINDOW_OPEN");
+    expect(code(claim, day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
   it("le dernier jour d'une reclamation reste ouvert", () => {
     const claim = { recoveryAfterShutdown: "AVAILABLE" as const, deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: "2027-01-10T00:00:00Z", sourceIds: ["s1"] }, { kind: "CLAIM_END" as const, at: day, sourceIds: ["s1"], approximate: true }] };
     expect(code(claim, "2027-03-10T12:00:00Z")).toBe("RECOVERY_WINDOW_OPEN");

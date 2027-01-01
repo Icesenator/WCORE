@@ -893,8 +893,12 @@ const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NE
 /**
  * Sortie, arret ou fin de reclamation annonces au jour, sans heure : rien n'est dit ferme avant la fin de ce jour.
  * Un deblocage ou une position a fermer « avant le » jour dit, et une date conseillee, passent des son debut.
+ * Si une autre source donne une heure pour le meme type au meme instant, c'est elle qui vaut.
  */
-const graceMs = (f: DeadlineFact): number => (f.approximate && !f.advisory && (f.kind === "CLAIM_END" || EXIT_KINDS.includes(f.kind)) ? DAY_MS : 0);
+function graceMs(f: DeadlineFact, all: readonly DeadlineFact[]): number {
+  if (f.kind !== "CLAIM_END" && !EXIT_KINDS.includes(f.kind)) return 0;
+  return all.every((o) => o.kind !== f.kind || Date.parse(o.at) !== Date.parse(f.at) || (o.approximate && !o.advisory)) ? DAY_MS : 0;
+}
 
 function factOfficialUrls(rec: ChainLifecycleRecord, f: DeadlineFact): string[] {
   return f.sourceIds.map((id) => rec.sources[id]).filter((s): s is SourceRef => !!s && s.official).map((s) => s.url);
@@ -935,7 +939,8 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
     candidates.push({
       kind,
       actionByMs: actionBy,
-      overAtMs: actionBy + Math.min(...facts.filter((f) => Date.parse(f.at) === earliest).map(graceMs)),
+      // Date calculee (deblocage a lancer N jours avant) : aucune journee de plus.
+      overAtMs: actionBy === earliest ? earliest + graceMs(facts.find((f) => Date.parse(f.at) === earliest)!, facts) : actionBy,
       conflict: officialTimes.size > 1,
       officialSourceUrls: Array.from(new Set(facts.flatMap((f) => factOfficialUrls(rec, f)))),
       verified: officialFacts.length > 0,
@@ -1018,12 +1023,12 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
   const passed = !bd || bd.overAtMs <= nowMs;
   if (passed) {
     // Reclamations closes a la date publiee : une fiche pas encore relue ne les dit plus ouvertes ni annoncees.
-    const claimEnds = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => Date.parse(f.at) + graceMs(f)).filter(Number.isFinite);
+    const claimEnds = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => Date.parse(f.at) + graceMs(f, rec.deadlines)).filter(Number.isFinite);
     const claimOver = claimEnds.length > 0 && claimEnds.every((t) => t <= nowMs);
     if (rec.recoveryAfterShutdown === "AVAILABLE" && !claimOver && exposure !== "ZERO_ATTESTED") {
       // L echeance utile devient la fin de la fenetre de reclamation, si elle est publiee.
       const claim = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => ({ f, t: Date.parse(f.at) }))
-        .filter((x) => Number.isFinite(x.t) && x.t + graceMs(x.f) > nowMs).sort((a, b) => a.t - b.t)[0];
+        .filter((x) => Number.isFinite(x.t) && x.t + graceMs(x.f, rec.deadlines) > nowMs).sort((a, b) => a.t - b.t)[0];
       const a = mk("RECOVERY_WINDOW_OPEN", "P0");
       if (claim) {
         const urls = factOfficialUrls(rec, claim.f);

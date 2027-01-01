@@ -893,11 +893,16 @@ const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NE
 /**
  * Sortie, arret ou fin de reclamation annonces au jour, sans heure : rien n'est dit ferme avant la fin de ce jour.
  * Un deblocage ou une position a fermer « avant le » jour dit, et une date conseillee, passent des son debut.
- * Si une autre source donne une heure pour le meme type au meme instant, c'est elle qui vaut.
  */
-function graceMs(f: DeadlineFact, all: readonly DeadlineFact[]): number {
-  if (f.kind !== "CLAIM_END" && !EXIT_KINDS.includes(f.kind)) return 0;
-  return all.every((o) => o.kind !== f.kind || Date.parse(o.at) !== Date.parse(f.at) || (o.approximate && !o.advisory)) ? DAY_MS : 0;
+const graceMs = (f: DeadlineFact): number => (f.approximate && !f.advisory && (f.kind === "CLAIM_END" || EXIT_KINDS.includes(f.kind)) ? DAY_MS : 0);
+
+/** Une date sans heure s'efface quand une autre source donne l'heure du meme evenement, le meme jour et pour les memes actifs. */
+function preferPublishedHours(facts: readonly DeadlineFact[]): DeadlineFact[] {
+  return facts.filter((f) => !f.approximate || !facts.some((o) => {
+    const later = Date.parse(o.at) - Date.parse(f.at);
+    return o.kind === f.kind && !o.approximate && !o.advisory === !f.advisory && later >= 0 && later < DAY_MS
+      && (!o.assets?.length || o.assets.join() === f.assets?.join());
+  }));
 }
 
 function factOfficialUrls(rec: ChainLifecycleRecord, f: DeadlineFact): string[] {
@@ -915,7 +920,7 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   if (!rec.deadlines.length) return null;
   const byKind = new Map<DeadlineKind, DeadlineFact[]>();
   const held = exposures.filter((e) => e.covered === false || e.balance === null || (e.balance ?? 0) > 0);
-  for (const f of rec.deadlines) {
+  for (const f of preferPublishedHours(rec.deadlines)) {
     const t = Date.parse(f.at);
     if (!Number.isFinite(t)) continue;
     // Une echeance limitee a certains actifs ne contraint que si une position les concerne
@@ -940,7 +945,7 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
       kind,
       actionByMs: actionBy,
       // Date calculee (deblocage a lancer N jours avant) : aucune journee de plus.
-      overAtMs: actionBy === earliest ? earliest + graceMs(facts.find((f) => Date.parse(f.at) === earliest)!, facts) : actionBy,
+      overAtMs: actionBy === earliest ? earliest + Math.min(...facts.filter((f) => Date.parse(f.at) === earliest).map(graceMs)) : actionBy,
       conflict: officialTimes.size > 1,
       officialSourceUrls: Array.from(new Set(facts.flatMap((f) => factOfficialUrls(rec, f)))),
       verified: officialFacts.length > 0,
@@ -1023,12 +1028,13 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
   const passed = !bd || bd.overAtMs <= nowMs;
   if (passed) {
     // Reclamations closes a la date publiee : une fiche pas encore relue ne les dit plus ouvertes ni annoncees.
-    const claimEnds = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => Date.parse(f.at) + graceMs(f, rec.deadlines)).filter(Number.isFinite);
+    const claims = preferPublishedHours(rec.deadlines).filter((f) => f.kind === "CLAIM_END");
+    const claimEnds = claims.map((f) => Date.parse(f.at) + graceMs(f)).filter(Number.isFinite);
     const claimOver = claimEnds.length > 0 && claimEnds.every((t) => t <= nowMs);
     if (rec.recoveryAfterShutdown === "AVAILABLE" && !claimOver && exposure !== "ZERO_ATTESTED") {
       // L echeance utile devient la fin de la fenetre de reclamation, si elle est publiee.
-      const claim = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => ({ f, t: Date.parse(f.at) }))
-        .filter((x) => Number.isFinite(x.t) && x.t + graceMs(x.f, rec.deadlines) > nowMs).sort((a, b) => a.t - b.t)[0];
+      const claim = claims.map((f) => ({ f, t: Date.parse(f.at) }))
+        .filter((x) => Number.isFinite(x.t) && x.t + graceMs(x.f) > nowMs).sort((a, b) => a.t - b.t)[0];
       const a = mk("RECOVERY_WINDOW_OPEN", "P0");
       if (claim) {
         const urls = factOfficialUrls(rec, claim.f);

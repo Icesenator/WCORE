@@ -513,6 +513,20 @@ describe("echeance annoncee au jour, sans heure", () => {
     const [f] = stop(true).deadlines;
     expect(code({ deadlines: [f!, { kind: "NETWORK_SHUTDOWN", at: day, sourceIds: ["s1"] }] }, day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
   });
+  it("heure publiee plus tard le meme jour : elle remplace la date sans heure, pour un arret comme pour une reclamation", () => {
+    const noon = "2027-03-10T12:00:00Z";
+    const alert = (over: Partial<ChainLifecycleRecord>, iso: string) => { const t = Date.parse(iso); const a = evaluateChain(rec(over), [native({ balanceObservedAt: t - H })], t)!; return [a.code, a.actionByMs, a.deadlineApproximate]; };
+    const halt = { deadlines: [...stop(true).deadlines, { kind: "NETWORK_SHUTDOWN" as const, at: noon, sourceIds: ["s1"] }] };
+    expect(alert(halt, "2027-03-10T11:59:59Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", Date.parse(noon), false]);
+    expect(alert(halt, noon)[0]).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    const end = { kind: "CLAIM_END" as const, at: day, sourceIds: ["s1"], approximate: true };
+    const claim = { recoveryAfterShutdown: "AVAILABLE" as const, deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: "2027-01-10T00:00:00Z", sourceIds: ["s1"] }, end, { ...end, at: noon, approximate: undefined }] };
+    expect(alert(claim, "2027-03-10T11:59:59Z")).toEqual(["RECOVERY_WINDOW_OPEN", Date.parse(noon), false]);
+    expect(alert(claim, noon)[0]).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    // Une heure donnee pour un seul actif ne vaut pas pour les autres.
+    const one = { deadlines: [...stop(true).deadlines, { kind: "NETWORK_SHUTDOWN" as const, at: noon, sourceIds: ["s1"], assets: ["XYZ"] }] };
+    expect(alert(one, "2027-03-10T13:00:00Z")[0]).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+  });
   it("un deblocage a lancer N jours avant reste date au jour calcule, sans journee de plus", () => {
     const at = (iso: string) => { const t = Date.parse(iso); return evaluateChain(rec({ deadlines: [{ kind: "WITHDRAW_LAST", at: day, sourceIds: ["s1"], approximate: true }] }), [native({ kind: "STAKING", unbondingDays: 7, balanceObservedAt: t - H })], t)!.code; };
     expect(at("2027-03-02T23:59:59Z")).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");

@@ -70,6 +70,14 @@ describe("applications qui ferment", () => {
     assert.equal(app("turbos", "2027-02-25T00:00:00Z").closed, false);
     assert.equal(app("turbos", "2027-02-26T00:00:00Z").closed, true);
   });
+  test("jour de fermeture annoncé sans heure : rien n'est dit passé, le site ou l'application reste à essayer", () => {
+    for (const x of CLOSING_APPS.filter((y) => y.approximate && y.id !== "moola")) {
+      const day = visibleClosingApps(at(x.closesAt) + 12 * 3_600_000).find((y) => y.id === x.id)!.text;
+      assert.match(day.fr, /est arrivée\. Si .* répond encore, retirez/, x.id);
+      assert.match(day.en, /has been reached\. If .* still answers, withdraw/, x.id);
+    }
+    assert.match(visibleClosingApps(at("2027-03-01T12:00:00Z")).find((x) => x.id === "save")!.text.en, /directly onchain/);
+  });
   test("une date sans heure est une limite, jamais « vers le »", () => {
     const [moola, velocity] = visibleClosingApps(at("2026-12-25T12:00:00Z"));
     assert.equal(closingDateLabel(moola!, "fr"), "avant le 2026-12-27 (heure non annoncée)");

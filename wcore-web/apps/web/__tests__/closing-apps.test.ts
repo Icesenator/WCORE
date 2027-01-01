@@ -86,6 +86,12 @@ describe("applications qui ferment", () => {
       const app = visibleClosingApps(at(day) + 12 * 3_600_000).find((x) => x.id === id)!;
       assert.equal(closingDateLabel(app, "fr"), `le ${day} (heure non annoncée)`);
       assert.equal(closingDateLabel(app, "en"), `on ${day} (time not announced)`);
+      // Le jour même, le texte donne encore l'adresse où retirer ; avant, aucun texte ne fait croire que la veille est le dernier jour.
+      const site = { perpl: "recovery.perpl.xyz", turbos: "app.turbos.finance", save: "save.finance" }[id];
+      for (const text of Object.values(app.text)) assert.ok(text.includes(site), id);
+      const early = [app.before, ...(app.midway ? [app.midway.text] : [])];
+      const [fr, en] = { perpl: [/avant[^.;]*31 janvier/, /before[^.;]*January 31/], turbos: [/avant[^.;]*26 février/, /before[^.;]*February 26/], save: [/avant[^.;]*1er mars/, /before[^.;]*March 1/] }[id];
+      for (const text of early) { assert.doesNotMatch(text.fr, fr!, id); assert.doesNotMatch(text.en, en!, id); }
     }
   });
   test("une date sans heure est une limite, jamais « vers le »", () => {

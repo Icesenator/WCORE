@@ -189,7 +189,8 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(nextStep("constellation", "2027-01-17T00:00:00Z", "DAG")[0]).toBe(PLANNED);
     expect(nextStep("constellation", "2028-01-16T23:59:59Z", "DAG")[0]).toBe(PLANNED);
     // Reclamations closes : plus rien n'est annonce, meme si la fiche n'a pas ete relue.
-    expect(nextStep("constellation", "2028-01-17T00:00:00Z", "DAG").slice(0, 2)).toEqual([LOST, "P0"]);
+    expect(nextStep("constellation", "2028-01-17T12:00:00Z", "DAG")[0]).toBe(PLANNED); // jour annonce sans heure
+    expect(nextStep("constellation", "2028-01-18T00:00:00Z", "DAG").slice(0, 2)).toEqual([LOST, "P0"]);
   });
   it("reclamation close : ni ouverte ni annoncee, quel que soit l'etat inscrit dans la fiche", () => {
     const deadlines = [{ kind: "NETWORK_SHUTDOWN" as const, at: "2026-10-01T00:00:00Z", sourceIds: ["s1"] }, { kind: "CLAIM_END" as const, at: "2026-11-07T12:00:00Z", sourceIds: ["s1"] }];
@@ -213,7 +214,8 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
       expect(evaluateChain(r, [], Date.parse("2026-12-23T09:00:00Z"))!.deadlineKind).toBe("UNSTAKE_LAST");
       expect(nextStep(key, "2026-12-23T09:00:00Z", "USDC")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-02-10", true]);
       expect(nextStep(key, "2027-02-09T23:59:59Z", "USDC")).toEqual([ACT, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
-      expect(nextStep(key, "2027-02-10T00:00:00Z", "USDC")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
+      expect(nextStep(key, "2027-02-10T23:59:59Z", "USDC")[0]).toBe(ACT);
+      expect(nextStep(key, "2027-02-11T00:00:00Z", "USDC")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
       // Deblocage ferme : l'arret du reseau prend le relais, rien n'est dit bloque avant lui.
       expect(nextStep(key, `${unstake}T00:00:00Z`, liquid, "ERC20").slice(0, 4)).toEqual([ACT, "P1", "NETWORK_SHUTDOWN", "2027-02-10"]);
     }
@@ -498,6 +500,51 @@ describe("scenarios synthetiques", () => {
   });
 });
 
+describe("echeance annoncee au jour, sans heure", () => {
+  const day = "2027-03-10T00:00:00Z";
+  const code = (over: Partial<ChainLifecycleRecord>, iso: string) => { const t = Date.parse(iso); return evaluateChain(rec(over), [native({ balanceObservedAt: t - H })], t)!.code; };
+  const stop = (approximate?: boolean) => ({ deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: day, sourceIds: ["s1"], ...(approximate ? { approximate } : {}) }] });
+  it("valable toute la journee ; avec une heure publiee, elle passe a l'heure dite", () => {
+    expect(code(stop(true), "2027-03-10T12:00:00Z")).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(code(stop(true), "2027-03-11T00:00:00Z")).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(code(stop(), day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+  it("deux sources au meme instant : l'heure publiee par l'une l'emporte", () => {
+    const [f] = stop(true).deadlines;
+    expect(code({ deadlines: [f!, { kind: "NETWORK_SHUTDOWN", at: day, sourceIds: ["s1"] }] }, day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+  it("heure publiee plus tard le meme jour : elle remplace la date sans heure, pour un arret comme pour une reclamation", () => {
+    const noon = "2027-03-10T12:00:00Z";
+    const alert = (over: Partial<ChainLifecycleRecord>, iso: string) => { const t = Date.parse(iso); const a = evaluateChain(rec(over), [native({ balanceObservedAt: t - H })], t)!; return [a.code, a.actionByMs, a.deadlineApproximate]; };
+    const halt = { deadlines: [...stop(true).deadlines, { kind: "NETWORK_SHUTDOWN" as const, at: noon, sourceIds: ["s1"] }] };
+    expect(alert(halt, "2027-03-10T11:59:59Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", Date.parse(noon), false]);
+    expect(alert(halt, noon)[0]).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    const end = { kind: "CLAIM_END" as const, at: day, sourceIds: ["s1"], approximate: true };
+    const claim = { recoveryAfterShutdown: "AVAILABLE" as const, deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: "2027-01-10T00:00:00Z", sourceIds: ["s1"] }, end, { ...end, at: noon, approximate: undefined }] };
+    expect(alert(claim, "2027-03-10T11:59:59Z")).toEqual(["RECOVERY_WINDOW_OPEN", Date.parse(noon), false]);
+    expect(alert(claim, noon)[0]).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    // Une heure donnee pour un seul actif ne vaut pas pour les autres.
+    const one = { deadlines: [...stop(true).deadlines, { kind: "NETWORK_SHUTDOWN" as const, at: noon, sourceIds: ["s1"], assets: ["XYZ"] }] };
+    expect(alert(one, "2027-03-10T13:00:00Z")[0]).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+  });
+  it("un deblocage a lancer N jours avant reste date au jour calcule, sans journee de plus", () => {
+    const at = (iso: string) => { const t = Date.parse(iso); return evaluateChain(rec({ deadlines: [{ kind: "WITHDRAW_LAST", at: day, sourceIds: ["s1"], approximate: true }] }), [native({ kind: "STAKING", unbondingDays: 7, balanceObservedAt: t - H })], t)!.code; };
+    expect(at("2027-03-02T23:59:59Z")).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(at("2027-03-03T12:00:00Z")).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+  it("fin de reclamation : l'heure publiee par l'une des deux sources l'emporte aussi", () => {
+    const end = { kind: "CLAIM_END" as const, at: day, sourceIds: ["s1"] };
+    const claim = { recoveryAfterShutdown: "AVAILABLE" as const, deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: "2027-01-10T00:00:00Z", sourceIds: ["s1"] }, { ...end, approximate: true }, end] };
+    expect(code(claim, "2027-03-09T23:59:59Z")).toBe("RECOVERY_WINDOW_OPEN");
+    expect(code(claim, day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+  it("le dernier jour d'une reclamation reste ouvert", () => {
+    const claim = { recoveryAfterShutdown: "AVAILABLE" as const, deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: "2027-01-10T00:00:00Z", sourceIds: ["s1"] }, { kind: "CLAIM_END" as const, at: day, sourceIds: ["s1"], approximate: true }] };
+    expect(code(claim, "2027-03-10T12:00:00Z")).toBe("RECOVERY_WINDOW_OPEN");
+    expect(code(claim, "2027-03-11T00:00:00Z")).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+});
+
 describe("deduplication, notifications, surveillance", () => {
   const r = rec({ deadlines: [{ kind: "WITHDRAW_LAST", at: new Date(NOW + 3 * D).toISOString(), sourceIds: ["s1"] }] });
   it("meme alerte = inchangee ; date officielle mise a jour = DEADLINE_CHANGED, pas un doublon", () => {
@@ -598,6 +645,23 @@ describe("adaptateur scans -> expositions", () => {
     // Soldes restants renvoyes par l'equipe sur Base sous un mois : jamais « fonds bloques ».
     expect(at("2027-03-01T12:00:00Z").slice(0, 2)).toEqual(["RECOVERY_PLANNED", "P0"]);
     expect(officialSourceCoverage(["hpp"]).withOfficialSource).toBe(1);
+  });
+  it("zkLink Nova : retraits rouverts vers quatre reseaux, retrait et arret au 25/01/2027", () => {
+    const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "zklinknova")!;
+    expect([r.chainId, r.status, r.recoveryAfterShutdown]).toEqual([810180, "WINDING_DOWN", "UNKNOWN"]);
+    expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate, d.assets])).toEqual([
+      ["WITHDRAW_LAST", "2027-01-25T00:00:00Z", true, undefined], ["NETWORK_SHUTDOWN", "2027-01-25T00:00:00Z", true, undefined],
+    ]);
+    const at = (iso: string) => { const t = Date.parse(iso); const a = evaluateChain(r, [native({ asset: "ETH", balanceObservedAt: t - H })], t)!; return [a.code, a.severity]; };
+    // Les retraits sont ouverts : agir avant la date, jamais « fonds bloqués » tant que le réseau tourne.
+    expect(at("2027-01-01T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P1"]);
+    expect(at("2027-01-17T23:59:59Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P1"]);
+    expect(at("2027-01-18T00:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
+    // Jour annonce sans heure : la sortie peut encore etre ouverte toute la journee.
+    for (const t of ["2027-01-25T00:00:00Z", "2027-01-25T12:00:00Z", "2027-01-25T23:59:59Z"]) expect(at(t), t).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
+    expect(at("2027-01-26T00:00:00Z")).toEqual(["FUNDS_STRANDED_AFTER_SHUTDOWN", "P0"]);
+    // Les actifs sortis par les ponts compromis restent suspendus : la note ne promet pas que tout peut sortir.
+    for (const note of [r.recoveryNote!, r.recoveryNoteEn!]) for (const name of ["Linea", "Arbitrum", "Manta", "zkSync Era", "Ethereum", "Optimism", "Mantle", "Base"]) expect(note).toContain(name);
   });
   it("Boba : retrait et arret au 21/02/2027, BOBA en staking a sortir avant", () => {
     const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "boba")!;

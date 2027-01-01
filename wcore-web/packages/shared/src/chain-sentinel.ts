@@ -499,24 +499,25 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainKey: "zklinknova",
     chainId: 810180,
     name: "zkLink Nova",
-    status: "RETIRED",
-    // 2026-11-22 : RETIRED faute de mieux, ce n'est PAS un arret annonce. Compte X officiel (posts du 29 et du 30/10/2026,
-    // relus) : exploit du contrat Arbitrator sur Ethereum et Optimism ; « Block production on zkLink Nova suspended » et
-    // canaux de retrait « temporarily disabled » ; reprise seulement « after we have fully confirmed that all risks have been
-    // eliminated ». Prime de recuperation des fonds voles (jusqu'a 20 %), sans plan de remboursement des utilisateurs.
-    // Aucune mise a jour officielle lue apres le 30/10/2026. Le reseau ne produit plus de blocs et rien ne peut sortir :
-    // un statut ACTIVE ou UNKNOWN masquerait des fonds bloques. Si la reprise est annoncee, repasser la fiche en ACTIVE.
-    // Observation WCORE, hors source officielle : le RPC public rend un dernier bloc date du 29/10/2026.
-    // Aucune echeance publiee : pas de deadline. Recuperation UNKNOWN, jamais NOT_AVAILABLE sans source.
-    deadlines: [],
+    status: "WINDING_DOWN",
+    // 2026-11-22 : fiche RETIRED, reseau suspendu et retraits coupes apres l'exploit du 28-29/10/2026.
+    // 2027-01-01 : annonces officielles lues en entier. 26/11 : « network services have been restored », retraits rouverts ; ponts d'Ethereum,
+    // Optimism, Mantle et Base compromis, actifs « under investigation ». 25/12 : « Official Sunset Date: January 25, 2027 », sans heure (debut de
+    // journee UTC retenu), retraits a terminer « before the deadline ». Le portail, lu le 01/01, n'ouvre plus que Linea, Arbitrum, Manta et
+    // zkSync Era (Scroll, cite le 26/11, est ferme). Rien sur l'apres-arret : UNKNOWN. Le reseau produit de nouveau des blocs.
+    deadlines: [
+      { kind: "WITHDRAW_LAST", at: "2027-01-25T00:00:00Z", sourceIds: ["zklink-sunset"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-01-25T00:00:00Z", sourceIds: ["zklink-sunset"], approximate: true },
+    ],
     sources: {
-      "zklink-halt": { url: "https://x.com/zkLink_Official/status/2115792847098216545", publisher: "zkLink (compte X officiel, mise a jour du 29/10/2026)", publisherEn: "zkLink (official X account, update of 2026-10-29)", official: true, retrievedAt: "2026-11-22T08:40:00Z" },
-      "zklink-bounty": { url: "https://x.com/zkLink_Official/status/2116211025104216124", publisher: "zkLink (compte X officiel, 30/10/2026)", publisherEn: "zkLink (official X account, 2026-10-30)", official: true, retrievedAt: "2026-11-22T08:40:00Z" },
+      "zklink-sunset": { url: "https://x.com/zkLink_Official/status/2136508023095095447", publisher: "zkLink (compte X officiel, annonce du 25/12/2026)", publisherEn: "zkLink (official X account, announcement of 2026-12-25)", official: true, retrievedAt: "2027-01-01T10:20:00Z" },
+      "zklink-restored": { url: "https://x.com/zkLink_Official/status/2125894223182606469", publisher: "zkLink (compte X officiel, 26/11/2026)", publisherEn: "zkLink (official X account, 2026-11-26)", official: true, retrievedAt: "2027-01-01T10:20:00Z" },
+      "zklink-portal": { url: "https://portal.zklink.io/withdraw", publisher: "zkLink (portail officiel de retrait)", publisherEn: "zkLink (official withdrawal portal)", official: true, retrievedAt: "2027-01-01T10:10:00Z" },
     },
     recoveryAfterShutdown: "UNKNOWN",
-    recoveryNote: "Reseau suspendu, pas ferme : « Block production on zkLink Nova suspended » et retraits « temporarily disabled » depuis l'exploit du 28-29/10/2026. Reprise annoncee seulement « after we have fully confirmed that all risks have been eliminated », sans date. Aucun plan de remboursement des utilisateurs publie a ce jour (seule une prime pour retrouver les fonds voles).",
-    recoveryNoteEn: "Network suspended, not closed: “Block production on zkLink Nova suspended” and withdrawals “temporarily disabled” since the 2026-10-28/29 exploit. Restoration announced only “after we have fully confirmed that all risks have been eliminated”, with no date. No user reimbursement plan published to date (only a bounty to recover the stolen funds).",
-    lastVerifiedAt: "2026-11-22T08:40:00Z",
+    recoveryNote: "Arrêt du réseau annoncé pour le 25/01/2027, sans heure. Les retraits ont rouvert, sur portal.zklink.io, vers Linea, Arbitrum, Manta et zkSync Era seulement (portail lu le 01/01/2027 ; la liste peut encore changer) : lancez-les tôt, le portail prévient qu'ils peuvent être longs et demande de ne pas relancer un retrait en cours. Gardez de quoi payer les frais sur le réseau d'arrivée pour réclamer. Retraits vers Ethereum, Optimism, Mantle et Base toujours suspendus depuis l'exploit d'octobre 2026 : l'équipe dit enquêter sur les actifs concernés. L'annonce ne dit rien de ce qui restera après l'arrêt.",
+    recoveryNoteEn: "Network shutdown announced for 2027-01-25, with no time given. Withdrawals have reopened, on portal.zklink.io, to Linea, Arbitrum, Manta and zkSync Era only (portal read on 2027-01-01; the list may still change): start them early, as the portal warns they may take longer and asks you not to resubmit a pending withdrawal. Keep enough gas on the destination network to claim. Withdrawals to Ethereum, Optimism, Mantle and Base remain suspended since the October 2026 exploit: the team says the affected assets are under investigation. The announcement does not say what happens to funds left after the shutdown.",
+    lastVerifiedAt: "2027-01-01T10:20:00Z",
   },
   {
     chainKey: "cyber",
@@ -871,6 +872,8 @@ export interface BindingDeadline {
   kind: DeadlineKind;
   /** Moment ou l'utilisateur doit avoir AGI (ms). */
   actionByMs: number;
+  /** Moment ou l'echeance est passee (ms) : actionByMs, ou la fin du jour annonce (voir graceMs). */
+  overAtMs: number;
   /** Deux sources officielles ou plus donnent des dates differentes pour ce type. */
   conflict: boolean;
   officialSourceUrls: string[];
@@ -883,6 +886,24 @@ export interface BindingDeadline {
 }
 
 const DAY_MS = 86400000;
+
+/** Sorties dont la fermeture bloque les fonds. */
+const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NETWORK_SHUTDOWN"];
+
+/**
+ * Sortie, arret ou fin de reclamation annonces au jour, sans heure : rien n'est dit ferme avant la fin de ce jour.
+ * Un deblocage ou une position a fermer « avant le » jour dit, et une date conseillee, passent des son debut.
+ */
+const graceMs = (f: DeadlineFact): number => (f.approximate && !f.advisory && (f.kind === "CLAIM_END" || EXIT_KINDS.includes(f.kind)) ? DAY_MS : 0);
+
+/** Une date sans heure s'efface quand une autre source donne l'heure du meme evenement, le meme jour et pour les memes actifs. */
+function preferPublishedHours(facts: readonly DeadlineFact[]): DeadlineFact[] {
+  return facts.filter((f) => !f.approximate || !facts.some((o) => {
+    const later = Date.parse(o.at) - Date.parse(f.at);
+    return o.kind === f.kind && !o.approximate && !o.advisory === !f.advisory && later >= 0 && later < DAY_MS
+      && (!o.assets?.length || o.assets.join() === f.assets?.join());
+  }));
+}
 
 function factOfficialUrls(rec: ChainLifecycleRecord, f: DeadlineFact): string[] {
   return f.sourceIds.map((id) => rec.sources[id]).filter((s): s is SourceRef => !!s && s.official).map((s) => s.url);
@@ -899,7 +920,7 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   if (!rec.deadlines.length) return null;
   const byKind = new Map<DeadlineKind, DeadlineFact[]>();
   const held = exposures.filter((e) => e.covered === false || e.balance === null || (e.balance ?? 0) > 0);
-  for (const f of rec.deadlines) {
+  for (const f of preferPublishedHours(rec.deadlines)) {
     const t = Date.parse(f.at);
     if (!Number.isFinite(t)) continue;
     // Une echeance limitee a certains actifs ne contraint que si une position les concerne
@@ -923,6 +944,8 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
     candidates.push({
       kind,
       actionByMs: actionBy,
+      // Date calculee (deblocage a lancer N jours avant) : aucune journee de plus.
+      overAtMs: actionBy === earliest ? earliest + Math.min(...facts.filter((f) => Date.parse(f.at) === earliest).map(graceMs)) : actionBy,
       conflict: officialTimes.size > 1,
       officialSourceUrls: Array.from(new Set(facts.flatMap((f) => factOfficialUrls(rec, f)))),
       verified: officialFacts.length > 0,
@@ -932,11 +955,10 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   if (!candidates.length) return null;
   // Une sortie deja fermee (retrait, bridge ou arret passe) prime sur toute echeance future :
   // les fonds sont alors deja bloques, meme si le reseau tourne encore.
-  const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NETWORK_SHUTDOWN"];
-  const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits || f.advisory)).sort((a, b) => b.actionByMs - a.actionByMs);
+  const closedExits = candidates.filter((c) => c.overAtMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits || f.advisory)).sort((a, b) => b.actionByMs - a.actionByMs);
   if (closedExits.length) return closedExits[0] ?? null;
-  const future = candidates.filter((c) => c.actionByMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);
-  const adviceMissed = candidates.some((c) => c.actionByMs <= nowMs && byKind.get(c.kind)!.some((f) => f.advisory));
+  const future = candidates.filter((c) => c.overAtMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);
+  const adviceMissed = candidates.some((c) => c.overAtMs <= nowMs && byKind.get(c.kind)!.some((f) => f.advisory));
   if (future[0]) return adviceMissed ? { ...future[0], adviceMissed } : future[0];
   return candidates.sort((a, b) => b.actionByMs - a.actionByMs)[0] ?? null;
 }
@@ -1003,15 +1025,16 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
   if (!bd && rec.status === "WINDING_DOWN" && rec.deadlines.length === 0) {
     return exposure === "ZERO_ATTESTED" ? mk("RETIRED_NO_EXPOSURE", "P2") : mk("ACTION_REQUIRED_BEFORE_DEADLINE", "P1");
   }
-  const passed = !bd || bd.actionByMs <= nowMs;
+  const passed = !bd || bd.overAtMs <= nowMs;
   if (passed) {
     // Reclamations closes a la date publiee : une fiche pas encore relue ne les dit plus ouvertes ni annoncees.
-    const claimEnds = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => Date.parse(f.at)).filter(Number.isFinite);
+    const claims = preferPublishedHours(rec.deadlines).filter((f) => f.kind === "CLAIM_END");
+    const claimEnds = claims.map((f) => Date.parse(f.at) + graceMs(f)).filter(Number.isFinite);
     const claimOver = claimEnds.length > 0 && claimEnds.every((t) => t <= nowMs);
     if (rec.recoveryAfterShutdown === "AVAILABLE" && !claimOver && exposure !== "ZERO_ATTESTED") {
       // L echeance utile devient la fin de la fenetre de reclamation, si elle est publiee.
-      const claim = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => ({ f, t: Date.parse(f.at) }))
-        .filter((x) => Number.isFinite(x.t) && x.t > nowMs).sort((a, b) => a.t - b.t)[0];
+      const claim = claims.map((f) => ({ f, t: Date.parse(f.at) }))
+        .filter((x) => Number.isFinite(x.t) && x.t + graceMs(x.f) > nowMs).sort((a, b) => a.t - b.t)[0];
       const a = mk("RECOVERY_WINDOW_OPEN", "P0");
       if (claim) {
         const urls = factOfficialUrls(rec, claim.f);

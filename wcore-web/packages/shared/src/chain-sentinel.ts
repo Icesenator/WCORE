@@ -872,7 +872,7 @@ export interface BindingDeadline {
   kind: DeadlineKind;
   /** Moment ou l'utilisateur doit avoir AGI (ms). */
   actionByMs: number;
-  /** Moment ou l'echeance est passee (ms) : actionByMs, ou la fin du jour annonce quand aucune heure n'est publiee. */
+  /** Moment ou l'echeance est passee (ms) : actionByMs, ou la fin du jour annonce (voir graceMs). */
   overAtMs: number;
   /** Deux sources officielles ou plus donnent des dates differentes pour ce type. */
   conflict: boolean;
@@ -887,8 +887,14 @@ export interface BindingDeadline {
 
 const DAY_MS = 86400000;
 
-/** Une echeance annoncee au jour, sans heure, vaut toute sa journee ; une date conseillee passe des son debut. */
-const graceMs = (f: DeadlineFact): number => (f.approximate && !f.advisory ? DAY_MS : 0);
+/** Sorties dont la fermeture bloque les fonds. */
+const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NETWORK_SHUTDOWN"];
+
+/**
+ * Sortie, arret ou fin de reclamation annonces au jour, sans heure : rien n'est dit ferme avant la fin de ce jour.
+ * Un deblocage ou une position a fermer « avant le » jour dit, et une date conseillee, passent des son debut.
+ */
+const graceMs = (f: DeadlineFact): number => (f.approximate && !f.advisory && (f.kind === "CLAIM_END" || EXIT_KINDS.includes(f.kind)) ? DAY_MS : 0);
 
 function factOfficialUrls(rec: ChainLifecycleRecord, f: DeadlineFact): string[] {
   return f.sourceIds.map((id) => rec.sources[id]).filter((s): s is SourceRef => !!s && s.official).map((s) => s.url);
@@ -929,7 +935,7 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
     candidates.push({
       kind,
       actionByMs: actionBy,
-      overAtMs: actionBy + Math.max(...facts.filter((f) => Date.parse(f.at) === earliest).map(graceMs)),
+      overAtMs: actionBy + Math.min(...facts.filter((f) => Date.parse(f.at) === earliest).map(graceMs)),
       conflict: officialTimes.size > 1,
       officialSourceUrls: Array.from(new Set(facts.flatMap((f) => factOfficialUrls(rec, f)))),
       verified: officialFacts.length > 0,
@@ -939,7 +945,6 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   if (!candidates.length) return null;
   // Une sortie deja fermee (retrait, bridge ou arret passe) prime sur toute echeance future :
   // les fonds sont alors deja bloques, meme si le reseau tourne encore.
-  const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NETWORK_SHUTDOWN"];
   const closedExits = candidates.filter((c) => c.overAtMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits || f.advisory)).sort((a, b) => b.actionByMs - a.actionByMs);
   if (closedExits.length) return closedExits[0] ?? null;
   const future = candidates.filter((c) => c.overAtMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);

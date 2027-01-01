@@ -202,7 +202,7 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     }
   });
   it("Acala et Karura : arret le 10/02/2027 ; le deblocage du LDOT et du LKSM finit bien avant", () => {
-    for (const [key, chainId, liquid, unstake, next, severity] of [["acala", 787, "LDOT", "2027-01-12", "2027-01-13", "P1"], ["karura", 686, "LKSM", "2027-02-02", "2027-02-03", "P0"]] as const) {
+    for (const [key, chainId, liquid, unstake] of [["acala", 787, "LDOT", "2027-01-12"], ["karura", 686, "LKSM", "2027-02-02"]] as const) {
       const r = get(key);
       // Un retour « au mieux » vers Asset Hub, sans demande a faire et sans garantie, n'est pas une reclamation annoncee.
       expect([r.chainId, r.status, r.recoveryAfterShutdown]).toEqual([chainId, "WINDING_DOWN", "UNKNOWN"]);
@@ -217,8 +217,7 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
       expect(nextStep(key, "2027-02-10T23:59:59Z", "USDC")[0]).toBe(ACT);
       expect(nextStep(key, "2027-02-11T00:00:00Z", "USDC")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
       // Deblocage ferme : l'arret du reseau prend le relais, rien n'est dit bloque avant lui.
-      expect(nextStep(key, `${unstake}T23:59:59Z`, liquid, "ERC20").slice(0, 3)).toEqual([ACT, "P0", "UNSTAKE_LAST"]);
-      expect(nextStep(key, `${next}T00:00:00Z`, liquid, "ERC20").slice(0, 4)).toEqual([ACT, severity, "NETWORK_SHUTDOWN", "2027-02-10"]);
+      expect(nextStep(key, `${unstake}T00:00:00Z`, liquid, "ERC20").slice(0, 4)).toEqual([ACT, "P1", "NETWORK_SHUTDOWN", "2027-02-10"]);
     }
   });
   it("sortie fermee : fonds bloques, sauf si la source cite d'autres routes encore ouvertes", () => {
@@ -509,6 +508,10 @@ describe("echeance annoncee au jour, sans heure", () => {
     expect(code(stop(true), "2027-03-10T12:00:00Z")).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
     expect(code(stop(true), "2027-03-11T00:00:00Z")).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
     expect(code(stop(), day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+  it("deux sources au meme instant : l'heure publiee par l'une l'emporte", () => {
+    const [f] = stop(true).deadlines;
+    expect(code({ deadlines: [f!, { kind: "NETWORK_SHUTDOWN", at: day, sourceIds: ["s1"] }] }, day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
   });
   it("le dernier jour d'une reclamation reste ouvert", () => {
     const claim = { recoveryAfterShutdown: "AVAILABLE" as const, deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: "2027-01-10T00:00:00Z", sourceIds: ["s1"] }, { kind: "CLAIM_END" as const, at: day, sourceIds: ["s1"], approximate: true }] };

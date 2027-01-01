@@ -189,7 +189,8 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     expect(nextStep("constellation", "2027-01-17T00:00:00Z", "DAG")[0]).toBe(PLANNED);
     expect(nextStep("constellation", "2028-01-16T23:59:59Z", "DAG")[0]).toBe(PLANNED);
     // Reclamations closes : plus rien n'est annonce, meme si la fiche n'a pas ete relue.
-    expect(nextStep("constellation", "2028-01-17T00:00:00Z", "DAG").slice(0, 2)).toEqual([LOST, "P0"]);
+    expect(nextStep("constellation", "2028-01-17T12:00:00Z", "DAG")[0]).toBe(PLANNED); // jour annonce sans heure
+    expect(nextStep("constellation", "2028-01-18T00:00:00Z", "DAG").slice(0, 2)).toEqual([LOST, "P0"]);
   });
   it("reclamation close : ni ouverte ni annoncee, quel que soit l'etat inscrit dans la fiche", () => {
     const deadlines = [{ kind: "NETWORK_SHUTDOWN" as const, at: "2026-10-01T00:00:00Z", sourceIds: ["s1"] }, { kind: "CLAIM_END" as const, at: "2026-11-07T12:00:00Z", sourceIds: ["s1"] }];
@@ -201,7 +202,7 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
     }
   });
   it("Acala et Karura : arret le 10/02/2027 ; le deblocage du LDOT et du LKSM finit bien avant", () => {
-    for (const [key, chainId, liquid, unstake] of [["acala", 787, "LDOT", "2027-01-12"], ["karura", 686, "LKSM", "2027-02-02"]] as const) {
+    for (const [key, chainId, liquid, unstake, next, severity] of [["acala", 787, "LDOT", "2027-01-12", "2027-01-13", "P1"], ["karura", 686, "LKSM", "2027-02-02", "2027-02-03", "P0"]] as const) {
       const r = get(key);
       // Un retour « au mieux » vers Asset Hub, sans demande a faire et sans garantie, n'est pas une reclamation annoncee.
       expect([r.chainId, r.status, r.recoveryAfterShutdown]).toEqual([chainId, "WINDING_DOWN", "UNKNOWN"]);
@@ -213,9 +214,11 @@ describe("registre verifie (sources officielles lues le 2026-11-07)", () => {
       expect(evaluateChain(r, [], Date.parse("2026-12-23T09:00:00Z"))!.deadlineKind).toBe("UNSTAKE_LAST");
       expect(nextStep(key, "2026-12-23T09:00:00Z", "USDC")).toEqual([ACT, "P2", "NETWORK_SHUTDOWN", "2027-02-10", true]);
       expect(nextStep(key, "2027-02-09T23:59:59Z", "USDC")).toEqual([ACT, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
-      expect(nextStep(key, "2027-02-10T00:00:00Z", "USDC")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
+      expect(nextStep(key, "2027-02-10T23:59:59Z", "USDC")[0]).toBe(ACT);
+      expect(nextStep(key, "2027-02-11T00:00:00Z", "USDC")).toEqual([LOST, "P0", "NETWORK_SHUTDOWN", "2027-02-10", true]);
       // Deblocage ferme : l'arret du reseau prend le relais, rien n'est dit bloque avant lui.
-      expect(nextStep(key, `${unstake}T00:00:00Z`, liquid, "ERC20").slice(0, 4)).toEqual([ACT, "P1", "NETWORK_SHUTDOWN", "2027-02-10"]);
+      expect(nextStep(key, `${unstake}T23:59:59Z`, liquid, "ERC20").slice(0, 3)).toEqual([ACT, "P0", "UNSTAKE_LAST"]);
+      expect(nextStep(key, `${next}T00:00:00Z`, liquid, "ERC20").slice(0, 4)).toEqual([ACT, severity, "NETWORK_SHUTDOWN", "2027-02-10"]);
     }
   });
   it("sortie fermee : fonds bloques, sauf si la source cite d'autres routes encore ouvertes", () => {
@@ -498,6 +501,22 @@ describe("scenarios synthetiques", () => {
   });
 });
 
+describe("echeance annoncee au jour, sans heure", () => {
+  const day = "2027-03-10T00:00:00Z";
+  const code = (over: Partial<ChainLifecycleRecord>, iso: string) => { const t = Date.parse(iso); return evaluateChain(rec(over), [native({ balanceObservedAt: t - H })], t)!.code; };
+  const stop = (approximate?: boolean) => ({ deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: day, sourceIds: ["s1"], ...(approximate ? { approximate } : {}) }] });
+  it("valable toute la journee ; avec une heure publiee, elle passe a l'heure dite", () => {
+    expect(code(stop(true), "2027-03-10T12:00:00Z")).toBe("ACTION_REQUIRED_BEFORE_DEADLINE");
+    expect(code(stop(true), "2027-03-11T00:00:00Z")).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+    expect(code(stop(), day)).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+  it("le dernier jour d'une reclamation reste ouvert", () => {
+    const claim = { recoveryAfterShutdown: "AVAILABLE" as const, deadlines: [{ kind: "NETWORK_SHUTDOWN" as const, at: "2027-01-10T00:00:00Z", sourceIds: ["s1"] }, { kind: "CLAIM_END" as const, at: day, sourceIds: ["s1"], approximate: true }] };
+    expect(code(claim, "2027-03-10T12:00:00Z")).toBe("RECOVERY_WINDOW_OPEN");
+    expect(code(claim, "2027-03-11T00:00:00Z")).toBe("FUNDS_STRANDED_AFTER_SHUTDOWN");
+  });
+});
+
 describe("deduplication, notifications, surveillance", () => {
   const r = rec({ deadlines: [{ kind: "WITHDRAW_LAST", at: new Date(NOW + 3 * D).toISOString(), sourceIds: ["s1"] }] });
   it("meme alerte = inchangee ; date officielle mise a jour = DEADLINE_CHANGED, pas un doublon", () => {
@@ -608,8 +627,11 @@ describe("adaptateur scans -> expositions", () => {
     const at = (iso: string) => { const t = Date.parse(iso); const a = evaluateChain(r, [native({ asset: "ETH", balanceObservedAt: t - H })], t)!; return [a.code, a.severity]; };
     // Les retraits sont ouverts : agir avant la date, jamais « fonds bloqués » tant que le réseau tourne.
     expect(at("2027-01-01T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P1"]);
-    expect(at("2027-01-19T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
-    expect(at("2027-01-26T12:00:00Z")).toEqual(["FUNDS_STRANDED_AFTER_SHUTDOWN", "P0"]);
+    expect(at("2027-01-17T23:59:59Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P1"]);
+    expect(at("2027-01-18T00:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
+    // Jour annonce sans heure : la sortie peut encore etre ouverte toute la journee.
+    for (const t of ["2027-01-25T00:00:00Z", "2027-01-25T12:00:00Z", "2027-01-25T23:59:59Z"]) expect(at(t), t).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
+    expect(at("2027-01-26T00:00:00Z")).toEqual(["FUNDS_STRANDED_AFTER_SHUTDOWN", "P0"]);
     // Les actifs sortis par les ponts compromis restent suspendus : la note ne promet pas que tout peut sortir.
     for (const note of [r.recoveryNote!, r.recoveryNoteEn!]) for (const name of ["Linea", "Arbitrum", "Manta", "zkSync Era", "Ethereum", "Optimism", "Mantle", "Base"]) expect(note).toContain(name);
   });

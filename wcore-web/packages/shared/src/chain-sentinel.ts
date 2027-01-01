@@ -872,6 +872,8 @@ export interface BindingDeadline {
   kind: DeadlineKind;
   /** Moment ou l'utilisateur doit avoir AGI (ms). */
   actionByMs: number;
+  /** Moment ou l'echeance est passee (ms) : actionByMs, ou la fin du jour annonce quand aucune heure n'est publiee. */
+  overAtMs: number;
   /** Deux sources officielles ou plus donnent des dates differentes pour ce type. */
   conflict: boolean;
   officialSourceUrls: string[];
@@ -884,6 +886,9 @@ export interface BindingDeadline {
 }
 
 const DAY_MS = 86400000;
+
+/** Une echeance annoncee au jour, sans heure, vaut toute sa journee ; une date conseillee passe des son debut. */
+const graceMs = (f: DeadlineFact): number => (f.approximate && !f.advisory ? DAY_MS : 0);
 
 function factOfficialUrls(rec: ChainLifecycleRecord, f: DeadlineFact): string[] {
   return f.sourceIds.map((id) => rec.sources[id]).filter((s): s is SourceRef => !!s && s.official).map((s) => s.url);
@@ -924,6 +929,7 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
     candidates.push({
       kind,
       actionByMs: actionBy,
+      overAtMs: actionBy + Math.max(...facts.filter((f) => Date.parse(f.at) === earliest).map(graceMs)),
       conflict: officialTimes.size > 1,
       officialSourceUrls: Array.from(new Set(facts.flatMap((f) => factOfficialUrls(rec, f)))),
       verified: officialFacts.length > 0,
@@ -934,10 +940,10 @@ export function bindingDeadline(rec: ChainLifecycleRecord, exposures: readonly E
   // Une sortie deja fermee (retrait, bridge ou arret passe) prime sur toute echeance future :
   // les fonds sont alors deja bloques, meme si le reseau tourne encore.
   const EXIT_KINDS: DeadlineKind[] = ["BRIDGE_WITHDRAW_LAST", "WITHDRAW_LAST", "NETWORK_SHUTDOWN"];
-  const closedExits = candidates.filter((c) => c.actionByMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits || f.advisory)).sort((a, b) => b.actionByMs - a.actionByMs);
+  const closedExits = candidates.filter((c) => c.overAtMs <= nowMs && EXIT_KINDS.includes(c.kind) && !byKind.get(c.kind)!.every((f) => f.otherExits || f.advisory)).sort((a, b) => b.actionByMs - a.actionByMs);
   if (closedExits.length) return closedExits[0] ?? null;
-  const future = candidates.filter((c) => c.actionByMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);
-  const adviceMissed = candidates.some((c) => c.actionByMs <= nowMs && byKind.get(c.kind)!.some((f) => f.advisory));
+  const future = candidates.filter((c) => c.overAtMs > nowMs).sort((a, b) => a.actionByMs - b.actionByMs);
+  const adviceMissed = candidates.some((c) => c.overAtMs <= nowMs && byKind.get(c.kind)!.some((f) => f.advisory));
   if (future[0]) return adviceMissed ? { ...future[0], adviceMissed } : future[0];
   return candidates.sort((a, b) => b.actionByMs - a.actionByMs)[0] ?? null;
 }
@@ -1004,15 +1010,15 @@ export function evaluateChain(rec: ChainLifecycleRecord, exposures: readonly Exp
   if (!bd && rec.status === "WINDING_DOWN" && rec.deadlines.length === 0) {
     return exposure === "ZERO_ATTESTED" ? mk("RETIRED_NO_EXPOSURE", "P2") : mk("ACTION_REQUIRED_BEFORE_DEADLINE", "P1");
   }
-  const passed = !bd || bd.actionByMs <= nowMs;
+  const passed = !bd || bd.overAtMs <= nowMs;
   if (passed) {
     // Reclamations closes a la date publiee : une fiche pas encore relue ne les dit plus ouvertes ni annoncees.
-    const claimEnds = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => Date.parse(f.at)).filter(Number.isFinite);
+    const claimEnds = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => Date.parse(f.at) + graceMs(f)).filter(Number.isFinite);
     const claimOver = claimEnds.length > 0 && claimEnds.every((t) => t <= nowMs);
     if (rec.recoveryAfterShutdown === "AVAILABLE" && !claimOver && exposure !== "ZERO_ATTESTED") {
       // L echeance utile devient la fin de la fenetre de reclamation, si elle est publiee.
       const claim = rec.deadlines.filter((f) => f.kind === "CLAIM_END").map((f) => ({ f, t: Date.parse(f.at) }))
-        .filter((x) => Number.isFinite(x.t) && x.t > nowMs).sort((a, b) => a.t - b.t)[0];
+        .filter((x) => Number.isFinite(x.t) && x.t + graceMs(x.f) > nowMs).sort((a, b) => a.t - b.t)[0];
       const a = mk("RECOVERY_WINDOW_OPEN", "P0");
       if (claim) {
         const urls = factOfficialUrls(rec, claim.f);

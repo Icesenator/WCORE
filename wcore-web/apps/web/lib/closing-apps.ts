@@ -13,6 +13,8 @@ export interface ClosingApp {
   /** The team gave a day, not an hour. */
   approximate?: boolean;
   before: Text;
+  /** Replaces `before` from this moment on, when a step announced before the closure has passed. */
+  midway?: { from: string; text: Text };
   after: Text;
   /** Replaces `after` from this moment on. */
   later?: { from: string; text: Text };
@@ -94,8 +96,15 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
   {
     id: "perpl", name: "Perpl", network: "Monad", closesAt: "2027-01-31T00:00:00Z", approximate: true,
     before: {
-      fr: "Les échanges sont arrêtés depuis le 17 décembre 2026 et les positions ont été soldées. Retirez votre solde avec le même wallet : sur app.perpl.xyz jusqu'au 3 janvier 2027, puis sur recovery.perpl.xyz jusqu'à sa fermeture le 31 janvier. Téléchargez votre historique avant le 3 janvier.",
-      en: "Trading stopped on December 17, 2026 and positions were settled. Withdraw your balance with the same wallet: on app.perpl.xyz until January 3, 2027, then on recovery.perpl.xyz until it closes on January 31. Download your trading history before January 3.",
+      fr: "Les échanges sont arrêtés depuis le 17 décembre 2026 et les positions ont été soldées. Retirez votre solde avec le même wallet : sur app.perpl.xyz jusqu'au 3 janvier 2027, puis sur recovery.perpl.xyz jusqu'à sa fermeture le 31 janvier. Téléchargez votre historique tant que l'application répond.",
+      en: "Trading stopped on December 17, 2026 and positions were settled. Withdraw your balance with the same wallet: on app.perpl.xyz until January 3, 2027, then on recovery.perpl.xyz until it closes on January 31. Download your trading history while the app still answers.",
+    },
+    midway: {
+      from: "2027-01-04T00:00:00Z",
+      text: {
+        fr: "Les échanges sont arrêtés, les positions ont été soldées et l'application devait s'éteindre le 3 janvier 2027. Retirez votre solde, avec le même wallet, sur recovery.perpl.xyz avant sa fermeture le 31 janvier.",
+        en: "Trading has stopped, positions were settled and the app was due to go offline on January 3, 2027. Withdraw your balance, with the same wallet, on recovery.perpl.xyz before it closes on January 31.",
+      },
     },
     after: {
       fr: "La date annoncée pour la fermeture de la page de récupération est passée. Si elle répond encore, retirez votre solde sans attendre. L'annonce ne disait pas comment le récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
@@ -116,11 +125,18 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
     source: { url: "https://x.com/Turbos_finance/status/2137356601376072034", publisher: "Turbos Finance (X)" }, verifiedAt: "2027-01-01T10:20:00Z",
   },
   {
-    // closesAt : fermeture du site. L'échéance des emprunts (12 janvier) est dans le texte, qui reste vrai après.
+    // closesAt : fermeture du site. L'échéance des emprunts (12 janvier) est une étape (midway).
     id: "save", name: "Save", formerName: "Solend", network: "Solana", closesAt: "2027-03-01T00:00:00Z", approximate: true,
     before: {
       fr: "Emprunts : remboursez-les avant le 12 janvier 2027, ceux encore ouverts à cette date seront fermés par l'équipe. Dépôts : retirez-les sur save.finance avant le 1er mars 2027, date de fermeture du site. Ensuite, le retrait restera possible directement sur la blockchain, d'après l'équipe.",
       en: "Loans: repay them before January 12, 2027; those still open on that date will be closed by the team. Deposits: withdraw them on save.finance before March 1, 2027, when the site goes offline. After that, withdrawing directly onchain will remain possible, according to the team.",
+    },
+    midway: {
+      from: "2027-01-12T00:00:00Z",
+      text: {
+        fr: "Dépôts : retirez-les sur save.finance avant le 1er mars 2027, date de fermeture du site. Ensuite, le retrait restera possible directement sur la blockchain, d'après l'équipe. Emprunts : la date limite du 12 janvier est passée, l'équipe a annoncé fermer ceux encore ouverts ; vérifiez votre position.",
+        en: "Deposits: withdraw them on save.finance before March 1, 2027, when the site goes offline. After that, withdrawing directly onchain will remain possible, according to the team. Loans: the January 12 deadline has passed and the team said it would close those still open; check your position.",
+      },
     },
     after: {
       fr: "La date annoncée pour la fermeture du site est passée. D'après l'équipe, vos dépôts se retirent encore directement sur la blockchain : voyez si elle a publié la marche à suivre.",
@@ -162,7 +178,9 @@ export function visibleClosingApps(nowMs: number): ClosingAppView[] {
     .map((app) => {
       const closesAtMs = Date.parse(app.closesAt);
       const closed = nowMs >= closesAtMs;
-      return { ...app, closesAtMs, closed, text: !closed ? app.before : app.later && nowMs >= Date.parse(app.later.from) ? app.later.text : app.after };
+      const step = closed ? app.later : app.midway;
+      const text = step && nowMs >= Date.parse(step.from) ? step.text : closed ? app.after : app.before;
+      return { ...app, closesAtMs, closed, text };
     })
     .filter((app) => nowMs < app.closesAtMs + KEEP_AFTER_CLOSING_MS)
     .sort((a, b) => Number(a.closed) - Number(b.closed) || a.closesAtMs - b.closesAtMs);

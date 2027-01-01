@@ -33,9 +33,9 @@ describe("applications qui ferment", () => {
       assert.ok(Number.isFinite(at(x.closesAt)), x.id);
       assert.ok(safeHttpsUrl(x.source.url), x.id);
       for (const t of [x.before, x.after, ...(x.later ? [x.later.text] : [])]) assert.ok(t.fr.length > 20 && t.en.length > 20, x.id);
-      // Relue avant la date ; une fiche relue après doit l'avoir été pour dire ce qui reste possible.
-      if (x.id !== "moola") assert.ok(at(x.verifiedAt) < at(x.closesAt), x.id);
     }
+    // Relues avant leur date ; seule Moola l'a été après, pour dire ce qui reste possible.
+    assert.deepEqual(CLOSING_APPS.filter((x) => at(x.verifiedAt) >= at(x.closesAt)).map((x) => x.id), ["moola"]);
   });
   test("Velocity : le texte suit les étapes annoncées, et rappelle la réclamation DFX des anciens de Drift", () => {
     const velocity = (iso: string) => visibleClosingApps(at(iso)).find((x) => x.id === "velocity")!.text.fr;
@@ -52,10 +52,18 @@ describe("applications qui ferment", () => {
   });
   test("Perpl, Save et Turbos : visibles et exacts à chaque date annoncée", () => {
     const app = (id: string, iso: string) => visibleClosingApps(at(iso)).find((x) => x.id === id)!;
-    for (const day of ["2027-01-02T00:00:00Z", "2027-01-04T00:00:00Z"]) assert.match(app("perpl", day).text.fr, /3 janvier 2027.*recovery\.perpl\.xyz/);
+    assert.match(app("perpl", "2027-01-03T23:59:00Z").text.fr, /app\.perpl\.xyz jusqu'au 3 janvier 2027.*historique/);
+    // L'application est éteinte : plus d'historique à télécharger, seule la page de récupération reste.
+    for (const t of Object.values(app("perpl", "2027-01-04T00:00:00Z").text)) { assert.match(t, /recovery\.perpl\.xyz/); assert.doesNotMatch(t, /app\.perpl\.xyz|historique|history/); }
     assert.equal(app("perpl", "2027-01-30T23:59:00Z").closed, false);
     assert.equal(app("perpl", "2027-01-31T00:00:00Z").closed, true);
-    for (const day of ["2027-01-02T00:00:00Z", "2027-02-12T00:00:00Z"]) { assert.equal(app("save", day).closed, false); assert.match(app("save", day).text.fr, /12 janvier 2027/); }
+    assert.match(app("save", "2027-01-11T23:59:00Z").text.fr, /remboursez-les avant le 12 janvier 2027/);
+    for (const day of ["2027-01-12T00:00:00Z", "2027-02-12T00:00:00Z"]) {
+      assert.equal(app("save", day).closed, false);
+      assert.match(app("save", day).text.fr, /1er mars 2027/);
+      assert.doesNotMatch(app("save", day).text.fr, /remboursez-les avant/);
+      assert.doesNotMatch(app("save", day).text.en, /repay them before/);
+    }
     assert.match(app("save", "2027-03-01T00:00:00Z").text.fr, /directement sur la blockchain/);
     assert.equal(app("turbos", "2027-02-25T00:00:00Z").closed, false);
     assert.equal(app("turbos", "2027-02-26T00:00:00Z").closed, true);

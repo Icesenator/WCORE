@@ -30,9 +30,9 @@ describe("applications qui ferment", () => {
   test("chaque fiche : date lisible, source https, textes dans les deux langues, identifiant unique", () => {
     assert.equal(new Set(CLOSING_APPS.map((x) => x.id)).size, CLOSING_APPS.length);
     for (const x of CLOSING_APPS) {
-      assert.ok(Number.isFinite(at(x.closesAt)), x.id);
+      assert.ok(Number.isFinite(at(x.closesAt)) && Number.isFinite(at(x.verifiedAt)), x.id);
       assert.ok(safeHttpsUrl(x.source.url), x.id);
-      for (const t of [x.before, x.after, ...(x.later ? [x.later.text] : [])]) assert.ok(t.fr.length > 20 && t.en.length > 20, x.id);
+      for (const t of [x.before, x.after, ...(x.midway ? [x.midway.text] : []), ...(x.later ? [x.later.text] : [])]) assert.ok(t.fr.length > 20 && t.en.length > 20, x.id);
     }
     // Relues avant leur date ; seule Moola l'a été après, pour dire ce qui reste possible.
     assert.deepEqual(CLOSING_APPS.filter((x) => at(x.verifiedAt) >= at(x.closesAt)).map((x) => x.id), ["moola"]);
@@ -52,7 +52,9 @@ describe("applications qui ferment", () => {
   });
   test("Perpl, Save et Turbos : visibles et exacts à chaque date annoncée", () => {
     const app = (id: string, iso: string) => visibleClosingApps(at(iso)).find((x) => x.id === id)!;
-    assert.match(app("perpl", "2027-01-03T23:59:00Z").text.fr, /app\.perpl\.xyz jusqu'au 3 janvier 2027.*historique/);
+    // Le 3 janvier, aucune heure d'extinction n'est annoncée : l'application n'est citée que « tant qu'elle répond », avec la page qui prend le relais.
+    assert.match(app("perpl", "2027-01-03T12:00:00Z").text.fr, /app\.perpl\.xyz tant que l'application répond.*3 janvier 2027.*dès qu'elle ne répond plus, sur recovery\.perpl\.xyz/);
+    assert.match(app("perpl", "2027-01-03T12:00:00Z").text.en, /app\.perpl\.xyz while the app still answers.*January 3, 2027.*once it no longer does, on recovery\.perpl\.xyz/);
     // L'application est éteinte : plus d'historique à télécharger, seule la page de récupération reste.
     for (const t of Object.values(app("perpl", "2027-01-04T00:00:00Z").text)) { assert.match(t, /recovery\.perpl\.xyz/); assert.doesNotMatch(t, /app\.perpl\.xyz|historique|history/); }
     assert.equal(app("perpl", "2027-01-30T23:59:00Z").closed, false);

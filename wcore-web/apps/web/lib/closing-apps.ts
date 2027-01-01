@@ -96,8 +96,8 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
   {
     id: "perpl", name: "Perpl", network: "Monad", closesAt: "2027-01-31T00:00:00Z", approximate: true,
     before: {
-      fr: "Les échanges sont arrêtés depuis le 17 décembre 2026 et les positions ont été soldées. Retirez votre solde avec le même wallet : sur app.perpl.xyz jusqu'au 3 janvier 2027, puis sur recovery.perpl.xyz jusqu'à sa fermeture le 31 janvier. Téléchargez votre historique tant que l'application répond.",
-      en: "Trading stopped on December 17, 2026 and positions were settled. Withdraw your balance with the same wallet: on app.perpl.xyz until January 3, 2027, then on recovery.perpl.xyz until it closes on January 31. Download your trading history while the app still answers.",
+      fr: "Les échanges sont arrêtés depuis le 17 décembre 2026 et les positions ont été soldées. Retirez votre solde avec le même wallet : sur app.perpl.xyz tant que l'application répond (elle doit s'éteindre le 3 janvier 2027 ; téléchargez-y aussi votre historique), puis, dès qu'elle ne répond plus, sur recovery.perpl.xyz jusqu'à sa fermeture le 31 janvier.",
+      en: "Trading stopped on December 17, 2026 and positions were settled. Withdraw your balance with the same wallet: on app.perpl.xyz while the app still answers (it is due to go offline on January 3, 2027; download your trading history there too), then, once it no longer does, on recovery.perpl.xyz until it closes on January 31.",
     },
     midway: {
       from: "2027-01-04T00:00:00Z",

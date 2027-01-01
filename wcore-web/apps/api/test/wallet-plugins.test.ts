@@ -12,6 +12,9 @@ function makeToken(userId: string, address: string): string {
   return jwt.sign({ sub: userId, address: address.toLowerCase(), type: "access" }, JWT_SECRET, { expiresIn: "7d" });
 }
 
+// Relative : une date figée finit par passer, et le partage répond alors 410.
+const IN_ONE_DAY = new Date(Date.now() + 86_400_000).toISOString();
+
 describe("wallet plugin — privilege guards", () => {
   let ready = false;
   let userA: { id: string; address: string };
@@ -240,7 +243,7 @@ describe("wallet plugin — privilege guards", () => {
     const res = await app.inject({
       method: "POST",
       url: `/api/scans/${scanAId}/share`,
-      payload: { expiresAt: "2027-01-01T00:00:00Z" },
+      payload: { expiresAt: IN_ONE_DAY },
     });
     assert.equal(res.statusCode, 401);
   });
@@ -251,7 +254,7 @@ describe("wallet plugin — privilege guards", () => {
       method: "POST",
       url: `/api/scans/${scanAId}/share`,
       headers: { authorization: `Bearer ${token}` },
-      payload: { expiresAt: "2027-01-01T00:00:00Z" },
+      payload: { expiresAt: IN_ONE_DAY },
     });
     assert.equal(res.statusCode, 404);
     const data = JSON.parse(res.payload) as { error?: string };
@@ -264,7 +267,7 @@ describe("wallet plugin — privilege guards", () => {
       method: "POST",
       url: `/api/scans/${scanAId}/share`,
       headers: { authorization: `Bearer ${token}` },
-      payload: { expiresAt: "2027-01-01T00:00:00Z" },
+      payload: { expiresAt: IN_ONE_DAY },
     });
     assert.equal(res.statusCode, 200);
     const data = JSON.parse(res.payload) as { shareToken?: string; url?: string };
@@ -290,7 +293,7 @@ describe("wallet plugin — privilege guards", () => {
       method: "POST",
       url: `/api/scans/${scanAId}/share`,
       headers: { authorization: `Bearer ${token}` },
-      payload: { expiresAt: "2027-01-01T00:00:00Z" },
+      payload: { expiresAt: IN_ONE_DAY },
     });
     const { shareToken } = JSON.parse(shareRes.payload) as { shareToken: string };
 

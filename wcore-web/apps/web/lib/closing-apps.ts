@@ -12,7 +12,11 @@ export interface ClosingApp {
   closesAt: string;
   /** The team gave a day, not an hour. */
   approximate?: boolean;
+  /** That day is the closure itself (« on »), not a day to be done before. */
+  closesOnDay?: boolean;
   before: Text;
+  /** Replaces `before` from this moment on, when a step announced before the closure has passed. */
+  midway?: { from: string; text: Text };
   after: Text;
   /** Replaces `after` from this moment on. */
   later?: { from: string; text: Text };
@@ -30,10 +34,11 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Repay your loans, withdraw your deposits and redeem your mCELO, mcUSD, mcEUR, mcREAL or mMOO tokens before December 27, without waiting for the last day: withdrawals depend on available liquidity. After that, any loan still open can be liquidated, with a penalty of 7% (CELO or cUSD collateral) or 12% (cEUR, cREAL or MOO), and the app will be retired.",
     },
     after: {
-      fr: "La date limite est passée : tout emprunt encore ouvert peut maintenant être liquidé, et l'équipe ne garantit plus l'accès à l'application. Si elle répond encore, remboursez et retirez sans attendre.",
-      en: "The deadline has passed: any loan still open can now be liquidated, and the team no longer guarantees access to the app. If it still answers, repay and withdraw without waiting.",
+      fr: "Moola a cessé son activité et son application est fermée. D'après l'équipe, vos dépôts se retirent encore directement depuis le contrat, sur Celoscan : la marche à suivre et les adresses sont dans sa page officielle, en lien ci-dessous. Un emprunt encore ouvert peut maintenant être liquidé, et peut bloquer le retrait : remboursez-le d'abord.",
+      en: "Moola has ceased operations and its app is closed. According to the team, you can still withdraw your deposits directly from the contract, on Celoscan: the steps and addresses are on its official page, linked below. A loan still open can now be liquidated, and can block the withdrawal: repay it first.",
     },
-    source: { url: "https://moola.market/wind-down.html", publisher: "Moola Market" }, verifiedAt: "2026-12-25T09:09:00Z",
+    // moola.market redirige vers cette page depuis la fermeture ; l'avis d'origine (wind-down.html) n'existe plus.
+    source: { url: "https://github.com/moolamarket/moola-v2#readme", publisher: "Moola Market (GitHub)" }, verifiedAt: "2027-01-01T10:15:00Z",
   },
   {
     id: "velocity", name: "Velocity", formerName: "Drift", network: "Solana", closesAt: "2026-12-31T00:00:00Z",
@@ -61,8 +66,8 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Repay your loans and withdraw your funds. The app will then go offline.",
     },
     after: {
-      fr: "La date annoncée est passée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
-      en: "The announced date has passed. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
+      fr: "La date annoncée est arrivée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced date has been reached. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
     },
     source: { url: "https://x.com/Ensofi_xyz/status/2136021020138181089", publisher: "EnsoFi (X)" }, verifiedAt: "2026-12-24T19:06:00Z",
   },
@@ -73,8 +78,8 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Withdraw your funds before December 31. If you provided liquidity, first redeem your dAUSD shares for AUSD on the Earn page. Positions were force closed on December 4.",
     },
     after: {
-      fr: "La date annoncée est passée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
-      en: "The announced date has passed. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
+      fr: "La date annoncée est arrivée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced date has been reached. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
     },
     source: { url: "https://x.com/DrakeExchange/status/2126528750980379031", publisher: "Drake Exchange (X)" }, verifiedAt: "2026-12-24T19:06:00Z",
   },
@@ -85,10 +90,61 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
       en: "Close your positions, cancel your open limit orders and withdraw all your funds.",
     },
     after: {
-      fr: "La date annoncée est passée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
-      en: "The announced date has passed. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
+      fr: "La date annoncée est arrivée. Si l'application répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced date has been reached. If the app still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
     },
     source: { url: "https://x.com/DeFiTuna/status/2128573541272424675", publisher: "DefiTuna (X)" }, verifiedAt: "2026-12-24T19:06:00Z",
+  },
+  {
+    id: "perpl", name: "Perpl", network: "Monad", closesAt: "2027-01-31T00:00:00Z", approximate: true, closesOnDay: true,
+    before: {
+      fr: "Les échanges sont arrêtés depuis le 17 décembre 2026 et les positions ont été soldées. Retirez votre solde avec le même wallet : sur app.perpl.xyz tant que l'application répond (elle doit s'éteindre le 3 janvier 2027 ; téléchargez-y aussi votre historique), puis, dès qu'elle ne répond plus, sur recovery.perpl.xyz jusqu'à sa fermeture le 31 janvier.",
+      en: "Trading stopped on December 17, 2026 and positions were settled. Withdraw your balance with the same wallet: on app.perpl.xyz while the app still answers (it is due to go offline on January 3, 2027; download your trading history there too), then, once it no longer does, on recovery.perpl.xyz until it closes on January 31.",
+    },
+    midway: {
+      from: "2027-01-04T00:00:00Z",
+      text: {
+        fr: "Les échanges sont arrêtés, les positions ont été soldées et l'application devait s'éteindre le 3 janvier 2027. Retirez votre solde, avec le même wallet, sur recovery.perpl.xyz tant que la page répond ; sa fermeture est annoncée pour le 31 janvier, sans heure.",
+        en: "Trading has stopped, positions were settled and the app was due to go offline on January 3, 2027. Withdraw your balance, with the same wallet, on recovery.perpl.xyz while the page still answers; it is due to shut down on January 31, with no time given.",
+      },
+    },
+    after: {
+      fr: "La date annoncée pour la fermeture de la page de récupération est arrivée. Si recovery.perpl.xyz répond encore, retirez-y votre solde, avec le même wallet, sans attendre. L'annonce ne disait pas comment le récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced closing date of the recovery page has been reached. If recovery.perpl.xyz still answers, withdraw your balance there, with the same wallet, without waiting. The notice did not say how to recover it afterwards: check whether the team has published instructions since.",
+    },
+    source: { url: "https://x.com/perpltrade/status/2131060345720520971", publisher: "Perpl (X)" }, verifiedAt: "2027-01-01T10:25:00Z",
+  },
+  {
+    id: "turbos", name: "Turbos Finance", network: "Sui", closesAt: "2027-02-26T00:00:00Z", approximate: true, closesOnDay: true,
+    before: {
+      fr: "Retirez vos fonds des pools et des coffres sur app.turbos.finance, en ligne jusqu'au 26 février 2027. Les dépôts et les échanges sont arrêtés, et l'équipe n'assure plus d'assistance.",
+      en: "Withdraw your funds from pools and vaults on app.turbos.finance, online until February 26, 2027. Deposits and swaps are disabled, and the team no longer provides support.",
+    },
+    after: {
+      fr: "La date annoncée est arrivée. Si app.turbos.finance répond encore, retirez vos fonds sans attendre. L'annonce ne disait pas comment les récupérer ensuite : voyez si l'équipe a publié une consigne depuis.",
+      en: "The announced date has been reached. If app.turbos.finance still answers, withdraw without waiting. The notice did not say how to recover funds afterwards: check whether the team has published instructions since.",
+    },
+    source: { url: "https://x.com/Turbos_finance/status/2137356601376072034", publisher: "Turbos Finance (X)" }, verifiedAt: "2027-01-01T10:20:00Z",
+  },
+  {
+    // closesAt : fermeture du site. L'échéance des emprunts (12 janvier) est une étape (midway).
+    id: "save", name: "Save", formerName: "Solend", network: "Solana", closesAt: "2027-03-01T00:00:00Z", approximate: true, closesOnDay: true,
+    before: {
+      fr: "Emprunts : remboursez-les avant le 12 janvier 2027, ceux encore ouverts à cette date seront fermés. Dépôts : retirez-les sur save.finance tant que le site répond ; sa fermeture est annoncée pour le 1er mars 2027, sans heure. Ensuite, le retrait restera possible directement sur la blockchain, d'après l'équipe.",
+      en: "Loans: repay them before January 12, 2027; those still open on that date will be closed. Deposits: withdraw them on save.finance while the site still answers; it is due to go offline on March 1, 2027, with no time given. After that, withdrawing directly onchain will remain possible, according to the team.",
+    },
+    midway: {
+      from: "2027-01-12T00:00:00Z",
+      text: {
+        fr: "Dépôts : retirez-les sur save.finance tant que le site répond ; sa fermeture est annoncée pour le 1er mars 2027, sans heure. Ensuite, le retrait restera possible directement sur la blockchain, d'après l'équipe. Emprunts : la date limite du 12 janvier est arrivée et ceux encore ouverts doivent être fermés, d'après l'annonce ; si le vôtre l'est toujours, remboursez-le sans attendre.",
+        en: "Deposits: withdraw them on save.finance while the site still answers; it is due to go offline on March 1, 2027, with no time given. After that, withdrawing directly onchain will remain possible, according to the team. Loans: the January 12 deadline has been reached and those still open are due to be closed, according to the notice; if yours is still open, repay it without waiting.",
+      },
+    },
+    after: {
+      fr: "La date annoncée pour la fermeture du site est arrivée. Si save.finance répond encore, retirez-y vos dépôts sans attendre. Sinon, d'après l'équipe, ils se retirent directement sur la blockchain : voyez si elle a publié la marche à suivre.",
+      en: "The announced closing date of the site has been reached. If save.finance still answers, withdraw your deposits there without waiting. Otherwise, according to the team, you can withdraw them directly onchain: check whether it has published the steps.",
+    },
+    source: { url: "https://x.com/save_finance/status/2137932517638594709", publisher: "Save (X)" }, verifiedAt: "2027-01-01T10:20:00Z",
   },
 ];
 
@@ -115,6 +171,7 @@ export type ClosingAppView = ClosingApp & { closesAtMs: number; closed: boolean;
 export function closingDateLabel(app: ClosingApp, lang: keyof Text): string {
   const day = app.closesAt.slice(0, 10);
   if (!app.approximate) return `${day} ${app.closesAt.slice(11, 16)} UTC`;
+  if (app.closesOnDay) return lang === "fr" ? `le ${day} (heure non annoncée)` : `on ${day} (time not announced)`;
   return lang === "fr" ? `avant le ${day} (heure non annoncée)` : `before ${day} (time not announced)`;
 }
 
@@ -124,7 +181,9 @@ export function visibleClosingApps(nowMs: number): ClosingAppView[] {
     .map((app) => {
       const closesAtMs = Date.parse(app.closesAt);
       const closed = nowMs >= closesAtMs;
-      return { ...app, closesAtMs, closed, text: !closed ? app.before : app.later && nowMs >= Date.parse(app.later.from) ? app.later.text : app.after };
+      const step = closed ? app.later : app.midway;
+      const text = step && nowMs >= Date.parse(step.from) ? step.text : closed ? app.after : app.before;
+      return { ...app, closesAtMs, closed, text };
     })
     .filter((app) => nowMs < app.closesAtMs + KEEP_AFTER_CLOSING_MS)
     .sort((a, b) => Number(a.closed) - Number(b.closed) || a.closesAtMs - b.closesAtMs);

@@ -134,8 +134,8 @@ export const CLOSING_APPS: readonly ClosingApp[] = [
     midway: {
       from: "2027-01-12T00:00:00Z",
       text: {
-        fr: "Dépôts : retirez-les sur save.finance avant le 1er mars 2027, date de fermeture du site. Ensuite, le retrait restera possible directement sur la blockchain, d'après l'équipe. Emprunts : la date limite du 12 janvier est passée, l'équipe a annoncé fermer ceux encore ouverts ; vérifiez votre position.",
-        en: "Deposits: withdraw them on save.finance before March 1, 2027, when the site goes offline. After that, withdrawing directly onchain will remain possible, according to the team. Loans: the January 12 deadline has passed and the team said it would close those still open; check your position.",
+        fr: "Dépôts : retirez-les sur save.finance avant le 1er mars 2027, date de fermeture du site. Ensuite, le retrait restera possible directement sur la blockchain, d'après l'équipe. Emprunts : la date limite du 12 janvier est arrivée et l'équipe a annoncé fermer ceux encore ouverts ; si le vôtre l'est toujours, remboursez-le sans attendre.",
+        en: "Deposits: withdraw them on save.finance before March 1, 2027, when the site goes offline. After that, withdrawing directly onchain will remain possible, according to the team. Loans: the January 12 deadline has been reached and the team said it would close those still open; if yours is still open, repay it without waiting.",
       },
     },
     after: {

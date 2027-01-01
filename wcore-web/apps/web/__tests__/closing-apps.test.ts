@@ -65,6 +65,9 @@ describe("applications qui ferment", () => {
       assert.match(app("save", day).text.fr, /1er mars 2027/);
       assert.doesNotMatch(app("save", day).text.fr, /remboursez-les avant/);
       assert.doesNotMatch(app("save", day).text.en, /repay them before/);
+      // Un emprunt encore ouvert ce jour-là se rembourse toujours : aucune heure de fermeture n'est annoncée.
+      assert.match(app("save", day).text.fr, /12 janvier est arrivée.*remboursez-le sans attendre/);
+      assert.match(app("save", day).text.en, /January 12 deadline has been reached.*repay it without waiting/);
     }
     assert.match(app("save", "2027-03-01T00:00:00Z").text.fr, /directement sur la blockchain/);
     assert.equal(app("turbos", "2027-02-25T00:00:00Z").closed, false);

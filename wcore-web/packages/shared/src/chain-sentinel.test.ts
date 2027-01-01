@@ -599,6 +599,20 @@ describe("adaptateur scans -> expositions", () => {
     expect(at("2027-03-01T12:00:00Z").slice(0, 2)).toEqual(["RECOVERY_PLANNED", "P0"]);
     expect(officialSourceCoverage(["hpp"]).withOfficialSource).toBe(1);
   });
+  it("zkLink Nova : retraits rouverts vers quatre reseaux, retrait et arret au 25/01/2027", () => {
+    const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "zklinknova")!;
+    expect([r.chainId, r.status, r.recoveryAfterShutdown]).toEqual([810180, "WINDING_DOWN", "UNKNOWN"]);
+    expect(r.deadlines.map((d) => [d.kind, d.at, d.approximate, d.assets])).toEqual([
+      ["WITHDRAW_LAST", "2027-01-25T00:00:00Z", true, undefined], ["NETWORK_SHUTDOWN", "2027-01-25T00:00:00Z", true, undefined],
+    ]);
+    const at = (iso: string) => { const t = Date.parse(iso); const a = evaluateChain(r, [native({ asset: "ETH", balanceObservedAt: t - H })], t)!; return [a.code, a.severity]; };
+    // Les retraits sont ouverts : agir avant la date, jamais « fonds bloqués » tant que le réseau tourne.
+    expect(at("2027-01-01T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P1"]);
+    expect(at("2027-01-19T12:00:00Z")).toEqual(["ACTION_REQUIRED_BEFORE_DEADLINE", "P0"]);
+    expect(at("2027-01-26T12:00:00Z")).toEqual(["FUNDS_STRANDED_AFTER_SHUTDOWN", "P0"]);
+    // Les actifs sortis par les ponts compromis restent suspendus : la note ne promet pas que tout peut sortir.
+    for (const note of [r.recoveryNote!, r.recoveryNoteEn!]) for (const name of ["Linea", "Arbitrum", "Manta", "zkSync Era", "Ethereum", "Optimism", "Mantle", "Base"]) expect(note).toContain(name);
+  });
   it("Boba : retrait et arret au 21/02/2027, BOBA en staking a sortir avant", () => {
     const r = VERIFIED_LIFECYCLE_REGISTRY.find((x) => x.chainKey === "boba")!;
     expect(r.chainId).toBe(288);

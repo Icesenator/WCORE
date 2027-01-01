@@ -499,24 +499,25 @@ export const VERIFIED_LIFECYCLE_REGISTRY: readonly ChainLifecycleRecord[] = [
     chainKey: "zklinknova",
     chainId: 810180,
     name: "zkLink Nova",
-    status: "RETIRED",
-    // 2026-11-22 : RETIRED faute de mieux, ce n'est PAS un arret annonce. Compte X officiel (posts du 29 et du 30/10/2026,
-    // relus) : exploit du contrat Arbitrator sur Ethereum et Optimism ; « Block production on zkLink Nova suspended » et
-    // canaux de retrait « temporarily disabled » ; reprise seulement « after we have fully confirmed that all risks have been
-    // eliminated ». Prime de recuperation des fonds voles (jusqu'a 20 %), sans plan de remboursement des utilisateurs.
-    // Aucune mise a jour officielle lue apres le 30/10/2026. Le reseau ne produit plus de blocs et rien ne peut sortir :
-    // un statut ACTIVE ou UNKNOWN masquerait des fonds bloques. Si la reprise est annoncee, repasser la fiche en ACTIVE.
-    // Observation WCORE, hors source officielle : le RPC public rend un dernier bloc date du 29/10/2026.
-    // Aucune echeance publiee : pas de deadline. Recuperation UNKNOWN, jamais NOT_AVAILABLE sans source.
-    deadlines: [],
+    status: "WINDING_DOWN",
+    // 2026-11-22 : fiche RETIRED, reseau suspendu et retraits coupes apres l'exploit du 28-29/10/2026.
+    // 2027-01-01 : annonces officielles lues en entier. 26/11 : « network services have been restored », retraits rouverts ; ponts d'Ethereum,
+    // Optimism, Mantle et Base compromis, actifs « under investigation ». 25/12 : « Official Sunset Date: January 25, 2027 », sans heure (debut de
+    // journee UTC retenu), retraits a terminer « before the deadline ». Le portail, lu le 01/01, n'ouvre plus que Linea, Arbitrum, Manta et
+    // zkSync Era (Scroll, cite le 26/11, est ferme). Rien sur l'apres-arret : UNKNOWN. Le reseau produit de nouveau des blocs.
+    deadlines: [
+      { kind: "WITHDRAW_LAST", at: "2027-01-25T00:00:00Z", sourceIds: ["zklink-sunset"], approximate: true },
+      { kind: "NETWORK_SHUTDOWN", at: "2027-01-25T00:00:00Z", sourceIds: ["zklink-sunset"], approximate: true },
+    ],
     sources: {
-      "zklink-halt": { url: "https://x.com/zkLink_Official/status/2115792847098216545", publisher: "zkLink (compte X officiel, mise a jour du 29/10/2026)", publisherEn: "zkLink (official X account, update of 2026-10-29)", official: true, retrievedAt: "2026-11-22T08:40:00Z" },
-      "zklink-bounty": { url: "https://x.com/zkLink_Official/status/2116211025104216124", publisher: "zkLink (compte X officiel, 30/10/2026)", publisherEn: "zkLink (official X account, 2026-10-30)", official: true, retrievedAt: "2026-11-22T08:40:00Z" },
+      "zklink-sunset": { url: "https://x.com/zkLink_Official/status/2136508023095095447", publisher: "zkLink (compte X officiel, annonce du 25/12/2026)", publisherEn: "zkLink (official X account, announcement of 2026-12-25)", official: true, retrievedAt: "2027-01-01T10:20:00Z" },
+      "zklink-restored": { url: "https://x.com/zkLink_Official/status/2125894223182606469", publisher: "zkLink (compte X officiel, 26/11/2026)", publisherEn: "zkLink (official X account, 2026-11-26)", official: true, retrievedAt: "2027-01-01T10:20:00Z" },
+      "zklink-portal": { url: "https://portal.zklink.io/withdraw", publisher: "zkLink (portail officiel de retrait)", publisherEn: "zkLink (official withdrawal portal)", official: true, retrievedAt: "2027-01-01T10:10:00Z" },
     },
     recoveryAfterShutdown: "UNKNOWN",
-    recoveryNote: "Reseau suspendu, pas ferme : « Block production on zkLink Nova suspended » et retraits « temporarily disabled » depuis l'exploit du 28-29/10/2026. Reprise annoncee seulement « after we have fully confirmed that all risks have been eliminated », sans date. Aucun plan de remboursement des utilisateurs publie a ce jour (seule une prime pour retrouver les fonds voles).",
-    recoveryNoteEn: "Network suspended, not closed: “Block production on zkLink Nova suspended” and withdrawals “temporarily disabled” since the 2026-10-28/29 exploit. Restoration announced only “after we have fully confirmed that all risks have been eliminated”, with no date. No user reimbursement plan published to date (only a bounty to recover the stolen funds).",
-    lastVerifiedAt: "2026-11-22T08:40:00Z",
+    recoveryNote: "Arrêt du réseau annoncé pour le 25/01/2027, sans heure. Les retraits ont rouvert, sur portal.zklink.io, vers Linea, Arbitrum, Manta et zkSync Era seulement (portail lu le 01/01/2027 ; la liste peut encore changer) : lancez-les tôt, le portail prévient qu'ils peuvent être longs et demande de ne pas relancer un retrait en cours. Gardez de quoi payer les frais sur le réseau d'arrivée pour réclamer. Retraits vers Ethereum, Optimism, Mantle et Base toujours suspendus depuis l'exploit d'octobre 2026 : l'équipe dit enquêter sur les actifs concernés. L'annonce ne dit rien de ce qui restera après l'arrêt.",
+    recoveryNoteEn: "Network shutdown announced for 2027-01-25, with no time given. Withdrawals have reopened, on portal.zklink.io, to Linea, Arbitrum, Manta and zkSync Era only (portal read on 2027-01-01; the list may still change): start them early, as the portal warns they may take longer and asks you not to resubmit a pending withdrawal. Keep enough gas on the destination network to claim. Withdrawals to Ethereum, Optimism, Mantle and Base remain suspended since the October 2026 exploit: the team says the affected assets are under investigation. The announcement does not say what happens to funds left after the shutdown.",
+    lastVerifiedAt: "2027-01-01T10:20:00Z",
   },
   {
     chainKey: "cyber",

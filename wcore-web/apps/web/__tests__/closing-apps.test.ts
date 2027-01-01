@@ -81,6 +81,13 @@ describe("applications qui ferment", () => {
     }
     assert.match(visibleClosingApps(at("2027-03-01T12:00:00Z")).find((x) => x.id === "save")!.text.en, /directly onchain/);
   });
+  test("quand l'équipe annonce le jour de la fermeture, le libellé dit « le », pas « avant le »", () => {
+    for (const [id, day] of [["perpl", "2027-01-31"], ["turbos", "2027-02-26"], ["save", "2027-03-01"]] as const) {
+      const app = visibleClosingApps(at(day) + 12 * 3_600_000).find((x) => x.id === id)!;
+      assert.equal(closingDateLabel(app, "fr"), `le ${day} (heure non annoncée)`);
+      assert.equal(closingDateLabel(app, "en"), `on ${day} (time not announced)`);
+    }
+  });
   test("une date sans heure est une limite, jamais « vers le »", () => {
     const [moola, velocity] = visibleClosingApps(at("2026-12-25T12:00:00Z"));
     assert.equal(closingDateLabel(moola!, "fr"), "avant le 2026-12-27 (heure non annoncée)");
